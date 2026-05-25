@@ -1,5 +1,26 @@
 {
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "lint": "eslint .",
+    "auth:generate": "npx auth@latest generate --config src/lib/auth.ts",
+    "auth:migrate": "npx auth@latest migrate --config src/lib/auth.ts"
+  },
   "dependencies": {
-    "better-auth": "^1.6.11"
+    "better-auth": "^1.6.11",
+    "next": "^16.2.6",
+    "pg": "^8.21.0",
+    "react": "^19.2.6",
+    "react-dom": "^19.2.6"
+  },
+  "devDependencies": {
+    "@types/node": "^25.9.1",
+    "@types/pg": "^8.20.0",
+    "@types/react": "^19.2.15",
+    "@types/react-dom": "^19.2.3",
+    "eslint": "^9.39.4",
+    "eslint-config-next": "^16.2.6",
+    "typescript": "^6.0.3"
   }
 }
