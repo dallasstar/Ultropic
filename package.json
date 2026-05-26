@@ -5,7 +5,7 @@
     "start": "next start",
     "lint": "eslint .",
     "auth:generate": "npx auth@latest generate --config src/lib/auth.ts",
-    "auth:migrate": "npx auth@latest migrate --config src/lib/auth.ts"
+    "auth:migrate": "npx auth@latest migrate --config src/lib/auth.ts --yes"
   },
   "dependencies": {
     "better-auth": "^1.6.11",
