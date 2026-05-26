@@ -120,11 +120,16 @@ export default function Home() {
           src="/ultropic_wordmark.png"
           width={500}
         />
-        <p className="eyebrow">AI coaching for endurance athletes</p>
-        <h1>Turn training data into better decisions.</h1>
+        <p className="eyebrow">AI running coach for Southeast Asia</p>
+        <h1>Train smarter in the tropics.</h1>
         <p>
-          Link your accounts, understand your progress, and build a smarter plan
-          from the signals already in your training.
+          Ultropic is your AI running coach for Southeast Asia, built around your
+          goals, your training history, and the routes you actually run.
+        </p>
+        <p className="intro-note">
+          <strong>Connect your Intervals.icu account.</strong> Get a personalised
+          weekly plan, route recommendations, and coaching feedback that adapts
+          as you train.
         </p>
       </section>
 
