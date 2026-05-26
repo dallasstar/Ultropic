@@ -68,6 +68,8 @@ export default function Home() {
           <p className="eyebrow">Ultropic</p>
           <h1>Loading...</h1>
         </section>
+        <Footer />
+        <PageStyles />
       </main>
     );
   }
@@ -86,6 +88,7 @@ export default function Home() {
             {isSubmitting ? "Signing out..." : "Sign out"}
           </button>
         </section>
+        <Footer />
         <PageStyles />
       </main>
     );
@@ -169,8 +172,17 @@ export default function Home() {
           </button>
         </form>
       </section>
+      <Footer />
       <PageStyles />
     </main>
+  );
+}
+
+function Footer() {
+  return (
+    <footer className="footer">
+      <a href="/privacy.html">Privacy Policy</a>
+    </footer>
   );
 }
 
@@ -184,6 +196,24 @@ function PageStyles() {
         grid-template-columns: minmax(0, 1fr) minmax(320px, 420px);
         min-height: 100vh;
         padding: 4rem max(1.5rem, calc((100vw - 1080px) / 2));
+      }
+
+      .footer {
+        bottom: 1.25rem;
+        color: var(--muted);
+        font-size: 0.85rem;
+        left: 50%;
+        position: fixed;
+        transform: translateX(-50%);
+      }
+
+      .footer a {
+        color: inherit;
+        text-decoration: none;
+      }
+
+      .footer a:hover {
+        color: var(--accent);
       }
 
       .intro {
@@ -312,6 +342,12 @@ function PageStyles() {
         .shell {
           grid-template-columns: 1fr;
           padding-block: 2rem;
+        }
+
+        .footer {
+          position: static;
+          text-align: center;
+          transform: none;
         }
       }
     `}</style>
