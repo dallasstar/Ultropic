@@ -269,7 +269,6 @@ function PageStyles() {
         height: auto;
         margin-bottom: 2rem;
         max-width: min(500px, 82vw);
-        mix-blend-mode: multiply;
         width: 100%;
       }
 
