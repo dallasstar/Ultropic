@@ -1,13 +1,13 @@
 :root {
-  color-scheme: dark;
-  --background: #070b12;
-  --card: #111827;
-  --muted: #94a3b8;
-  --text: #e5e7eb;
-  --accent: #38bdf8;
-  --accent-strong: #0284c7;
-  --border: #1f2937;
-  --danger: #f87171;
+  color-scheme: light;
+  --background: #fffaf0;
+  --card: #fff8ed;
+  --muted: #5f716b;
+  --text: #003b31;
+  --accent: #004437;
+  --accent-strong: #ff6d1d;
+  --border: rgba(0, 68, 55, 0.16);
+  --danger: #c2410c;
 }
 
 * {

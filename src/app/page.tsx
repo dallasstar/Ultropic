@@ -1,5 +1,6 @@
 "use client";
 
+import Image from "next/image";
 import { FormEvent, useMemo, useState } from "react";
 
 import { authClient } from "@/lib/auth-client";
@@ -64,8 +65,15 @@ export default function Home() {
   if (isPending) {
     return (
       <main className="shell">
-        <section className="card">
-          <p className="eyebrow">Ultropic</p>
+        <section className="card compact-card">
+          <Image
+            alt="Ultropic logo"
+            className="card-logo"
+            height={96}
+            priority
+            src="/ultropic_logo.png"
+            width={96}
+          />
           <h1>Loading...</h1>
         </section>
         <Footer />
@@ -77,8 +85,15 @@ export default function Home() {
   if (session) {
     return (
       <main className="shell">
-        <section className="card">
-          <p className="eyebrow">Ultropic</p>
+        <section className="card compact-card">
+          <Image
+            alt="Ultropic logo"
+            className="card-logo"
+            height={96}
+            priority
+            src="/ultropic_logo.png"
+            width={96}
+          />
           <h1>You are signed in.</h1>
           <p className="muted">
             Welcome{session.user.name ? `, ${session.user.name}` : ""}. This is
@@ -97,11 +112,19 @@ export default function Home() {
   return (
     <main className="shell">
       <section className="intro">
-        <p className="eyebrow">Ultropic</p>
-        <h1>Launch your account.</h1>
+        <Image
+          alt="Ultropic"
+          className="wordmark"
+          height={280}
+          priority
+          src="/ultropic_wordmark.png"
+          width={500}
+        />
+        <p className="eyebrow">AI coaching for endurance athletes</p>
+        <h1>Turn training data into better decisions.</h1>
         <p>
-          Sign in or create an account to get started. Authentication is powered
-          by Better Auth and backed by Postgres.
+          Link your accounts, understand your progress, and build a smarter plan
+          from the signals already in your training.
         </p>
       </section>
 
@@ -191,16 +214,36 @@ function PageStyles() {
     <style jsx global>{`
       .shell {
         align-items: center;
+        background:
+          radial-gradient(circle at 18% 16%, rgba(255, 125, 36, 0.22), transparent 28rem),
+          radial-gradient(circle at 86% 78%, rgba(0, 80, 65, 0.18), transparent 32rem),
+          linear-gradient(135deg, #fffaf0 0%, #f8efe2 48%, #eef4ec 100%);
         display: grid;
-        gap: 2rem;
-        grid-template-columns: minmax(0, 1fr) minmax(320px, 420px);
+        gap: clamp(2rem, 6vw, 5rem);
+        grid-template-columns: minmax(0, 1.05fr) minmax(320px, 420px);
         min-height: 100vh;
-        padding: 4rem max(1.5rem, calc((100vw - 1080px) / 2));
+        overflow: hidden;
+        padding: 4rem max(1.5rem, calc((100vw - 1120px) / 2));
+        position: relative;
+      }
+
+      .shell::before {
+        background:
+          linear-gradient(120deg, rgba(0, 68, 55, 0.12), transparent 34%),
+          linear-gradient(300deg, rgba(255, 119, 28, 0.12), transparent 34%);
+        border: 1px solid rgba(0, 68, 55, 0.08);
+        border-radius: 999px;
+        content: "";
+        height: 34rem;
+        position: absolute;
+        right: -18rem;
+        top: -12rem;
+        width: 34rem;
       }
 
       .footer {
         bottom: 1.25rem;
-        color: var(--muted);
+        color: rgba(0, 59, 49, 0.62);
         font-size: 0.85rem;
         left: 50%;
         position: fixed;
@@ -217,7 +260,17 @@ function PageStyles() {
       }
 
       .intro {
-        max-width: 560px;
+        max-width: 640px;
+        position: relative;
+        z-index: 1;
+      }
+
+      .wordmark {
+        height: auto;
+        margin-bottom: 2rem;
+        max-width: min(500px, 82vw);
+        mix-blend-mode: multiply;
+        width: 100%;
       }
 
       .eyebrow {
@@ -236,11 +289,14 @@ function PageStyles() {
       }
 
       h1 {
-        font-size: clamp(2.75rem, 8vw, 5.75rem);
-        letter-spacing: -0.06em;
+        color: var(--text);
+        font-size: clamp(3rem, 7vw, 6.5rem);
+        letter-spacing: -0.075em;
+        max-width: 10ch;
       }
 
       h2 {
+        color: var(--text);
         font-size: 1.75rem;
         margin-bottom: 1.25rem;
       }
@@ -253,17 +309,32 @@ function PageStyles() {
 
       .card {
         background:
-          linear-gradient(180deg, rgba(56, 189, 248, 0.1), transparent),
+          linear-gradient(160deg, rgba(255, 255, 255, 0.94), rgba(255, 250, 240, 0.82)),
           var(--card);
-        border: 1px solid var(--border);
-        border-radius: 28px;
-        box-shadow: 0 24px 80px rgba(0, 0, 0, 0.35);
+        border: 1px solid rgba(0, 68, 55, 0.1);
+        border-radius: 32px;
+        box-shadow: 0 28px 90px rgba(13, 67, 52, 0.14);
         padding: 2rem;
+        position: relative;
+        z-index: 1;
+      }
+
+      .compact-card {
+        text-align: center;
+      }
+
+      .card-logo {
+        border-radius: 24px;
+        box-shadow: 0 16px 42px rgba(0, 68, 55, 0.12);
+        height: 96px;
+        margin-bottom: 1.25rem;
+        object-fit: cover;
+        width: 96px;
       }
 
       .tabs {
-        background: rgba(15, 23, 42, 0.8);
-        border: 1px solid var(--border);
+        background: rgba(0, 68, 55, 0.06);
+        border: 1px solid rgba(0, 68, 55, 0.08);
         border-radius: 999px;
         display: grid;
         gap: 0.25rem;
@@ -276,15 +347,16 @@ function PageStyles() {
         background: transparent;
         border: 0;
         border-radius: 999px;
-        color: var(--muted);
+        color: rgba(0, 59, 49, 0.72);
         cursor: pointer;
         padding: 0.75rem 1rem;
       }
 
       .tab.active {
         background: var(--accent);
-        color: #001018;
+        color: #fffaf0;
         font-weight: 700;
+        box-shadow: 0 10px 24px rgba(0, 68, 55, 0.2);
       }
 
       .form {
@@ -300,7 +372,7 @@ function PageStyles() {
       }
 
       input {
-        background: #0f172a;
+        background: rgba(255, 255, 255, 0.74);
         border: 1px solid var(--border);
         border-radius: 14px;
         color: var(--text);
@@ -310,17 +382,18 @@ function PageStyles() {
 
       input:focus {
         border-color: var(--accent);
-        box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.16);
+        box-shadow: 0 0 0 3px rgba(0, 68, 55, 0.12);
       }
 
       .button {
-        background: var(--accent);
+        background: linear-gradient(135deg, var(--accent), #00765f);
         border: 0;
         border-radius: 14px;
-        color: #001018;
+        color: #fffaf0;
         cursor: pointer;
         font-weight: 800;
         padding: 0.95rem 1rem;
+        box-shadow: 0 16px 32px rgba(0, 68, 55, 0.2);
       }
 
       .button:disabled {
@@ -341,6 +414,7 @@ function PageStyles() {
       @media (max-width: 820px) {
         .shell {
           grid-template-columns: 1fr;
+          overflow: visible;
           padding-block: 2rem;
         }
 
@@ -348,6 +422,10 @@ function PageStyles() {
           position: static;
           text-align: center;
           transform: none;
+        }
+
+        h1 {
+          max-width: 11ch;
         }
       }
     `}</style>
