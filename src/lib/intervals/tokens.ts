@@ -7,7 +7,7 @@ export type IntervalsAthleteSummary = {
 
 export type IntervalsTokenResponse = {
   access_token: string;
-  refresh_token: string;
+  refresh_token: string | null;
   expires_in: number;
   token_type?: string;
   scope?: string;
@@ -20,15 +20,24 @@ export type IntervalsAthlete = IntervalsAthleteSummary & {
 
 const DEFAULT_EXPIRES_IN_SECONDS = 8 * 60 * 60;
 
-async function postToken(body: Record<string, string>) {
-  const config = requireIntervalsConfig();
-  const response = await fetch(config.tokenUrl, {
+type TokenEndpoint = {
+  url: string;
+  body: Record<string, string>;
+};
+
+async function requestToken(endpoint: TokenEndpoint) {
+  const isJson = endpoint.url.includes("/api/v1/oauth/token");
+  const response = await fetch(endpoint.url, {
     method: "POST",
-    headers: {
-      "Content-Type": "application/x-www-form-urlencoded",
-      Accept: "application/json",
-    },
-    body: new URLSearchParams(body).toString(),
+    headers: isJson
+      ? { "Content-Type": "application/json", Accept: "application/json" }
+      : {
+          "Content-Type": "application/x-www-form-urlencoded",
+          Accept: "application/json",
+        },
+    body: isJson
+      ? JSON.stringify(endpoint.body)
+      : new URLSearchParams(endpoint.body).toString(),
   });
 
   const payload = (await response.json().catch(() => null)) as Record<
@@ -44,7 +53,7 @@ async function postToken(body: Record<string, string>) {
     throw new Error(message);
   }
 
-  return normalizeTokenResponse(payload);
+  return payload;
 }
 
 function normalizeTokenResponse(payload: Record<string, unknown> | null) {
@@ -54,16 +63,18 @@ function normalizeTokenResponse(payload: Record<string, unknown> | null) {
 
   const accessToken = String(payload.access_token);
   const refreshToken =
-    typeof payload.refresh_token === "string" ? payload.refresh_token : "";
-  const expiresIn =
-    typeof payload.expires_in === "number"
-      ? payload.expires_in
-      : DEFAULT_EXPIRES_IN_SECONDS;
+    typeof payload.refresh_token === "string" && payload.refresh_token.length > 0
+      ? payload.refresh_token
+      : null;
 
-  if (!refreshToken) {
-    throw new Error(
-      "Intervals token response was missing refresh_token. Try relinking your account.",
-    );
+  let expiresIn = DEFAULT_EXPIRES_IN_SECONDS;
+  if (typeof payload.expires_in === "number") {
+    expiresIn = payload.expires_in;
+  } else if (typeof payload.expires_in === "string") {
+    const parsed = Number.parseInt(payload.expires_in, 10);
+    if (!Number.isNaN(parsed)) {
+      expiresIn = parsed;
+    }
   }
 
   let athlete: IntervalsAthleteSummary | undefined;
@@ -82,6 +93,13 @@ function normalizeTokenResponse(payload: Record<string, unknown> | null) {
     };
   }
 
+  if (!refreshToken) {
+    console.warn(
+      "[Intervals OAuth] Token response missing refresh_token; keys:",
+      Object.keys(payload).join(", "),
+    );
+  }
+
   return {
     access_token: accessToken,
     refresh_token: refreshToken,
@@ -91,6 +109,41 @@ function normalizeTokenResponse(payload: Record<string, unknown> | null) {
     scope: typeof payload.scope === "string" ? payload.scope : undefined,
     athlete,
   } satisfies IntervalsTokenResponse;
+}
+
+async function postToken(body: Record<string, string>) {
+  const config = requireIntervalsConfig();
+  const endpoints: TokenEndpoint[] = [
+    { url: "https://intervals.icu/api/v1/oauth/token", body },
+    { url: config.tokenUrl, body },
+  ];
+
+  let lastError: Error | null = null;
+  let bestWithoutRefresh: IntervalsTokenResponse | null = null;
+
+  for (const endpoint of endpoints) {
+    try {
+      const payload = await requestToken(endpoint);
+      const normalized = normalizeTokenResponse(payload);
+      if (normalized.refresh_token) {
+        return normalized;
+      }
+      if (!bestWithoutRefresh) {
+        bestWithoutRefresh = normalized;
+      }
+    } catch (error) {
+      lastError =
+        error instanceof Error
+          ? error
+          : new Error("Intervals token request failed.");
+    }
+  }
+
+  if (bestWithoutRefresh) {
+    return bestWithoutRefresh;
+  }
+
+  throw lastError ?? new Error("Intervals token request failed.");
 }
 
 export function buildAuthorizeUrl(state: string) {
@@ -116,6 +169,12 @@ export async function exchangeAuthorizationCode(code: string) {
 }
 
 export async function refreshAccessToken(refreshToken: string) {
+  if (!refreshToken) {
+    throw new Error(
+      "No Intervals refresh token is stored. Please relink your Intervals.icu account.",
+    );
+  }
+
   const config = requireIntervalsConfig();
   return postToken({
     grant_type: "refresh_token",

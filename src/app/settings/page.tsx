@@ -8,6 +8,8 @@ import SettingsClient from "./settings-client";
 
 const ERROR_MESSAGES: Record<string, string> = {
   linked: "Your Intervals.icu account is now linked.",
+  linked_limited:
+    "Your Intervals.icu account is linked. Automatic token refresh was not granted, so you may need to relink after about 8 hours.",
   access_denied: "Intervals.icu access was not granted.",
   intervals_not_configured:
     "Intervals.icu OAuth is not configured on this environment yet.",
@@ -21,10 +23,10 @@ function getInitialMessage(searchParams: {
   success?: string;
   error?: string;
 }) {
-  if (searchParams.success === "linked") {
+  if (searchParams.success === "linked" || searchParams.success === "linked_limited") {
     return {
       type: "success" as const,
-      text: ERROR_MESSAGES.linked,
+      text: ERROR_MESSAGES[searchParams.success] ?? ERROR_MESSAGES.linked,
     };
   }
 

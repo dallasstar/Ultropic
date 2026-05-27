@@ -81,7 +81,7 @@ export async function upsertConnection(
       userId,
       athleteId,
       tokens.access_token,
-      tokens.refresh_token,
+      tokens.refresh_token ?? "",
       tokens.token_type ?? "Bearer",
       tokens.scope ?? null,
       expiresAt,
@@ -110,6 +110,12 @@ export async function getValidAccessToken(userId: string) {
 
   if (!expiresSoon) {
     return connection.accessToken;
+  }
+
+  if (!connection.refreshToken) {
+    throw new Error(
+      "Intervals access token expired and no refresh token is available. Please relink your account.",
+    );
   }
 
   const refreshed = await refreshAccessToken(connection.refreshToken);

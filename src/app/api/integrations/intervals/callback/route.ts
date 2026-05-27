@@ -57,7 +57,10 @@ export async function GET(request: NextRequest) {
       : await fetchAuthenticatedAthlete(tokens.access_token);
     const athleteId = resolveAthleteId(tokens, athlete);
     await upsertConnection(session.user.id, athleteId, tokens);
-    return settingsRedirect(request, { success: "linked" });
+    return settingsRedirect(
+      request,
+      tokens.refresh_token ? { success: "linked" } : { success: "linked_limited" },
+    );
   } catch (callbackError) {
     const detail =
       callbackError instanceof Error ? callbackError.message : "Unknown error";
