@@ -1,6 +1,7 @@
 "use client";
 
 import Image from "next/image";
+import Link from "next/link";
 import { FormEvent, useMemo, useState } from "react";
 
 import { authClient } from "@/lib/auth-client";
@@ -64,7 +65,7 @@ export default function Home() {
 
   if (isPending) {
     return (
-      <main className="shell">
+      <main className="shell signed-in">
         <section className="card compact-card">
           <Image
             alt="Ultropic logo"
@@ -84,7 +85,7 @@ export default function Home() {
 
   if (session) {
     return (
-      <main className="shell">
+      <main className="shell signed-in">
         <section className="card compact-card">
           <Image
             alt="Ultropic logo"
@@ -96,12 +97,22 @@ export default function Home() {
           />
           <h1>You are signed in.</h1>
           <p className="muted">
-            Welcome{session.user.name ? `, ${session.user.name}` : ""}. This is
-            the starting point for the authenticated app experience.
+            Welcome{session.user.name ? `, ${session.user.name}` : ""}. Head to
+            Settings to link your Intervals.icu account.
           </p>
-          <button className="button" disabled={isSubmitting} onClick={handleSignOut}>
-            {isSubmitting ? "Signing out..." : "Sign out"}
-          </button>
+          <div className="button-row">
+            <Link className="button" href="/settings">
+              Open settings
+            </Link>
+            <button
+              className="button button-secondary"
+              disabled={isSubmitting}
+              onClick={handleSignOut}
+              type="button"
+            >
+              {isSubmitting ? "Signing out..." : "Sign out"}
+            </button>
+          </div>
         </section>
         <Footer />
         <PageStyles />
@@ -110,7 +121,7 @@ export default function Home() {
   }
 
   return (
-    <main className="shell">
+    <main className="shell home">
       <section className="intro">
         <Image
           alt="Ultropic"
@@ -217,53 +228,6 @@ function Footer() {
 function PageStyles() {
   return (
     <style jsx global>{`
-      .shell {
-        align-items: center;
-        background:
-          radial-gradient(circle at 18% 16%, rgba(255, 125, 36, 0.22), transparent 28rem),
-          radial-gradient(circle at 86% 78%, rgba(0, 80, 65, 0.18), transparent 32rem),
-          linear-gradient(135deg, #fffaf0 0%, #f8efe2 48%, #eef4ec 100%);
-        display: grid;
-        gap: clamp(2rem, 6vw, 5rem);
-        grid-template-columns: minmax(0, 1.05fr) minmax(320px, 420px);
-        min-height: 100vh;
-        overflow: hidden;
-        padding: 4rem max(1.5rem, calc((100vw - 1120px) / 2));
-        position: relative;
-      }
-
-      .shell::before {
-        background:
-          linear-gradient(120deg, rgba(0, 68, 55, 0.12), transparent 34%),
-          linear-gradient(300deg, rgba(255, 119, 28, 0.12), transparent 34%);
-        border: 1px solid rgba(0, 68, 55, 0.08);
-        border-radius: 999px;
-        content: "";
-        height: 34rem;
-        position: absolute;
-        right: -18rem;
-        top: -12rem;
-        width: 34rem;
-      }
-
-      .footer {
-        bottom: 1.25rem;
-        color: rgba(0, 59, 49, 0.62);
-        font-size: 0.85rem;
-        left: 50%;
-        position: fixed;
-        transform: translateX(-50%);
-      }
-
-      .footer a {
-        color: inherit;
-        text-decoration: none;
-      }
-
-      .footer a:hover {
-        color: var(--accent);
-      }
-
       .intro {
         max-width: 640px;
         position: relative;
@@ -277,63 +241,10 @@ function PageStyles() {
         width: 100%;
       }
 
-      .eyebrow {
-        color: var(--accent);
-        font-size: 0.8rem;
-        font-weight: 700;
-        letter-spacing: 0.16em;
-        margin: 0 0 1rem;
-        text-transform: uppercase;
-      }
-
-      h1,
-      h2 {
-        line-height: 1.05;
-        margin: 0;
-      }
-
-      h1 {
-        color: var(--text);
+      .home h1 {
         font-size: clamp(3rem, 7vw, 6.5rem);
         letter-spacing: -0.075em;
         max-width: 10ch;
-      }
-
-      h2 {
-        color: var(--text);
-        font-size: 1.75rem;
-        margin-bottom: 1.25rem;
-      }
-
-      p {
-        color: var(--muted);
-        font-size: 1.1rem;
-        line-height: 1.7;
-      }
-
-      .card {
-        background:
-          linear-gradient(160deg, rgba(255, 255, 255, 0.94), rgba(255, 250, 240, 0.82)),
-          var(--card);
-        border: 1px solid rgba(0, 68, 55, 0.1);
-        border-radius: 32px;
-        box-shadow: 0 28px 90px rgba(13, 67, 52, 0.14);
-        padding: 2rem;
-        position: relative;
-        z-index: 1;
-      }
-
-      .compact-card {
-        text-align: center;
-      }
-
-      .card-logo {
-        border-radius: 24px;
-        box-shadow: 0 16px 42px rgba(0, 68, 55, 0.12);
-        height: 96px;
-        margin-bottom: 1.25rem;
-        object-fit: cover;
-        width: 96px;
       }
 
       .tabs {
@@ -389,46 +300,12 @@ function PageStyles() {
         box-shadow: 0 0 0 3px rgba(0, 68, 55, 0.12);
       }
 
-      .button {
-        background: linear-gradient(135deg, var(--accent), #00765f);
-        border: 0;
-        border-radius: 14px;
-        color: #fffaf0;
-        cursor: pointer;
-        font-weight: 800;
-        padding: 0.95rem 1rem;
-        box-shadow: 0 16px 32px rgba(0, 68, 55, 0.2);
-      }
-
-      .button:disabled {
-        cursor: not-allowed;
-        opacity: 0.65;
-      }
-
-      .error {
-        color: var(--danger);
-        font-size: 0.95rem;
-        margin: 0;
-      }
-
-      .muted {
+      .signed-in .muted {
         margin: 1rem 0 1.5rem;
       }
 
       @media (max-width: 820px) {
-        .shell {
-          grid-template-columns: 1fr;
-          overflow: visible;
-          padding-block: 2rem;
-        }
-
-        .footer {
-          position: static;
-          text-align: center;
-          transform: none;
-        }
-
-        h1 {
+        .home h1 {
           max-width: 11ch;
         }
       }

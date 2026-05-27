@@ -19,10 +19,11 @@ authentication.
    BETTER_AUTH_URL="http://localhost:3000"
    ```
 
-3. Create the Better Auth tables:
+3. Create the Better Auth tables and Ultropic app tables:
 
    ```bash
    npm run auth:migrate
+   npm run db:migrate
    ```
 
    If you prefer reviewing SQL before applying it, run:
@@ -43,6 +44,25 @@ authentication.
   database on Render because the filesystem is ephemeral.
 - Set `BETTER_AUTH_SECRET` to a strong random value.
 - Set `BETTER_AUTH_URL` to your deployed service URL, for example
-  `https://ultropic.onrender.com`.
-- Run `npm run auth:migrate` against the production database before expecting
-  signup/login to work.
+  `https://ultropic.com`.
+- Set `INTERVALS_CLIENT_ID` and `INTERVALS_CLIENT_SECRET` from your Intervals.icu
+  app registration.
+- Register this redirect URI with Intervals.icu:
+  `https://ultropic.com/api/integrations/intervals/callback`
+- Run `npm run auth:migrate` and `npm run db:migrate` against the production
+  database before expecting signup/login and account linking to work.
+- Add `npm run db:migrate` to your Render pre-deploy command alongside
+  `npm run auth:migrate`.
+
+## Intervals.icu OAuth
+
+Signed-in users can link their Intervals.icu account from `/settings`.
+
+The OAuth flow follows the Intervals.icu authorization code flow:
+
+1. Ultropic redirects the signed-in user to `https://intervals.icu/oauth/authorize`
+2. Intervals.icu redirects back to `/api/integrations/intervals/callback` with a code
+3. Ultropic exchanges the code at `https://intervals.icu/api/v1/oauth/token`
+4. Tokens are stored in Postgres and refreshed automatically before expiry
+
+Users can unlink and relink a different Intervals.icu account from Settings at any time.

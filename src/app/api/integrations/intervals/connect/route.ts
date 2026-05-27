@@ -1,0 +1,25 @@
+import { NextRequest, NextResponse } from "next/server";
+
+import { getIntervalsConfig } from "@/lib/intervals/config";
+import { createOAuthState } from "@/lib/intervals/oauth-state";
+import { buildAuthorizeUrl } from "@/lib/intervals/tokens";
+import { getSession } from "@/lib/session";
+
+export async function GET(request: NextRequest) {
+  const session = await getSession();
+  const origin = process.env.BETTER_AUTH_URL ?? request.nextUrl.origin;
+
+  if (!session) {
+    return NextResponse.redirect(new URL("/", origin));
+  }
+
+  if (!getIntervalsConfig()) {
+    return NextResponse.redirect(
+      new URL("/settings?error=intervals_not_configured", origin),
+    );
+  }
+
+  const state = createOAuthState(session.user.id);
+  const authorizeUrl = buildAuthorizeUrl(state);
+  return NextResponse.redirect(authorizeUrl);
+}

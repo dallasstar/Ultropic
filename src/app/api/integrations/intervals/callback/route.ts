@@ -1,0 +1,61 @@
+import { NextRequest, NextResponse } from "next/server";
+
+import { getIntervalsConfig } from "@/lib/intervals/config";
+import { upsertConnection } from "@/lib/intervals/connections";
+import { verifyOAuthState } from "@/lib/intervals/oauth-state";
+import {
+  exchangeAuthorizationCode,
+  fetchAuthenticatedAthlete,
+} from "@/lib/intervals/tokens";
+import { getSession } from "@/lib/session";
+
+function settingsRedirect(
+  request: NextRequest,
+  params: Record<string, string>,
+) {
+  const baseUrl = process.env.BETTER_AUTH_URL ?? request.nextUrl.origin;
+  const url = new URL("/settings", baseUrl);
+  for (const [key, value] of Object.entries(params)) {
+    url.searchParams.set(key, value);
+  }
+  return NextResponse.redirect(url);
+}
+
+export async function GET(request: NextRequest) {
+  const session = await getSession();
+  if (!session) {
+    return NextResponse.redirect(new URL("/", request.nextUrl.origin));
+  }
+
+  if (!getIntervalsConfig()) {
+    return settingsRedirect(request, { error: "intervals_not_configured" });
+  }
+
+  const error = request.nextUrl.searchParams.get("error");
+  if (error) {
+    return settingsRedirect(request, {
+      error: error === "access_denied" ? "access_denied" : "oauth_failed",
+    });
+  }
+
+  const code = request.nextUrl.searchParams.get("code");
+  const state = request.nextUrl.searchParams.get("state");
+  if (!code || !state) {
+    return settingsRedirect(request, { error: "missing_code" });
+  }
+
+  const verified = verifyOAuthState(state, session.user.id);
+  if (!verified) {
+    return settingsRedirect(request, { error: "invalid_state" });
+  }
+
+  try {
+    const tokens = await exchangeAuthorizationCode(code);
+    const athlete = await fetchAuthenticatedAthlete(tokens.access_token);
+    await upsertConnection(session.user.id, String(athlete.id), tokens);
+    return settingsRedirect(request, { success: "linked" });
+  } catch (callbackError) {
+    console.error("[Intervals OAuth callback]", callbackError);
+    return settingsRedirect(request, { error: "link_failed" });
+  }
+}
