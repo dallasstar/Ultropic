@@ -1,22 +1,41 @@
+/** WRITE implies READ; do not request both for the same scope. */
 const DEFAULT_SCOPES = [
-  "ACTIVITY:READ",
   "ACTIVITY:WRITE",
   "WELLNESS:READ",
-  "CALENDAR:READ",
   "CALENDAR:WRITE",
   "SETTINGS:READ",
-  "CHATS:READ",
   "CHATS:WRITE",
-  "LIBRARY:READ",
   "LIBRARY:WRITE",
 ] as const;
 
-/** Intervals.icu expects comma-separated scopes, e.g. ACTIVITY:READ,WELLNESS:READ */
+/** Intervals.icu expects comma-separated scopes, e.g. ACTIVITY:WRITE,WELLNESS:READ */
 export function normalizeIntervalsScopes(scopes: string) {
-  return scopes
+  const parts = scopes
     .split(/[\s,]+/)
-    .filter(Boolean)
-    .join(",");
+    .map((part) => part.trim())
+    .filter(Boolean);
+
+  const writePrefixes = new Set(
+    parts
+      .map((part) => {
+        const match = part.match(/^([^:]+):WRITE$/);
+        return match?.[1];
+      })
+      .filter((prefix): prefix is string => Boolean(prefix)),
+  );
+
+  const normalized: string[] = [];
+  for (const part of parts) {
+    const readMatch = part.match(/^([^:]+):READ$/);
+    if (readMatch && writePrefixes.has(readMatch[1])) {
+      continue;
+    }
+    if (!normalized.includes(part)) {
+      normalized.push(part);
+    }
+  }
+
+  return normalized.join(",");
 }
 
 export function getIntervalsConfig() {

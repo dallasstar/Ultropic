@@ -67,7 +67,8 @@ The OAuth flow follows the Intervals.icu authorization code flow:
 
 Users can unlink and relink a different Intervals.icu account from Settings at any time.
 
-Default OAuth scopes request read/write access for activities, calendar workouts,
-chats/comments, and the workout library. Scopes are comma-separated per Intervals.icu
-requirements. If you change scopes in production, users must relink to grant the new
-permissions.
+Default OAuth scopes request write access where needed (activities, calendar,
+chats, library) and read-only access elsewhere. Intervals.icu rejects duplicate
+READ+WRITE pairs for the same scope because WRITE already implies READ. Scopes are
+comma-separated. If you change scopes in production, users must relink to grant the
+new permissions.
