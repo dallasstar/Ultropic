@@ -1,9 +1,23 @@
 const DEFAULT_SCOPES = [
   "ACTIVITY:READ",
+  "ACTIVITY:WRITE",
   "WELLNESS:READ",
   "CALENDAR:READ",
+  "CALENDAR:WRITE",
   "SETTINGS:READ",
+  "CHATS:READ",
+  "CHATS:WRITE",
+  "LIBRARY:READ",
+  "LIBRARY:WRITE",
 ] as const;
+
+/** Intervals.icu expects comma-separated scopes, e.g. ACTIVITY:READ,WELLNESS:READ */
+export function normalizeIntervalsScopes(scopes: string) {
+  return scopes
+    .split(/[\s,]+/)
+    .filter(Boolean)
+    .join(",");
+}
 
 export function getIntervalsConfig() {
   const clientId = process.env.INTERVALS_CLIENT_ID;
@@ -24,7 +38,9 @@ export function getIntervalsConfig() {
     authorizeUrl: "https://intervals.icu/oauth/authorize",
     tokenUrl: "https://intervals.icu/api/v1/oauth/token",
     apiBaseUrl: "https://intervals.icu/api/v1",
-    scopes: (process.env.INTERVALS_SCOPES ?? DEFAULT_SCOPES.join(" ")).trim(),
+    scopes: normalizeIntervalsScopes(
+      process.env.INTERVALS_SCOPES ?? DEFAULT_SCOPES.join(","),
+    ),
   };
 }
 
