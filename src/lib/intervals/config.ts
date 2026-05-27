@@ -55,7 +55,8 @@ export function getIntervalsConfig() {
     clientSecret,
     redirectUri,
     authorizeUrl: "https://intervals.icu/oauth/authorize",
-    tokenUrl: "https://intervals.icu/api/v1/oauth/token",
+    // Intervals.icu documents form POST to /api/oauth/token (not /api/v1/oauth/token).
+    tokenUrl: "https://intervals.icu/api/oauth/token",
     apiBaseUrl: "https://intervals.icu/api/v1",
     scopes: normalizeIntervalsScopes(
       process.env.INTERVALS_SCOPES ?? DEFAULT_SCOPES.join(","),

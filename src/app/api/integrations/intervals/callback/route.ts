@@ -6,6 +6,7 @@ import { verifyOAuthState } from "@/lib/intervals/oauth-state";
 import {
   exchangeAuthorizationCode,
   fetchAuthenticatedAthlete,
+  resolveAthleteId,
 } from "@/lib/intervals/tokens";
 import { getSession } from "@/lib/session";
 
@@ -51,11 +52,16 @@ export async function GET(request: NextRequest) {
 
   try {
     const tokens = await exchangeAuthorizationCode(code);
-    const athlete = await fetchAuthenticatedAthlete(tokens.access_token);
-    await upsertConnection(session.user.id, String(athlete.id), tokens);
+    const athlete = tokens.athlete
+      ? undefined
+      : await fetchAuthenticatedAthlete(tokens.access_token);
+    const athleteId = resolveAthleteId(tokens, athlete);
+    await upsertConnection(session.user.id, athleteId, tokens);
     return settingsRedirect(request, { success: "linked" });
   } catch (callbackError) {
-    console.error("[Intervals OAuth callback]", callbackError);
+    const detail =
+      callbackError instanceof Error ? callbackError.message : "Unknown error";
+    console.error("[Intervals OAuth callback]", detail, callbackError);
     return settingsRedirect(request, { error: "link_failed" });
   }
 }

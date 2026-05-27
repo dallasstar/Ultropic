@@ -1,52 +1,96 @@
 import { requireIntervalsConfig } from "@/lib/intervals/config";
 
+export type IntervalsAthleteSummary = {
+  id: string;
+  name?: string;
+};
+
 export type IntervalsTokenResponse = {
   access_token: string;
   refresh_token: string;
   expires_in: number;
   token_type?: string;
   scope?: string;
+  athlete?: IntervalsAthleteSummary;
 };
 
-export type IntervalsAthlete = {
-  id: string;
-  name?: string;
+export type IntervalsAthlete = IntervalsAthleteSummary & {
   email?: string;
 };
+
+const DEFAULT_EXPIRES_IN_SECONDS = 8 * 60 * 60;
 
 async function postToken(body: Record<string, string>) {
   const config = requireIntervalsConfig();
   const response = await fetch(config.tokenUrl, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body),
+    headers: {
+      "Content-Type": "application/x-www-form-urlencoded",
+      Accept: "application/json",
+    },
+    body: new URLSearchParams(body).toString(),
   });
 
-  const payload = (await response.json().catch(() => null)) as
-    | IntervalsTokenResponse
-    | { error?: string; message?: string };
+  const payload = (await response.json().catch(() => null)) as Record<
+    string,
+    unknown
+  > | null;
 
   if (!response.ok) {
     const message =
-      payload && "message" in payload && payload.message
-        ? payload.message
-        : payload && "error" in payload && payload.error
-          ? payload.error
-          : `Intervals token request failed (${response.status})`;
+      (typeof payload?.message === "string" && payload.message) ||
+      (typeof payload?.error === "string" && payload.error) ||
+      `Intervals token request failed (${response.status})`;
     throw new Error(message);
   }
 
-  if (
-    !payload ||
-    typeof payload !== "object" ||
-    !("access_token" in payload) ||
-    !("refresh_token" in payload) ||
-    !("expires_in" in payload)
-  ) {
-    throw new Error("Intervals token response was missing required fields.");
+  return normalizeTokenResponse(payload);
+}
+
+function normalizeTokenResponse(payload: Record<string, unknown> | null) {
+  if (!payload || typeof payload !== "object" || !("access_token" in payload)) {
+    throw new Error("Intervals token response was missing access_token.");
   }
 
-  return payload as IntervalsTokenResponse;
+  const accessToken = String(payload.access_token);
+  const refreshToken =
+    typeof payload.refresh_token === "string" ? payload.refresh_token : "";
+  const expiresIn =
+    typeof payload.expires_in === "number"
+      ? payload.expires_in
+      : DEFAULT_EXPIRES_IN_SECONDS;
+
+  if (!refreshToken) {
+    throw new Error(
+      "Intervals token response was missing refresh_token. Try relinking your account.",
+    );
+  }
+
+  let athlete: IntervalsAthleteSummary | undefined;
+  if (
+    payload.athlete &&
+    typeof payload.athlete === "object" &&
+    "id" in payload.athlete
+  ) {
+    const athletePayload = payload.athlete as Record<string, unknown>;
+    athlete = {
+      id: String(athletePayload.id),
+      name:
+        typeof athletePayload.name === "string"
+          ? athletePayload.name
+          : undefined,
+    };
+  }
+
+  return {
+    access_token: accessToken,
+    refresh_token: refreshToken,
+    expires_in: expiresIn,
+    token_type:
+      typeof payload.token_type === "string" ? payload.token_type : undefined,
+    scope: typeof payload.scope === "string" ? payload.scope : undefined,
+    athlete,
+  } satisfies IntervalsTokenResponse;
 }
 
 export function buildAuthorizeUrl(state: string) {
@@ -83,29 +127,63 @@ export async function refreshAccessToken(refreshToken: string) {
 
 export async function fetchAuthenticatedAthlete(accessToken: string) {
   const config = requireIntervalsConfig();
-  const response = await fetch(`${config.apiBaseUrl}/athlete/0`, {
-    headers: {
-      Authorization: `Bearer ${accessToken}`,
-    },
-  });
+  const candidatePaths = [
+    `${config.apiBaseUrl}/athlete/0`,
+    `${config.apiBaseUrl}/athlete/me`,
+  ];
 
-  const payload = (await response.json().catch(() => null)) as
-    | IntervalsAthlete
-    | { message?: string };
+  let lastError: Error | null = null;
 
-  if (!response.ok) {
-    const message =
-      payload && "message" in payload && payload.message
-        ? payload.message
-        : `Failed to load Intervals athlete (${response.status})`;
-    throw new Error(message);
+  for (const path of candidatePaths) {
+    try {
+      const response = await fetch(path, {
+        headers: {
+          Authorization: `Bearer ${accessToken}`,
+          Accept: "application/json",
+        },
+      });
+
+      const payload = (await response.json().catch(() => null)) as
+        | IntervalsAthlete
+        | { message?: string };
+
+      if (!response.ok) {
+        const message =
+          payload && "message" in payload && payload.message
+            ? payload.message
+            : `Failed to load Intervals athlete (${response.status})`;
+        lastError = new Error(message);
+        continue;
+      }
+
+      if (!payload || typeof payload !== "object" || !("id" in payload)) {
+        lastError = new Error("Intervals athlete response was invalid.");
+        continue;
+      }
+
+      return payload as IntervalsAthlete;
+    } catch (error) {
+      lastError =
+        error instanceof Error
+          ? error
+          : new Error("Failed to load Intervals athlete.");
+    }
   }
 
-  if (!payload || typeof payload !== "object" || !("id" in payload)) {
-    throw new Error("Intervals athlete response was invalid.");
-  }
+  throw lastError ?? new Error("Failed to load Intervals athlete.");
+}
 
-  return payload as IntervalsAthlete;
+export function resolveAthleteId(
+  tokens: IntervalsTokenResponse,
+  athlete?: IntervalsAthlete,
+) {
+  if (athlete?.id) {
+    return String(athlete.id);
+  }
+  if (tokens.athlete?.id) {
+    return String(tokens.athlete.id);
+  }
+  throw new Error("Could not determine Intervals athlete id from OAuth response.");
 }
 
 export function expiresAtFromToken(expiresInSeconds: number) {
