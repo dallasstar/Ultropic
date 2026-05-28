@@ -47,6 +47,8 @@ authentication.
   `https://ultropic.com`.
 - Set `INTERVALS_CLIENT_ID` and `INTERVALS_CLIENT_SECRET` from your Intervals.icu
   app registration.
+- Set `OPENAI_API_KEY` to an OpenAI API key. The app reads this server-side only
+  and does not expose it to the browser.
 - Register this redirect URI with Intervals.icu:
   `https://ultropic.com/api/integrations/intervals/callback`
 - Run `npm run auth:migrate` and `npm run db:migrate` against the production
