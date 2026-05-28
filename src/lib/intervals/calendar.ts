@@ -1,5 +1,8 @@
 import { requireIntervalsConfig } from "@/lib/intervals/config";
-import { getConnectionByUserId, getValidAccessToken } from "@/lib/intervals/connections";
+import {
+  getConnectionByUserId,
+  getValidAccessToken,
+} from "@/lib/intervals/connections";
 import type { StoredTrainingPlanWorkout } from "@/lib/training-plans/store";
 
 type IntervalsEventResponse = {
@@ -60,14 +63,11 @@ function buildWorkoutName(description: string) {
   return `[Ultropic] ${summary || "Run"}`;
 }
 
-export async function pushTrainingPlanWorkoutsToIntervals(values: {
-  userId: string;
-  workouts: StoredTrainingPlanWorkout[];
-}) {
+async function getCalendarContext(userId: string) {
   const config = requireIntervalsConfig();
   const [accessToken, connection] = await Promise.all([
-    getValidAccessToken(values.userId),
-    getConnectionByUserId(values.userId),
+    getValidAccessToken(userId),
+    getConnectionByUserId(userId),
   ]);
 
   if (!accessToken || !connection) {
@@ -76,9 +76,74 @@ export async function pushTrainingPlanWorkoutsToIntervals(values: {
     );
   }
 
+  return { accessToken, athleteId: connection.athleteId, config };
+}
+
+function todayString() {
+  return new Date().toISOString().slice(0, 10);
+}
+
+export async function deleteFutureUltropicWorkoutsFromIntervals(values: {
+  userId: string;
+  workouts: StoredTrainingPlanWorkout[];
+}) {
+  const workouts = values.workouts.filter((workout) => workout.date >= todayString());
+  if (workouts.length === 0) {
+    return 0;
+  }
+
+  const { accessToken, athleteId, config } = await getCalendarContext(values.userId);
   const response = await fetch(
     `${config.apiBaseUrl}/athlete/${encodeURIComponent(
-      connection.athleteId,
+      athleteId,
+    )}/events/bulk-delete`,
+    {
+      method: "PUT",
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        "Content-Type": "application/json",
+        Accept: "application/json",
+      },
+      body: JSON.stringify(
+        workouts.map((workout) => ({
+          external_id: workout.intervalsExternalId,
+        })),
+      ),
+    },
+  );
+
+  const payload = (await response.json().catch(() => null)) as
+    | { message?: string; error?: string }
+    | number
+    | null;
+
+  if (!response.ok) {
+    const message =
+      (payload &&
+        typeof payload === "object" &&
+        "message" in payload &&
+        typeof payload.message === "string" &&
+        payload.message) ||
+      (payload &&
+        typeof payload === "object" &&
+        "error" in payload &&
+        typeof payload.error === "string" &&
+        payload.error) ||
+      `Intervals.icu calendar delete failed (${response.status}).`;
+    throw new Error(message);
+  }
+
+  return typeof payload === "number" ? payload : workouts.length;
+}
+
+export async function pushTrainingPlanWorkoutsToIntervals(values: {
+  userId: string;
+  workouts: StoredTrainingPlanWorkout[];
+}) {
+  const { accessToken, athleteId, config } = await getCalendarContext(values.userId);
+  const response = await fetch(
+    `${config.apiBaseUrl}/athlete/${encodeURIComponent(
+      athleteId,
     )}/events/bulk?upsert=true`,
     {
       method: "POST",

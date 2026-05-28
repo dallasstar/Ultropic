@@ -8,6 +8,7 @@ import { authClient } from "@/lib/auth-client";
 
 type DashboardTab =
   | "overview"
+  | "training-plan"
   | "connections"
   | "training-configuration"
   | "user-profile";
@@ -39,8 +40,19 @@ export type TrainingForm = {
   raceDate: string;
 };
 
+export type TrainingPlanView = {
+  id: string;
+  status: "generated" | "pushed" | "push_failed";
+  updatedAt: string;
+  workouts: Array<{
+    date: string;
+    description: string;
+  }>;
+} | null;
+
 const TAB_ORDER: DashboardTab[] = [
   "overview",
+  "training-plan",
   "connections",
   "training-configuration",
   "user-profile",
@@ -48,6 +60,7 @@ const TAB_ORDER: DashboardTab[] = [
 
 const TAB_LABELS: Record<DashboardTab, string> = {
   overview: "Overview",
+  "training-plan": "Training Plan",
   connections: "Connections",
   "training-configuration": "Training Configuration",
   "user-profile": "User Profile",
@@ -87,6 +100,24 @@ function isTrainingComplete(training: TrainingForm) {
   );
 }
 
+function formatPlanDate(date: string) {
+  return new Intl.DateTimeFormat(undefined, {
+    weekday: "short",
+    month: "short",
+    day: "numeric",
+  }).format(new Date(`${date}T00:00:00`));
+}
+
+function formatPlanStatus(status: NonNullable<TrainingPlanView>["status"]) {
+  if (status === "pushed") {
+    return "Synced to Intervals.icu";
+  }
+  if (status === "push_failed") {
+    return "Saved, sync needs attention";
+  }
+  return "Saved";
+}
+
 export default function DashboardClient({
   initialTab,
   userName,
@@ -94,6 +125,7 @@ export default function DashboardClient({
   initialConnectionMessage,
   initialProfile,
   initialTraining,
+  initialTrainingPlan,
 }: {
   initialTab?: string;
   userName: string;
@@ -101,6 +133,7 @@ export default function DashboardClient({
   initialConnectionMessage: { type: "success" | "error"; text: string } | null;
   initialProfile: ProfileForm;
   initialTraining: TrainingForm;
+  initialTrainingPlan: TrainingPlanView;
 }) {
   const router = useRouter();
   const { data: session, isPending, refetch } = authClient.useSession();
@@ -111,6 +144,8 @@ export default function DashboardClient({
   );
   const [profile, setProfile] = useState<ProfileForm>(initialProfile);
   const [training, setTraining] = useState<TrainingForm>(initialTraining);
+  const [trainingPlan, setTrainingPlan] =
+    useState<TrainingPlanView>(initialTrainingPlan);
   const [profileMessage, setProfileMessage] = useState<string>("");
   const [trainingMessage, setTrainingMessage] = useState<string>("");
   const [isSavingProfile, setIsSavingProfile] = useState(false);
@@ -218,7 +253,11 @@ export default function DashboardClient({
         body: JSON.stringify(training),
       });
       const payload = (await response.json().catch(() => null)) as
-        | { error?: string; training?: TrainingForm }
+        | {
+            error?: string;
+            training?: TrainingForm;
+            trainingPlan?: TrainingPlanView;
+          }
         | null;
       if (!response.ok) {
         throw new Error(
@@ -227,6 +266,9 @@ export default function DashboardClient({
       }
       if (payload?.training) {
         setTraining(payload.training);
+      }
+      if (payload && "trainingPlan" in payload) {
+        setTrainingPlan(payload.trainingPlan ?? null);
       }
       setTrainingMessage(
         "Training configuration saved. Your two-week plan has been added to Intervals.icu.",
@@ -355,6 +397,50 @@ export default function DashboardClient({
                 Great progress. All setup sections are complete and ready for plan
                 generation.
               </p>
+            )}
+          </section>
+        ) : null}
+
+        {activeTab === "training-plan" ? (
+          <section className="panel">
+            <div className="panel-heading">
+              <div>
+                <h2>Training Plan</h2>
+                {trainingPlan?.workouts.length ? (
+                  <p className="status-meta">
+                    {formatPlanStatus(trainingPlan.status)}. Updated{" "}
+                    {new Date(trainingPlan.updatedAt).toLocaleString()}.
+                  </p>
+                ) : null}
+              </div>
+            </div>
+
+            {trainingPlan?.workouts.length ? (
+              <ol className="plan-list">
+                {trainingPlan.workouts.map((workout) => (
+                  <li className="plan-item" key={`${workout.date}-${workout.description}`}>
+                    <time className="plan-date" dateTime={workout.date}>
+                      {formatPlanDate(workout.date)}
+                    </time>
+                    <p className="plan-description">{workout.description}</p>
+                  </li>
+                ))}
+              </ol>
+            ) : (
+              <div className="empty-state">
+                <h3>No training plan yet</h3>
+                <p>
+                  Save your Training Configuration first. Once Ultropic generates
+                  your plan, your next two weeks of workouts will appear here.
+                </p>
+                <button
+                  className="button button-secondary"
+                  onClick={() => setActiveTab("training-configuration")}
+                  type="button"
+                >
+                  Go to Training Configuration
+                </button>
+              </div>
             )}
           </section>
         ) : null}
@@ -668,7 +754,7 @@ export default function DashboardClient({
           border-radius: 8px;
           display: grid;
           gap: 0.25rem;
-          grid-template-columns: 1fr 1fr 1.08fr 1fr;
+          grid-template-columns: 1fr 1fr 1fr 1.22fr 1fr;
           margin-bottom: 1.25rem;
           padding: 0.25rem;
         }
@@ -703,6 +789,17 @@ export default function DashboardClient({
 
         .panel h2 {
           margin-bottom: 1rem;
+        }
+
+        .panel-heading {
+          align-items: flex-start;
+          display: flex;
+          justify-content: space-between;
+          margin-bottom: 1rem;
+        }
+
+        .panel-heading h2 {
+          margin-bottom: 0.35rem;
         }
 
         .overview-grid {
@@ -768,6 +865,61 @@ export default function DashboardClient({
         .overview-list li {
           color: var(--muted);
           line-height: 1.55;
+        }
+
+        .plan-list {
+          display: grid;
+          gap: 0.75rem;
+          list-style: none;
+          margin: 0;
+          padding: 0;
+        }
+
+        .plan-item {
+          align-items: start;
+          background: #fff;
+          border: 1px solid var(--border);
+          border-radius: 8px;
+          display: grid;
+          gap: 1rem;
+          grid-template-columns: minmax(96px, 0.24fr) minmax(0, 1fr);
+          padding: 0.9rem 1rem;
+        }
+
+        .plan-date {
+          color: var(--accent);
+          font-size: 0.9rem;
+          font-weight: 800;
+          line-height: 1.35;
+        }
+
+        .plan-description {
+          color: var(--text);
+          line-height: 1.55;
+          margin: 0;
+        }
+
+        .empty-state {
+          background: #fff;
+          border: 1px solid var(--border);
+          border-radius: 8px;
+          display: grid;
+          gap: 0.75rem;
+          padding: 1rem;
+        }
+
+        .empty-state h3,
+        .empty-state p {
+          margin: 0;
+        }
+
+        .empty-state p {
+          color: var(--muted);
+          line-height: 1.55;
+        }
+
+        .empty-state .button {
+          justify-self: start;
         }
 
         .form-grid {
@@ -912,6 +1064,16 @@ export default function DashboardClient({
 
           .overview-item {
             min-height: auto;
+            padding: 0.85rem;
+          }
+
+          .panel-heading {
+            display: block;
+          }
+
+          .plan-item {
+            gap: 0.35rem;
+            grid-template-columns: 1fr;
             padding: 0.85rem;
           }
 

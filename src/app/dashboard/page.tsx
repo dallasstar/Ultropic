@@ -7,10 +7,12 @@ import {
   toPublicConnection,
 } from "@/lib/intervals/connections";
 import { requireSession } from "@/lib/session";
+import { getLatestTrainingPlanByUserId } from "@/lib/training-plans/store";
 
 import DashboardClient, {
   type ProfileForm,
   type TrainingForm,
+  type TrainingPlanView,
 } from "./dashboard-client";
 
 const CONNECTION_MESSAGES: Record<string, string> = {
@@ -62,6 +64,24 @@ function getConnectionMessage(searchParams: { success?: string; error?: string }
   return null;
 }
 
+function toTrainingPlanView(
+  plan: Awaited<ReturnType<typeof getLatestTrainingPlanByUserId>>,
+): TrainingPlanView {
+  if (!plan) {
+    return null;
+  }
+
+  return {
+    id: plan.plan.id,
+    status: plan.plan.status,
+    updatedAt: plan.plan.updatedAt.toISOString(),
+    workouts: plan.workouts.map((workout) => ({
+      date: workout.date,
+      description: workout.description,
+    })),
+  };
+}
+
 export default async function DashboardPage({
   searchParams,
 }: {
@@ -69,11 +89,13 @@ export default async function DashboardPage({
 }) {
   const session = await requireSession();
   const params = await searchParams;
-  const [connection, userProfile, trainingConfiguration] = await Promise.all([
-    getConnectionByUserId(session.user.id),
-    getUserProfileByUserId(session.user.id),
-    getTrainingConfigurationByUserId(session.user.id),
-  ]);
+  const [connection, userProfile, trainingConfiguration, trainingPlan] =
+    await Promise.all([
+      getConnectionByUserId(session.user.id),
+      getUserProfileByUserId(session.user.id),
+      getTrainingConfigurationByUserId(session.user.id),
+      getLatestTrainingPlanByUserId(session.user.id),
+    ]);
 
   const initialProfile: ProfileForm = {
     name: userProfile?.name ?? session.user.name ?? "",
@@ -106,6 +128,7 @@ export default async function DashboardPage({
       initialConnectionMessage={getConnectionMessage(params)}
       initialProfile={initialProfile}
       initialTraining={initialTraining}
+      initialTrainingPlan={toTrainingPlanView(trainingPlan)}
       userName={session.user.name ?? ""}
     />
   );

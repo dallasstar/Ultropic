@@ -4,13 +4,20 @@ import {
   getTrainingConfigurationByUserId,
   upsertTrainingConfiguration,
 } from "@/lib/dashboard/user-settings";
-import { pushTrainingPlanWorkoutsToIntervals } from "@/lib/intervals/calendar";
+import {
+  deleteFutureUltropicWorkoutsFromIntervals,
+  pushTrainingPlanWorkoutsToIntervals,
+} from "@/lib/intervals/calendar";
 import { requireSession } from "@/lib/session";
 import { generateTrainingPlan } from "@/lib/training-plans/generate";
 import {
   createTrainingPlan,
+  getFutureTrainingPlanWorkoutsByUserId,
+  getLatestTrainingPlanByUserId,
   markTrainingPlanPushed,
   markTrainingPlanPushFailed,
+  replaceTrainingPlan,
+  type StoredTrainingPlanWithWorkouts,
 } from "@/lib/training-plans/store";
 
 const DISTANCE_UNITS = new Set(["km", "mi"] as const);
@@ -44,6 +51,22 @@ function formatRaceTime(totalMinutes: number | null | undefined) {
   return `${hours.toString().padStart(2, "0")}:${minutes
     .toString()
     .padStart(2, "0")}`;
+}
+
+function toPublicTrainingPlan(plan: StoredTrainingPlanWithWorkouts | null) {
+  if (!plan) {
+    return null;
+  }
+
+  return {
+    id: plan.plan.id,
+    status: plan.plan.status,
+    updatedAt: plan.plan.updatedAt.toISOString(),
+    workouts: plan.workouts.map((workout) => ({
+      date: workout.date,
+      description: workout.description,
+    })),
+  };
 }
 
 function parseSplitMinutes(hours: unknown, minutes: unknown) {
@@ -95,7 +118,10 @@ function parseRaceTime(value: unknown) {
 
 export async function GET() {
   const session = await requireSession();
-  const training = await getTrainingConfigurationByUserId(session.user.id);
+  const [training, trainingPlan] = await Promise.all([
+    getTrainingConfigurationByUserId(session.user.id),
+    getLatestTrainingPlanByUserId(session.user.id),
+  ]);
 
   return NextResponse.json({
     training: {
@@ -108,6 +134,7 @@ export async function GET() {
       targetSurface: training?.targetSurface ?? "",
       raceDate: training?.raceDate ?? "",
     },
+    trainingPlan: toPublicTrainingPlan(trainingPlan),
   });
 }
 
@@ -186,24 +213,45 @@ export async function PUT(request: Request) {
   });
 
   let planId: string | null = null;
+  let storedPlan: StoredTrainingPlanWithWorkouts | null = null;
   try {
+    const [existingPlan, futureWorkoutsToDelete] = await Promise.all([
+      getLatestTrainingPlanByUserId(session.user.id),
+      getFutureTrainingPlanWorkoutsByUserId(session.user.id),
+    ]);
     const generatedPlan = await generateTrainingPlan({
       userId: session.user.id,
       training,
+      existingPlan,
     });
-    const storedPlan = await createTrainingPlan({
-      userId: session.user.id,
-      openaiResponseId: generatedPlan.responseId,
-      vectorStoreId: generatedPlan.vectorStoreId,
-      workouts: generatedPlan.workouts,
-    });
+    storedPlan = existingPlan
+      ? await replaceTrainingPlan({
+          planId: existingPlan.plan.id,
+          userId: session.user.id,
+          openaiResponseId: generatedPlan.responseId,
+          vectorStoreId: generatedPlan.vectorStoreId,
+          workouts: generatedPlan.workouts,
+        })
+      : await createTrainingPlan({
+          userId: session.user.id,
+          openaiResponseId: generatedPlan.responseId,
+          vectorStoreId: generatedPlan.vectorStoreId,
+          workouts: generatedPlan.workouts,
+        });
     planId = storedPlan.plan.id;
+
+    await deleteFutureUltropicWorkoutsFromIntervals({
+      userId: session.user.id,
+      workouts: futureWorkoutsToDelete,
+    });
 
     const eventIdsByExternalId = await pushTrainingPlanWorkoutsToIntervals({
       userId: session.user.id,
       workouts: storedPlan.workouts,
     });
     await markTrainingPlanPushed(storedPlan.plan.id, eventIdsByExternalId);
+    storedPlan.plan.status = "pushed";
+    storedPlan.plan.updatedAt = new Date();
   } catch (error) {
     const message =
       error instanceof Error
@@ -231,9 +279,6 @@ export async function PUT(request: Request) {
       targetSurface: training.targetSurface ?? "",
       raceDate: training.raceDate ?? "",
     },
-    trainingPlan: {
-      id: planId,
-      status: "pushed",
-    },
+    trainingPlan: toPublicTrainingPlan(storedPlan),
   });
 }

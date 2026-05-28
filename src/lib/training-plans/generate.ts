@@ -3,7 +3,10 @@ import { createHash } from "node:crypto";
 import { createOpenAIClient } from "@/lib/openai/client";
 import { requireOpenAIConfig } from "@/lib/openai/config";
 import type { TrainingConfiguration } from "@/lib/dashboard/user-settings";
-import type { GeneratedWorkout } from "@/lib/training-plans/store";
+import type {
+  GeneratedWorkout,
+  StoredTrainingPlanWithWorkouts,
+} from "@/lib/training-plans/store";
 
 type TrainingPlanResponse = {
   workouts: GeneratedWorkout[];
@@ -95,6 +98,7 @@ function parseTrainingPlanResponse(
 export async function generateTrainingPlan(values: {
   userId: string;
   training: TrainingConfiguration;
+  existingPlan?: StoredTrainingPlanWithWorkouts | null;
 }) {
   const config = requireOpenAIConfig();
   if (!config.bookVectorStoreId) {
@@ -114,6 +118,7 @@ export async function generateTrainingPlan(values: {
       "Use the retrieved material as private guidance only. Do not mention sources, documents, vector stores, citations, retrieval, or file search.",
       "Sound like a coach talking to the runner, not an encyclopedia or search engine.",
       "Create one calendar item for each date in the requested range. Include rest days as short recovery or mobility guidance.",
+      "If an existing plan is provided, revise it in light of the updated training configuration. Preserve useful continuity, but change workouts when the new target, terrain, timing, or goals call for it.",
       "Keep descriptions concise but specific enough to execute. Prefer running-specific prescriptions, effort cues, terrain notes, and recovery instructions.",
       "Do not include markdown citations or footnotes.",
     ].join("\n"),
@@ -148,6 +153,15 @@ export async function generateTrainingPlan(values: {
             training.goalsDescription,
             "goals description",
           )}`,
+          values.existingPlan?.workouts.length
+            ? [
+                "",
+                "Existing plan to revise:",
+                ...values.existingPlan.workouts.map(
+                  (workout) => `- ${workout.date}: ${workout.description}`,
+                ),
+              ].join("\n")
+            : "",
           "",
           "Return exactly 14 workouts, one per date, in JSON matching the schema.",
         ].join("\n"),
