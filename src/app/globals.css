@@ -260,7 +260,7 @@ p {
   .shell {
     grid-template-columns: 1fr;
     overflow: visible;
-    padding-block: 2rem;
+    padding: 1rem;
   }
 
   h1 {
@@ -273,5 +273,24 @@ p {
 
   .settings-header {
     flex-direction: column;
+  }
+}
+
+@media (max-width: 480px) {
+  .shell {
+    align-items: start;
+    gap: 1rem;
+    min-height: 100svh;
+    padding: 0.75rem;
+  }
+
+  .shell-single {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .card {
+    border-radius: 8px;
+    box-shadow: 0 12px 30px rgba(25, 47, 40, 0.08);
+    padding: 1rem;
   }
 }

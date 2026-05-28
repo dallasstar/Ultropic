@@ -861,14 +861,28 @@ export default function DashboardClient({
         }
 
         @media (max-width: 640px) {
+          .dashboard-card {
+            padding: 1rem;
+          }
+
           .dashboard-header {
             flex-direction: column;
-            gap: 0.85rem;
+            gap: 0.75rem;
+            margin-bottom: 0.85rem;
           }
 
           .dashboard-header h1 {
             font-size: clamp(1.75rem, 8vw, 2.25rem);
+            line-height: 1.05;
             max-width: none;
+            overflow: visible;
+            text-overflow: clip;
+            white-space: normal;
+          }
+
+          .dashboard-header .muted {
+            font-size: 0.98rem;
+            line-height: 1.55;
           }
 
           .header-actions {
@@ -885,17 +899,52 @@ export default function DashboardClient({
           }
 
           .dashboard-tabs {
-            gap: 0.2rem;
+            gap: 0.25rem;
+            margin-bottom: 1rem;
           }
 
           .tab {
-            font-size: 0.9rem;
-            min-height: 48px;
-            padding: 0.55rem 0.4rem;
+            font-size: 0.86rem;
+            min-height: 42px;
+            padding: 0.5rem 0.35rem;
+          }
+
+          .panel {
+            padding: 1rem;
+          }
+
+          .panel h2 {
+            font-size: 1.35rem;
+            margin-bottom: 0.85rem;
+          }
+
+          .overview-grid {
+            gap: 0.6rem;
+            margin: 0.75rem 0;
+          }
+
+          .overview-item {
+            min-height: auto;
+            padding: 0.85rem;
+          }
+
+          .status-pill {
+            font-size: 0.8rem;
+            min-height: 28px;
           }
 
           .two-columns {
             grid-template-columns: 1fr;
+          }
+        }
+
+        @media (max-width: 390px) {
+          .dashboard-tabs {
+            grid-template-columns: 1fr;
+          }
+
+          .tab {
+            min-height: 40px;
           }
         }
       `}</style>
