@@ -65,7 +65,7 @@ a {
 }
 
 .shell-single {
-  grid-template-columns: minmax(0, 760px);
+  grid-template-columns: minmax(0, 980px);
   justify-content: center;
 }
 
@@ -160,6 +160,7 @@ p {
   min-height: 44px;
   padding: 0.8rem 1rem;
   box-shadow: 0 10px 22px rgba(7, 87, 69, 0.18);
+  white-space: nowrap;
   transition:
     background 160ms ease,
     border-color 160ms ease,

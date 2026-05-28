@@ -295,19 +295,31 @@ export default function DashboardClient({
             <div className="overview-grid">
               <article className="overview-item">
                 <h3>Connections</h3>
-                <p className={completion.connection ? "status-pill complete" : "status-pill"}>
+                <p
+                  className={
+                    completion.connection ? "status-pill complete" : "status-pill"
+                  }
+                >
                   {completion.connection ? "Completed" : "Not completed"}
                 </p>
               </article>
               <article className="overview-item">
                 <h3>User Profile</h3>
-                <p className={completion.profile ? "status-pill complete" : "status-pill"}>
+                <p
+                  className={
+                    completion.profile ? "status-pill complete" : "status-pill"
+                  }
+                >
                   {completion.profile ? "Completed" : "Not completed"}
                 </p>
               </article>
               <article className="overview-item">
                 <h3>Training Configuration</h3>
-                <p className={completion.training ? "status-pill complete" : "status-pill"}>
+                <p
+                  className={
+                    completion.training ? "status-pill complete" : "status-pill"
+                  }
+                >
                   {completion.training ? "Completed" : "Not completed"}
                 </p>
               </article>
@@ -538,7 +550,7 @@ export default function DashboardClient({
               {trainingMessage ? <p className="muted-note">{trainingMessage}</p> : null}
 
               <button className="button" disabled={isSavingTraining} type="submit">
-                {isSavingTraining ? "Saving..." : "Save and update plan"}
+                {isSavingTraining ? "Saving..." : "Save training configuration"}
               </button>
             </form>
           </section>
@@ -605,7 +617,8 @@ export default function DashboardClient({
 
       <style jsx>{`
         .dashboard-card {
-          width: min(100%, 980px);
+          padding: clamp(1.25rem, 3vw, 2rem);
+          width: min(100%, 940px);
         }
 
         .dashboard-header {
@@ -613,19 +626,35 @@ export default function DashboardClient({
           display: flex;
           gap: 1rem;
           justify-content: space-between;
-          margin-bottom: 1.25rem;
+          margin-bottom: 1rem;
         }
 
         .dashboard-header h1 {
-          font-size: 2.65rem;
-          line-height: 1;
-          max-width: 13ch;
+          font-size: 2.35rem;
+          line-height: 1.08;
+          max-width: 18ch;
         }
 
         .header-actions {
           align-items: center;
           display: flex;
           gap: 0.75rem;
+          justify-content: flex-end;
+          min-width: 220px;
+        }
+
+        .header-actions .text-link,
+        .header-actions .button {
+          min-height: 42px;
+          white-space: nowrap;
+        }
+
+        .header-actions .text-link {
+          align-items: center;
+          border: 1px solid transparent;
+          border-radius: 8px;
+          display: inline-flex;
+          padding: 0.7rem 0.85rem;
         }
 
         .dashboard-tabs {
@@ -634,8 +663,8 @@ export default function DashboardClient({
           border-radius: 8px;
           display: grid;
           gap: 0.25rem;
-          grid-template-columns: repeat(4, minmax(0, 1fr));
-          margin-bottom: 1.5rem;
+          grid-template-columns: 1fr 1fr 1.08fr 1fr;
+          margin-bottom: 1.25rem;
           padding: 0.25rem;
         }
 
@@ -645,10 +674,11 @@ export default function DashboardClient({
           border-radius: 6px;
           color: var(--text);
           cursor: pointer;
+          font-size: 0.94rem;
           font-weight: 700;
-          line-height: 1.25;
-          min-height: 46px;
-          padding: 0.75rem 0.65rem;
+          line-height: 1.2;
+          min-height: 44px;
+          padding: 0.65rem 0.55rem;
           text-align: center;
         }
 
@@ -663,7 +693,7 @@ export default function DashboardClient({
           background: linear-gradient(180deg, #fff, #fbfcf8);
           border: 1px solid var(--border);
           border-radius: 8px;
-          padding: 1.5rem;
+          padding: 1.25rem;
         }
 
         .panel h2 {
@@ -674,7 +704,7 @@ export default function DashboardClient({
           display: grid;
           gap: 0.75rem;
           grid-template-columns: repeat(3, minmax(0, 1fr));
-          margin: 1rem 0;
+          margin: 0.85rem 0;
         }
 
         .overview-item {
@@ -683,8 +713,8 @@ export default function DashboardClient({
           border-radius: 8px;
           display: grid;
           gap: 0.65rem;
-          min-height: 104px;
-          padding: 1rem;
+          min-height: 96px;
+          padding: 0.9rem;
         }
 
         .overview-item h3 {
@@ -808,19 +838,35 @@ export default function DashboardClient({
         @media (max-width: 640px) {
           .dashboard-header {
             flex-direction: column;
+            gap: 0.85rem;
           }
 
           .dashboard-header h1 {
-            font-size: 2.2rem;
+            font-size: 2rem;
             max-width: none;
           }
 
           .header-actions {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            min-width: 0;
             width: 100%;
           }
 
+          .header-actions .text-link,
           .header-actions .button {
-            flex: 1;
+            justify-content: center;
+            width: 100%;
+          }
+
+          .dashboard-tabs {
+            gap: 0.2rem;
+          }
+
+          .tab {
+            font-size: 0.9rem;
+            min-height: 48px;
+            padding: 0.55rem 0.4rem;
           }
 
           .two-columns {
