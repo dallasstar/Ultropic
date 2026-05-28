@@ -1,7 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
+import { useEffect, useMemo, useState } from "react";
 
 import { authClient } from "@/lib/auth-client";
 
@@ -104,7 +105,8 @@ export default function DashboardClient({
   initialProfile: ProfileForm;
   initialTraining: TrainingForm;
 }) {
-  const { isPending, refetch } = authClient.useSession();
+  const router = useRouter();
+  const { data: session, isPending, refetch } = authClient.useSession();
   const [activeTab, setActiveTab] = useState<DashboardTab>(toTab(initialTab));
   const [connection, setConnection] = useState<IntervalsStatus>(initialConnection);
   const [connectionMessage, setConnectionMessage] = useState(
@@ -118,6 +120,7 @@ export default function DashboardClient({
   const [isSavingTraining, setIsSavingTraining] = useState(false);
   const [isUnlinking, setIsUnlinking] = useState(false);
   const [isSigningOut, setIsSigningOut] = useState(false);
+  const [signOutError, setSignOutError] = useState("");
 
   const completion = useMemo(
     () => ({
@@ -130,13 +133,27 @@ export default function DashboardClient({
 
   async function handleSignOut() {
     setIsSigningOut(true);
+    setSignOutError("");
     try {
-      await authClient.signOut();
+      const result = await authClient.signOut();
+      if (result.error) {
+        throw new Error(result.error.message ?? "Could not sign out.");
+      }
       await refetch();
+      router.replace("/");
+      router.refresh();
+    } catch (error) {
+      setSignOutError(error instanceof Error ? error.message : "Could not sign out.");
     } finally {
       setIsSigningOut(false);
     }
   }
+
+  useEffect(() => {
+    if (!isPending && !session) {
+      router.replace("/");
+    }
+  }, [isPending, router, session]);
 
   async function handleUnlink() {
     setIsUnlinking(true);
@@ -259,6 +276,7 @@ export default function DashboardClient({
               Track setup progress, connect accounts, and configure your training
               target.
             </p>
+            {signOutError ? <p className="error">{signOutError}</p> : null}
           </div>
           <div className="header-actions">
             <Link className="text-link" href="/">
