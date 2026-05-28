@@ -216,42 +216,54 @@ function PageStyles() {
 
       .wordmark {
         height: auto;
-        margin-bottom: 2rem;
-        max-width: min(500px, 82vw);
+        margin-bottom: 2.25rem;
+        max-width: min(440px, 78vw);
         width: 100%;
       }
 
       .home h1 {
-        font-size: clamp(3rem, 7vw, 6.5rem);
-        letter-spacing: -0.075em;
-        max-width: 10ch;
+        font-size: 4.75rem;
+        letter-spacing: 0;
+        line-height: 0.98;
+        max-width: 11ch;
+      }
+
+      .intro p:not(.eyebrow) {
+        max-width: 58ch;
+      }
+
+      .intro-note {
+        background: rgba(255, 255, 255, 0.58);
+        border-left: 3px solid var(--accent-strong);
+        margin-top: 1.5rem;
+        padding: 0.85rem 1rem;
       }
 
       .tabs {
-        background: rgba(0, 68, 55, 0.06);
-        border: 1px solid rgba(0, 68, 55, 0.08);
-        border-radius: 999px;
+        background: var(--surface-soft);
+        border: 1px solid var(--border);
+        border-radius: 8px;
         display: grid;
         gap: 0.25rem;
         grid-template-columns: 1fr 1fr;
-        margin-bottom: 2rem;
+        margin-bottom: 1.5rem;
         padding: 0.25rem;
       }
 
       .tab {
         background: transparent;
         border: 0;
-        border-radius: 999px;
-        color: rgba(0, 59, 49, 0.72);
+        border-radius: 6px;
+        color: var(--muted);
         cursor: pointer;
         padding: 0.75rem 1rem;
       }
 
       .tab.active {
         background: var(--accent);
-        color: #fffaf0;
+        color: #fff;
         font-weight: 700;
-        box-shadow: 0 10px 24px rgba(0, 68, 55, 0.2);
+        box-shadow: 0 8px 18px rgba(7, 87, 69, 0.16);
       }
 
       .form {
@@ -267,9 +279,9 @@ function PageStyles() {
       }
 
       input {
-        background: rgba(255, 255, 255, 0.74);
+        background: #fff;
         border: 1px solid var(--border);
-        border-radius: 14px;
+        border-radius: 8px;
         color: var(--text);
         outline: none;
         padding: 0.9rem 1rem;
@@ -277,7 +289,7 @@ function PageStyles() {
 
       input:focus {
         border-color: var(--accent);
-        box-shadow: 0 0 0 3px rgba(0, 68, 55, 0.12);
+        box-shadow: 0 0 0 3px rgba(7, 87, 69, 0.12);
       }
 
       .signed-in .muted {
@@ -286,7 +298,8 @@ function PageStyles() {
 
       @media (max-width: 820px) {
         .home h1 {
-          max-width: 11ch;
+          font-size: 3.25rem;
+          max-width: 12ch;
         }
       }
     `}</style>

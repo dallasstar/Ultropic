@@ -295,15 +295,21 @@ export default function DashboardClient({
             <div className="overview-grid">
               <article className="overview-item">
                 <h3>Connections</h3>
-                <p>{completion.connection ? "Completed" : "Not completed"}</p>
+                <p className={completion.connection ? "status-pill complete" : "status-pill"}>
+                  {completion.connection ? "Completed" : "Not completed"}
+                </p>
               </article>
               <article className="overview-item">
                 <h3>User Profile</h3>
-                <p>{completion.profile ? "Completed" : "Not completed"}</p>
+                <p className={completion.profile ? "status-pill complete" : "status-pill"}>
+                  {completion.profile ? "Completed" : "Not completed"}
+                </p>
               </article>
               <article className="overview-item">
                 <h3>Training Configuration</h3>
-                <p>{completion.training ? "Completed" : "Not completed"}</p>
+                <p className={completion.training ? "status-pill complete" : "status-pill"}>
+                  {completion.training ? "Completed" : "Not completed"}
+                </p>
               </article>
             </div>
             {pendingSteps.length > 0 ? (
@@ -610,6 +616,12 @@ export default function DashboardClient({
           margin-bottom: 1.25rem;
         }
 
+        .dashboard-header h1 {
+          font-size: 2.65rem;
+          line-height: 1;
+          max-width: 13ch;
+        }
+
         .header-actions {
           align-items: center;
           display: flex;
@@ -617,33 +629,45 @@ export default function DashboardClient({
         }
 
         .dashboard-tabs {
+          background: var(--surface-soft);
+          border: 1px solid var(--border);
+          border-radius: 8px;
           display: grid;
-          gap: 0.5rem;
+          gap: 0.25rem;
           grid-template-columns: repeat(4, minmax(0, 1fr));
           margin-bottom: 1.5rem;
+          padding: 0.25rem;
         }
 
         .tab {
-          background: rgba(255, 255, 255, 0.75);
-          border: 1px solid var(--border);
-          border-radius: 12px;
+          background: transparent;
+          border: 1px solid transparent;
+          border-radius: 6px;
           color: var(--text);
           cursor: pointer;
-          font-weight: 600;
+          font-weight: 700;
+          line-height: 1.25;
+          min-height: 46px;
           padding: 0.75rem 0.65rem;
           text-align: center;
         }
 
         .tab.active {
-          background: var(--accent);
-          border-color: var(--accent);
-          color: #fff;
+          background: #fff;
+          border-color: rgba(7, 87, 69, 0.18);
+          box-shadow: 0 8px 18px rgba(23, 52, 46, 0.08);
+          color: var(--accent);
         }
 
         .panel {
-          border: 1px solid rgba(0, 68, 55, 0.1);
-          border-radius: 20px;
-          padding: 1.25rem;
+          background: linear-gradient(180deg, #fff, #fbfcf8);
+          border: 1px solid var(--border);
+          border-radius: 8px;
+          padding: 1.5rem;
+        }
+
+        .panel h2 {
+          margin-bottom: 1rem;
         }
 
         .overview-grid {
@@ -654,18 +678,45 @@ export default function DashboardClient({
         }
 
         .overview-item {
-          background: rgba(255, 255, 255, 0.72);
-          border: 1px solid rgba(0, 68, 55, 0.08);
-          border-radius: 14px;
-          padding: 0.75rem;
+          background: #fff;
+          border: 1px solid var(--border);
+          border-radius: 8px;
+          display: grid;
+          gap: 0.65rem;
+          min-height: 104px;
+          padding: 1rem;
         }
 
         .overview-item h3 {
-          margin: 0 0 0.35rem;
+          color: var(--text-strong);
+          font-size: 1rem;
+          margin: 0;
         }
 
         .overview-item p {
           margin: 0;
+        }
+
+        .status-pill {
+          align-items: center;
+          background: var(--surface-warm);
+          border: 1px solid rgba(232, 97, 28, 0.24);
+          border-radius: 999px;
+          color: #9d4318;
+          display: inline-flex;
+          font-size: 0.85rem;
+          font-weight: 750;
+          justify-content: center;
+          justify-self: start;
+          line-height: 1;
+          min-height: 30px;
+          padding: 0.4rem 0.7rem;
+        }
+
+        .status-pill.complete {
+          background: var(--accent-soft);
+          border-color: rgba(7, 87, 69, 0.2);
+          color: var(--accent);
         }
 
         .overview-guidance {
@@ -673,13 +724,20 @@ export default function DashboardClient({
         }
 
         .overview-list {
+          display: grid;
+          gap: 0.45rem;
           margin: 0;
-          padding-left: 1.25rem;
+          padding-left: 1.15rem;
+        }
+
+        .overview-list li {
+          color: var(--muted);
+          line-height: 1.55;
         }
 
         .form-grid {
           display: grid;
-          gap: 0.9rem;
+          gap: 1rem;
         }
 
         .row {
@@ -694,17 +752,29 @@ export default function DashboardClient({
         label {
           color: var(--muted);
           display: grid;
+          font-size: 0.93rem;
+          font-weight: 650;
           gap: 0.45rem;
         }
 
         input,
         textarea,
         select {
-          background: rgba(255, 255, 255, 0.86);
+          background: #fff;
           border: 1px solid var(--border);
-          border-radius: 12px;
+          border-radius: 8px;
           color: var(--text);
+          font-weight: 500;
+          min-height: 42px;
+          outline: none;
           padding: 0.7rem 0.85rem;
+        }
+
+        input:focus,
+        textarea:focus,
+        select:focus {
+          border-color: var(--accent);
+          box-shadow: 0 0 0 3px rgba(7, 87, 69, 0.12);
         }
 
         textarea {
@@ -712,8 +782,12 @@ export default function DashboardClient({
         }
 
         .muted-note {
+          background: var(--surface-soft);
+          border: 1px solid var(--border);
+          border-radius: 8px;
           color: var(--muted);
           margin: 0;
+          padding: 0.8rem 0.9rem;
         }
 
         .status-line,
@@ -734,6 +808,11 @@ export default function DashboardClient({
         @media (max-width: 640px) {
           .dashboard-header {
             flex-direction: column;
+          }
+
+          .dashboard-header h1 {
+            font-size: 2.2rem;
+            max-width: none;
           }
 
           .header-actions {
