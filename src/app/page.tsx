@@ -1,14 +1,15 @@
 "use client";
 
 import Image from "next/image";
-import Link from "next/link";
-import { FormEvent, useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
+import { FormEvent, useEffect, useMemo, useState } from "react";
 
 import { authClient } from "@/lib/auth-client";
 
 type AuthMode = "login" | "signup";
 
 export default function Home() {
+  const router = useRouter();
   const { data: session, isPending, refetch } = authClient.useSession();
   const [mode, setMode] = useState<AuthMode>("login");
   const [name, setName] = useState("");
@@ -53,15 +54,11 @@ export default function Home() {
     }
   }
 
-  async function handleSignOut() {
-    setIsSubmitting(true);
-    try {
-      await authClient.signOut();
-      await refetch();
-    } finally {
-      setIsSubmitting(false);
+  useEffect(() => {
+    if (session) {
+      router.replace("/dashboard");
     }
-  }
+  }, [router, session]);
 
   if (isPending) {
     return (
@@ -95,24 +92,7 @@ export default function Home() {
             src="/ultropic_logo.png"
             width={96}
           />
-          <h1>You are signed in.</h1>
-          <p className="muted">
-            Welcome{session.user.name ? `, ${session.user.name}` : ""}. Open your
-            dashboard to manage connections, profile, and training configuration.
-          </p>
-          <div className="button-row">
-            <Link className="button" href="/dashboard">
-              Open dashboard
-            </Link>
-            <button
-              className="button button-secondary"
-              disabled={isSubmitting}
-              onClick={handleSignOut}
-              type="button"
-            >
-              {isSubmitting ? "Signing out..." : "Sign out"}
-            </button>
-          </div>
+          <h1>Opening dashboard...</h1>
         </section>
         <Footer />
         <PageStyles />
