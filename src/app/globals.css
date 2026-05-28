@@ -65,7 +65,7 @@ a {
 }
 
 .shell-single {
-  grid-template-columns: minmax(0, 980px);
+  grid-template-columns: minmax(0, min(1180px, 100%));
   justify-content: center;
 }
 

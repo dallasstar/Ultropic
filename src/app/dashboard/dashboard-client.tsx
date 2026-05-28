@@ -636,7 +636,7 @@ export default function DashboardClient({
       <style jsx>{`
         .dashboard-card {
           padding: clamp(1.25rem, 3vw, 2rem);
-          width: min(100%, 940px);
+          width: min(100%, 1120px);
         }
 
         .dashboard-header {
@@ -647,10 +647,17 @@ export default function DashboardClient({
           margin-bottom: 1rem;
         }
 
+        .dashboard-header > div:first-child {
+          min-width: 0;
+        }
+
         .dashboard-header h1 {
-          font-size: 2.35rem;
+          font-size: clamp(2.15rem, 3.2vw, 3.15rem);
           line-height: 1.08;
-          max-width: 18ch;
+          max-width: min(100%, calc(100vw - 30rem));
+          overflow: hidden;
+          text-overflow: ellipsis;
+          white-space: nowrap;
         }
 
         .header-actions {
@@ -860,7 +867,7 @@ export default function DashboardClient({
           }
 
           .dashboard-header h1 {
-            font-size: 2rem;
+            font-size: clamp(1.75rem, 8vw, 2.25rem);
             max-width: none;
           }
 
