@@ -27,7 +27,19 @@ function parseNumber(value: unknown) {
   return null;
 }
 
-function parseMinutes(hours: unknown, minutes: unknown) {
+function formatRaceTime(totalMinutes: number | null | undefined) {
+  if (totalMinutes === null || totalMinutes === undefined) {
+    return "";
+  }
+
+  const hours = Math.floor(totalMinutes / 60);
+  const minutes = totalMinutes % 60;
+  return `${hours.toString().padStart(2, "0")}:${minutes
+    .toString()
+    .padStart(2, "0")}`;
+}
+
+function parseSplitMinutes(hours: unknown, minutes: unknown) {
   const hoursValue =
     typeof hours === "number" && Number.isInteger(hours) && hours >= 0
       ? hours
@@ -54,6 +66,26 @@ function parseMinutes(hours: unknown, minutes: unknown) {
   return hoursValue * 60 + minutesValue;
 }
 
+function parseRaceTime(value: unknown) {
+  if (typeof value !== "string") {
+    return null;
+  }
+
+  const match = value.trim().match(/^(\d+):([0-5]\d)$/);
+  if (!match) {
+    return null;
+  }
+
+  const hours = Number.parseInt(match[1], 10);
+  const minutes = Number.parseInt(match[2], 10);
+
+  if (!Number.isFinite(hours) || !Number.isFinite(minutes)) {
+    return null;
+  }
+
+  return hours * 60 + minutes;
+}
+
 export async function GET() {
   const session = await requireSession();
   const training = await getTrainingConfigurationByUserId(session.user.id);
@@ -65,16 +97,7 @@ export async function GET() {
       targetDistanceUnit: training?.targetDistanceUnit ?? "km",
       targetElevationGain: training?.targetElevationGain ?? "",
       targetElevationUnit: training?.targetElevationUnit ?? "m",
-      targetRaceTimeHours:
-        training?.targetRaceTimeMinutes !== null &&
-        training?.targetRaceTimeMinutes !== undefined
-          ? Math.floor(training.targetRaceTimeMinutes / 60)
-          : "",
-      targetRaceTimeMinutes:
-        training?.targetRaceTimeMinutes !== null &&
-        training?.targetRaceTimeMinutes !== undefined
-          ? training.targetRaceTimeMinutes % 60
-          : "",
+      targetRaceTime: formatRaceTime(training?.targetRaceTimeMinutes),
       targetSurface: training?.targetSurface ?? "",
       raceDate: training?.raceDate ?? "",
     },
@@ -93,10 +116,13 @@ export async function PUT(request: Request) {
       : "";
   const targetDistance = parseNumber(payload?.targetDistance);
   const targetElevationGain = parseNumber(payload?.targetElevationGain);
-  const targetRaceTimeMinutes = parseMinutes(
-    payload?.targetRaceTimeHours,
-    payload?.targetRaceTimeMinutes,
-  );
+  const targetRaceTimeMinutes =
+    payload?.targetRaceTime !== undefined
+      ? parseRaceTime(payload.targetRaceTime)
+      : parseSplitMinutes(
+          payload?.targetRaceTimeHours,
+          payload?.targetRaceTimeMinutes,
+        );
   const targetDistanceUnit =
     typeof payload?.targetDistanceUnit === "string" &&
     DISTANCE_UNITS.has(payload.targetDistanceUnit as "km" | "mi")
@@ -133,7 +159,10 @@ export async function PUT(request: Request) {
     !raceDate
   ) {
     return NextResponse.json(
-      { error: "Please complete every training configuration field." },
+      {
+        error:
+          "Please complete every training configuration field. Use HH:MM for target race time.",
+      },
       { status: 400 },
     );
   }
@@ -156,14 +185,7 @@ export async function PUT(request: Request) {
       targetDistanceUnit: training.targetDistanceUnit ?? "km",
       targetElevationGain: training.targetElevationGain ?? "",
       targetElevationUnit: training.targetElevationUnit ?? "m",
-      targetRaceTimeHours:
-        training.targetRaceTimeMinutes !== null
-          ? Math.floor(training.targetRaceTimeMinutes / 60)
-          : "",
-      targetRaceTimeMinutes:
-        training.targetRaceTimeMinutes !== null
-          ? training.targetRaceTimeMinutes % 60
-          : "",
+      targetRaceTime: formatRaceTime(training.targetRaceTimeMinutes),
       targetSurface: training.targetSurface ?? "",
       raceDate: training.raceDate ?? "",
     },

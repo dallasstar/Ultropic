@@ -34,8 +34,7 @@ export type TrainingForm = {
   targetDistanceUnit: "km" | "mi";
   targetElevationGain: string;
   targetElevationUnit: "m" | "ft";
-  targetRaceTimeHours: string;
-  targetRaceTimeMinutes: string;
+  targetRaceTime: string;
   targetSurface: "" | "technical_trail" | "runnable_trail" | "pavement";
   raceDate: string;
 };
@@ -70,8 +69,11 @@ function isProfileComplete(profile: ProfileForm) {
 function isTrainingComplete(training: TrainingForm) {
   const distance = Number.parseFloat(training.targetDistance);
   const elevation = Number.parseFloat(training.targetElevationGain);
-  const hours = Number.parseInt(training.targetRaceTimeHours || "0", 10);
-  const minutes = Number.parseInt(training.targetRaceTimeMinutes || "0", 10);
+  const raceTimeMatch = training.targetRaceTime.trim().match(/^(\d+):([0-5]\d)$/);
+  const raceTimeMinutes = raceTimeMatch
+    ? Number.parseInt(raceTimeMatch[1], 10) * 60 +
+      Number.parseInt(raceTimeMatch[2], 10)
+    : 0;
 
   return Boolean(
     training.goalsDescription.trim() &&
@@ -79,12 +81,7 @@ function isTrainingComplete(training: TrainingForm) {
       distance > 0 &&
       Number.isFinite(elevation) &&
       elevation >= 0 &&
-      Number.isInteger(hours) &&
-      hours >= 0 &&
-      Number.isInteger(minutes) &&
-      minutes >= 0 &&
-      minutes < 60 &&
-      hours * 60 + minutes > 0 &&
+      raceTimeMinutes > 0 &&
       training.targetSurface &&
       training.raceDate,
   );
@@ -499,39 +496,22 @@ export default function DashboardClient({
                 </label>
               </div>
 
-              <div className="row two-columns">
-                <label>
-                  Target race time (hours)
-                  <input
-                    min="0"
-                    onChange={(event) =>
-                      setTraining((current) => ({
-                        ...current,
-                        targetRaceTimeHours: event.target.value,
-                      }))
-                    }
-                    step="1"
-                    type="number"
-                    value={training.targetRaceTimeHours}
-                  />
-                </label>
-                <label>
-                  Target race time (minutes)
-                  <input
-                    max="59"
-                    min="0"
-                    onChange={(event) =>
-                      setTraining((current) => ({
-                        ...current,
-                        targetRaceTimeMinutes: event.target.value,
-                      }))
-                    }
-                    step="1"
-                    type="number"
-                    value={training.targetRaceTimeMinutes}
-                  />
-                </label>
-              </div>
+              <label>
+                Target race time (HH:MM)
+                <input
+                  onChange={(event) =>
+                    setTraining((current) => ({
+                      ...current,
+                      targetRaceTime: event.target.value,
+                    }))
+                  }
+                  pattern="[0-9]+:[0-5][0-9]"
+                  placeholder="01:30"
+                  type="text"
+                  value={training.targetRaceTime}
+                />
+                <span className="field-hint">Use HH:MM, such as 01:30 or 10:00.</span>
+              </label>
 
               <label>
                 Target surface
@@ -810,6 +790,13 @@ export default function DashboardClient({
           font-size: 0.93rem;
           font-weight: 650;
           gap: 0.45rem;
+        }
+
+        .field-hint {
+          color: var(--muted);
+          font-size: 0.82rem;
+          font-weight: 500;
+          line-height: 1.4;
         }
 
         input,

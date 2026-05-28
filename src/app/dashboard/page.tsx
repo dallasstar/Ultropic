@@ -26,6 +26,18 @@ const CONNECTION_MESSAGES: Record<string, string> = {
   oauth_failed: "Intervals.icu returned an OAuth error.",
 };
 
+function formatRaceTime(totalMinutes: number | null | undefined) {
+  if (totalMinutes === null || totalMinutes === undefined) {
+    return "";
+  }
+
+  const hours = Math.floor(totalMinutes / 60);
+  const minutes = totalMinutes % 60;
+  return `${hours.toString().padStart(2, "0")}:${minutes
+    .toString()
+    .padStart(2, "0")}`;
+}
+
 function getConnectionMessage(searchParams: { success?: string; error?: string }) {
   if (
     searchParams.success === "linked" ||
@@ -75,16 +87,9 @@ export default async function DashboardPage({
     targetElevationGain:
       trainingConfiguration?.targetElevationGain?.toString() ?? "",
     targetElevationUnit: trainingConfiguration?.targetElevationUnit ?? "m",
-    targetRaceTimeHours:
-      trainingConfiguration?.targetRaceTimeMinutes !== null &&
-      trainingConfiguration?.targetRaceTimeMinutes !== undefined
-        ? Math.floor(trainingConfiguration.targetRaceTimeMinutes / 60).toString()
-        : "",
-    targetRaceTimeMinutes:
-      trainingConfiguration?.targetRaceTimeMinutes !== null &&
-      trainingConfiguration?.targetRaceTimeMinutes !== undefined
-        ? (trainingConfiguration.targetRaceTimeMinutes % 60).toString()
-        : "",
+    targetRaceTime: formatRaceTime(
+      trainingConfiguration?.targetRaceTimeMinutes,
+    ),
     targetSurface:
       trainingConfiguration?.targetSurface === "technical_trail" ||
       trainingConfiguration?.targetSurface === "runnable_trail" ||
