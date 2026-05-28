@@ -49,6 +49,10 @@ authentication.
   app registration.
 - Set `OPENAI_API_KEY` to an OpenAI API key. The app reads this server-side only
   and does not expose it to the browser.
+- Set `OPENAI_BOOK_VECTOR_STORE_ID` to the OpenAI vector store that contains the
+  coaching reference material used when generating training plans.
+- Optionally set `OPENAI_TRAINING_PLAN_MODEL` to override the model used for
+  training plan generation.
 - Register this redirect URI with Intervals.icu:
   `https://ultropic.com/api/integrations/intervals/callback`
 - Run `npm run auth:migrate` and `npm run db:migrate` against the production

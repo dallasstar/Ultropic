@@ -1,5 +1,7 @@
 export type OpenAIConfig = {
   apiKey: string;
+  trainingPlanModel: string;
+  bookVectorStoreId: string | null;
 };
 
 export function getOpenAIConfig(): OpenAIConfig | null {
@@ -9,7 +11,11 @@ export function getOpenAIConfig(): OpenAIConfig | null {
     return null;
   }
 
-  return { apiKey };
+  return {
+    apiKey,
+    trainingPlanModel: process.env.OPENAI_TRAINING_PLAN_MODEL ?? "gpt-5.4-mini",
+    bookVectorStoreId: process.env.OPENAI_BOOK_VECTOR_STORE_ID ?? null,
+  };
 }
 
 export function requireOpenAIConfig() {

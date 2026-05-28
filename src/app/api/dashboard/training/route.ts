@@ -4,7 +4,14 @@ import {
   getTrainingConfigurationByUserId,
   upsertTrainingConfiguration,
 } from "@/lib/dashboard/user-settings";
+import { pushTrainingPlanWorkoutsToIntervals } from "@/lib/intervals/calendar";
 import { requireSession } from "@/lib/session";
+import { generateTrainingPlan } from "@/lib/training-plans/generate";
+import {
+  createTrainingPlan,
+  markTrainingPlanPushed,
+  markTrainingPlanPushFailed,
+} from "@/lib/training-plans/store";
 
 const DISTANCE_UNITS = new Set(["km", "mi"] as const);
 const ELEVATION_UNITS = new Set(["m", "ft"] as const);
@@ -178,6 +185,41 @@ export async function PUT(request: Request) {
     raceDate,
   });
 
+  let planId: string | null = null;
+  try {
+    const generatedPlan = await generateTrainingPlan({
+      userId: session.user.id,
+      training,
+    });
+    const storedPlan = await createTrainingPlan({
+      userId: session.user.id,
+      openaiResponseId: generatedPlan.responseId,
+      vectorStoreId: generatedPlan.vectorStoreId,
+      workouts: generatedPlan.workouts,
+    });
+    planId = storedPlan.plan.id;
+
+    const eventIdsByExternalId = await pushTrainingPlanWorkoutsToIntervals({
+      userId: session.user.id,
+      workouts: storedPlan.workouts,
+    });
+    await markTrainingPlanPushed(storedPlan.plan.id, eventIdsByExternalId);
+  } catch (error) {
+    const message =
+      error instanceof Error
+        ? error.message
+        : "Failed to generate and push the training plan.";
+    if (planId) {
+      await markTrainingPlanPushFailed(planId, message);
+    }
+    return NextResponse.json(
+      {
+        error: `Training preferences were saved, but the training plan could not be completed: ${message}`,
+      },
+      { status: 502 },
+    );
+  }
+
   return NextResponse.json({
     training: {
       goalsDescription: training.goalsDescription ?? "",
@@ -188,6 +230,10 @@ export async function PUT(request: Request) {
       targetRaceTime: formatRaceTime(training.targetRaceTimeMinutes),
       targetSurface: training.targetSurface ?? "",
       raceDate: training.raceDate ?? "",
+    },
+    trainingPlan: {
+      id: planId,
+      status: "pushed",
     },
   });
 }

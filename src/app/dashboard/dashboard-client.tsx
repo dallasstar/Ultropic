@@ -229,7 +229,7 @@ export default function DashboardClient({
         setTraining(payload.training);
       }
       setTrainingMessage(
-        "Training configuration saved. Plan generation will be connected next.",
+        "Training configuration saved. Your two-week plan has been added to Intervals.icu.",
       );
     } catch (error) {
       setTrainingMessage(
