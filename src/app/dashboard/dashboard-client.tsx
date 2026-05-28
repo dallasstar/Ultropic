@@ -1,0 +1,754 @@
+"use client";
+
+import Link from "next/link";
+import { useMemo, useState } from "react";
+
+import { authClient } from "@/lib/auth-client";
+
+type DashboardTab =
+  | "overview"
+  | "connections"
+  | "training-configuration"
+  | "user-profile";
+
+type IntervalsStatus =
+  | { linked: false }
+  | {
+      linked: true;
+      athleteId: string;
+      scope: string | null;
+      expiresAt: string;
+      updatedAt: string;
+    };
+
+export type ProfileForm = {
+  name: string;
+  email: string;
+  postalCode: string;
+};
+
+export type TrainingForm = {
+  goalsDescription: string;
+  targetDistance: string;
+  targetDistanceUnit: "km" | "mi";
+  targetElevationGain: string;
+  targetElevationUnit: "m" | "ft";
+  targetRaceTimeHours: string;
+  targetRaceTimeMinutes: string;
+  targetSurface: "" | "technical_trail" | "runnable_trail" | "pavement";
+  raceDate: string;
+};
+
+const TAB_ORDER: DashboardTab[] = [
+  "overview",
+  "connections",
+  "training-configuration",
+  "user-profile",
+];
+
+const TAB_LABELS: Record<DashboardTab, string> = {
+  overview: "Overview",
+  connections: "Connections",
+  "training-configuration": "Training Configuration",
+  "user-profile": "User Profile",
+};
+
+function toTab(value?: string): DashboardTab {
+  if (value && TAB_ORDER.includes(value as DashboardTab)) {
+    return value as DashboardTab;
+  }
+  return "overview";
+}
+
+function isProfileComplete(profile: ProfileForm) {
+  return Boolean(
+    profile.name.trim() && profile.email.trim() && profile.postalCode.trim(),
+  );
+}
+
+function isTrainingComplete(training: TrainingForm) {
+  const distance = Number.parseFloat(training.targetDistance);
+  const elevation = Number.parseFloat(training.targetElevationGain);
+  const hours = Number.parseInt(training.targetRaceTimeHours || "0", 10);
+  const minutes = Number.parseInt(training.targetRaceTimeMinutes || "0", 10);
+
+  return Boolean(
+    training.goalsDescription.trim() &&
+      Number.isFinite(distance) &&
+      distance > 0 &&
+      Number.isFinite(elevation) &&
+      elevation >= 0 &&
+      Number.isInteger(hours) &&
+      hours >= 0 &&
+      Number.isInteger(minutes) &&
+      minutes >= 0 &&
+      minutes < 60 &&
+      hours * 60 + minutes > 0 &&
+      training.targetSurface &&
+      training.raceDate,
+  );
+}
+
+export default function DashboardClient({
+  initialTab,
+  userName,
+  initialConnection,
+  initialConnectionMessage,
+  initialProfile,
+  initialTraining,
+}: {
+  initialTab?: string;
+  userName: string;
+  initialConnection: IntervalsStatus;
+  initialConnectionMessage: { type: "success" | "error"; text: string } | null;
+  initialProfile: ProfileForm;
+  initialTraining: TrainingForm;
+}) {
+  const { isPending, refetch } = authClient.useSession();
+  const [activeTab, setActiveTab] = useState<DashboardTab>(toTab(initialTab));
+  const [connection, setConnection] = useState<IntervalsStatus>(initialConnection);
+  const [connectionMessage, setConnectionMessage] = useState(
+    initialConnectionMessage,
+  );
+  const [profile, setProfile] = useState<ProfileForm>(initialProfile);
+  const [training, setTraining] = useState<TrainingForm>(initialTraining);
+  const [profileMessage, setProfileMessage] = useState<string>("");
+  const [trainingMessage, setTrainingMessage] = useState<string>("");
+  const [isSavingProfile, setIsSavingProfile] = useState(false);
+  const [isSavingTraining, setIsSavingTraining] = useState(false);
+  const [isUnlinking, setIsUnlinking] = useState(false);
+  const [isSigningOut, setIsSigningOut] = useState(false);
+
+  const completion = useMemo(
+    () => ({
+      connection: connection.linked,
+      profile: isProfileComplete(profile),
+      training: isTrainingComplete(training),
+    }),
+    [connection, profile, training],
+  );
+
+  async function handleSignOut() {
+    setIsSigningOut(true);
+    try {
+      await authClient.signOut();
+      await refetch();
+    } finally {
+      setIsSigningOut(false);
+    }
+  }
+
+  async function handleUnlink() {
+    setIsUnlinking(true);
+    setConnectionMessage(null);
+    try {
+      const response = await fetch("/api/integrations/intervals", {
+        method: "DELETE",
+      });
+      if (!response.ok) {
+        throw new Error("Could not unlink your Intervals.icu account.");
+      }
+      setConnection({ linked: false });
+      setConnectionMessage({
+        type: "success",
+        text: "Your Intervals.icu account has been unlinked.",
+      });
+    } catch (error) {
+      setConnectionMessage({
+        type: "error",
+        text:
+          error instanceof Error
+            ? error.message
+            : "Could not unlink your Intervals.icu account.",
+      });
+    } finally {
+      setIsUnlinking(false);
+    }
+  }
+
+  async function saveProfile() {
+    setIsSavingProfile(true);
+    setProfileMessage("");
+    try {
+      const response = await fetch("/api/dashboard/profile", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(profile),
+      });
+      const payload = (await response.json().catch(() => null)) as
+        | { error?: string; profile?: ProfileForm }
+        | null;
+      if (!response.ok) {
+        throw new Error(payload?.error ?? "Failed to save profile.");
+      }
+      if (payload?.profile) {
+        setProfile(payload.profile);
+      }
+      setProfileMessage("Profile saved.");
+    } catch (error) {
+      setProfileMessage(
+        error instanceof Error ? error.message : "Failed to save profile.",
+      );
+    } finally {
+      setIsSavingProfile(false);
+    }
+  }
+
+  async function saveTraining() {
+    setIsSavingTraining(true);
+    setTrainingMessage("");
+    try {
+      const response = await fetch("/api/dashboard/training", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(training),
+      });
+      const payload = (await response.json().catch(() => null)) as
+        | { error?: string; training?: TrainingForm }
+        | null;
+      if (!response.ok) {
+        throw new Error(
+          payload?.error ?? "Failed to save training configuration.",
+        );
+      }
+      if (payload?.training) {
+        setTraining(payload.training);
+      }
+      setTrainingMessage(
+        "Training configuration saved. Plan generation will be connected next.",
+      );
+    } catch (error) {
+      setTrainingMessage(
+        error instanceof Error
+          ? error.message
+          : "Failed to save training configuration.",
+      );
+    } finally {
+      setIsSavingTraining(false);
+    }
+  }
+
+  const pendingSteps = [
+    !completion.connection ? "Link your Intervals.icu account in Connections." : "",
+    !completion.profile ? "Complete your User Profile (name, email, postal code)." : "",
+    !completion.training
+      ? "Complete your Training Configuration to prepare your plan."
+      : "",
+  ].filter(Boolean);
+
+  if (isPending) {
+    return (
+      <main className="shell shell-single">
+        <section className="card compact-card">
+          <h1>Loading dashboard...</h1>
+        </section>
+      </main>
+    );
+  }
+
+  return (
+    <main className="shell shell-single">
+      <section className="card dashboard-card">
+        <header className="dashboard-header">
+          <div>
+            <p className="eyebrow">Dashboard</p>
+            <h1>
+              {userName ? `${userName}'s dashboard` : "Your dashboard"}
+            </h1>
+            <p className="muted">
+              Track setup progress, connect accounts, and configure your training
+              target.
+            </p>
+          </div>
+          <div className="header-actions">
+            <Link className="text-link" href="/">
+              Home
+            </Link>
+            <button
+              className="button button-secondary"
+              disabled={isSigningOut}
+              onClick={() => void handleSignOut()}
+              type="button"
+            >
+              {isSigningOut ? "Signing out..." : "Sign out"}
+            </button>
+          </div>
+        </header>
+
+        <nav className="dashboard-tabs" role="tablist" aria-label="Dashboard tabs">
+          {TAB_ORDER.map((tab) => (
+            <button
+              key={tab}
+              className={activeTab === tab ? "tab active" : "tab"}
+              onClick={() => setActiveTab(tab)}
+              role="tab"
+              type="button"
+            >
+              {TAB_LABELS[tab]}
+            </button>
+          ))}
+        </nav>
+
+        {activeTab === "overview" ? (
+          <section className="panel">
+            <h2>Overview</h2>
+            <div className="overview-grid">
+              <article className="overview-item">
+                <h3>Connections</h3>
+                <p>{completion.connection ? "Completed" : "Not completed"}</p>
+              </article>
+              <article className="overview-item">
+                <h3>User Profile</h3>
+                <p>{completion.profile ? "Completed" : "Not completed"}</p>
+              </article>
+              <article className="overview-item">
+                <h3>Training Configuration</h3>
+                <p>{completion.training ? "Completed" : "Not completed"}</p>
+              </article>
+            </div>
+            {pendingSteps.length > 0 ? (
+              <>
+                <p className="overview-guidance">
+                  You still need to complete these setup steps:
+                </p>
+                <ul className="overview-list">
+                  {pendingSteps.map((step) => (
+                    <li key={step}>{step}</li>
+                  ))}
+                </ul>
+              </>
+            ) : (
+              <p className="success">
+                Great progress. All setup sections are complete and ready for plan
+                generation.
+              </p>
+            )}
+          </section>
+        ) : null}
+
+        {activeTab === "connections" ? (
+          <section className="panel">
+            <h2>Connections</h2>
+            {connectionMessage ? (
+              <p
+                className={connectionMessage.type === "error" ? "error" : "success"}
+              >
+                {connectionMessage.text}
+              </p>
+            ) : null}
+            <p className="status-line">
+              <strong>Status:</strong>{" "}
+              {connection.linked
+                ? `Connected as athlete ${connection.athleteId}`
+                : "Not connected"}
+            </p>
+            {connection.linked ? (
+              <p className="status-meta">
+                Last updated {new Date(connection.updatedAt).toLocaleString()}
+              </p>
+            ) : null}
+
+            <div className="button-row">
+              {connection.linked ? (
+                <>
+                  <a className="button button-secondary" href="/api/integrations/intervals/connect">
+                    Relink Intervals.icu
+                  </a>
+                  <button
+                    className="button button-danger"
+                    disabled={isUnlinking}
+                    onClick={() => void handleUnlink()}
+                    type="button"
+                  >
+                    {isUnlinking ? "Disconnecting..." : "Disconnect account"}
+                  </button>
+                </>
+              ) : (
+                <a className="button" href="/api/integrations/intervals/connect">
+                  Link Intervals.icu account
+                </a>
+              )}
+            </div>
+          </section>
+        ) : null}
+
+        {activeTab === "training-configuration" ? (
+          <section className="panel">
+            <h2>Training Configuration</h2>
+            <form
+              className="form-grid"
+              onSubmit={(event) => {
+                event.preventDefault();
+                void saveTraining();
+              }}
+            >
+              <label>
+                Description of goals
+                <textarea
+                  onChange={(event) =>
+                    setTraining((current) => ({
+                      ...current,
+                      goalsDescription: event.target.value,
+                    }))
+                  }
+                  placeholder="Describe what you want to achieve for your target race."
+                  rows={5}
+                  value={training.goalsDescription}
+                />
+              </label>
+
+              <div className="row two-columns">
+                <label>
+                  Target distance
+                  <input
+                    min="0"
+                    onChange={(event) =>
+                      setTraining((current) => ({
+                        ...current,
+                        targetDistance: event.target.value,
+                      }))
+                    }
+                    step="any"
+                    type="number"
+                    value={training.targetDistance}
+                  />
+                </label>
+                <label>
+                  Unit
+                  <select
+                    onChange={(event) =>
+                      setTraining((current) => ({
+                        ...current,
+                        targetDistanceUnit: event.target.value as "km" | "mi",
+                      }))
+                    }
+                    value={training.targetDistanceUnit}
+                  >
+                    <option value="km">km</option>
+                    <option value="mi">mi</option>
+                  </select>
+                </label>
+              </div>
+
+              <div className="row two-columns">
+                <label>
+                  Target elevation gain
+                  <input
+                    min="0"
+                    onChange={(event) =>
+                      setTraining((current) => ({
+                        ...current,
+                        targetElevationGain: event.target.value,
+                      }))
+                    }
+                    step="any"
+                    type="number"
+                    value={training.targetElevationGain}
+                  />
+                </label>
+                <label>
+                  Unit
+                  <select
+                    onChange={(event) =>
+                      setTraining((current) => ({
+                        ...current,
+                        targetElevationUnit: event.target.value as "m" | "ft",
+                      }))
+                    }
+                    value={training.targetElevationUnit}
+                  >
+                    <option value="m">m</option>
+                    <option value="ft">ft</option>
+                  </select>
+                </label>
+              </div>
+
+              <div className="row two-columns">
+                <label>
+                  Target race time (hours)
+                  <input
+                    min="0"
+                    onChange={(event) =>
+                      setTraining((current) => ({
+                        ...current,
+                        targetRaceTimeHours: event.target.value,
+                      }))
+                    }
+                    step="1"
+                    type="number"
+                    value={training.targetRaceTimeHours}
+                  />
+                </label>
+                <label>
+                  Target race time (minutes)
+                  <input
+                    max="59"
+                    min="0"
+                    onChange={(event) =>
+                      setTraining((current) => ({
+                        ...current,
+                        targetRaceTimeMinutes: event.target.value,
+                      }))
+                    }
+                    step="1"
+                    type="number"
+                    value={training.targetRaceTimeMinutes}
+                  />
+                </label>
+              </div>
+
+              <label>
+                Target surface
+                <select
+                  onChange={(event) =>
+                    setTraining((current) => ({
+                      ...current,
+                      targetSurface: event.target.value as TrainingForm["targetSurface"],
+                    }))
+                  }
+                  value={training.targetSurface}
+                >
+                  <option value="">Select target surface</option>
+                  <option value="technical_trail">Technical trail</option>
+                  <option value="runnable_trail">Runnable trail</option>
+                  <option value="pavement">Pavement</option>
+                </select>
+              </label>
+
+              <label>
+                Race date
+                <input
+                  onChange={(event) =>
+                    setTraining((current) => ({
+                      ...current,
+                      raceDate: event.target.value,
+                    }))
+                  }
+                  type="date"
+                  value={training.raceDate}
+                />
+              </label>
+
+              {trainingMessage ? <p className="muted-note">{trainingMessage}</p> : null}
+
+              <button className="button" disabled={isSavingTraining} type="submit">
+                {isSavingTraining ? "Saving..." : "Save and update plan"}
+              </button>
+            </form>
+          </section>
+        ) : null}
+
+        {activeTab === "user-profile" ? (
+          <section className="panel">
+            <h2>User Profile</h2>
+            <form
+              className="form-grid"
+              onSubmit={(event) => {
+                event.preventDefault();
+                void saveProfile();
+              }}
+            >
+              <label>
+                Name
+                <input
+                  onChange={(event) =>
+                    setProfile((current) => ({ ...current, name: event.target.value }))
+                  }
+                  type="text"
+                  value={profile.name}
+                />
+              </label>
+
+              <label>
+                Email address
+                <input
+                  onChange={(event) =>
+                    setProfile((current) => ({
+                      ...current,
+                      email: event.target.value,
+                    }))
+                  }
+                  type="email"
+                  value={profile.email}
+                />
+              </label>
+
+              <label>
+                Postal code
+                <input
+                  onChange={(event) =>
+                    setProfile((current) => ({
+                      ...current,
+                      postalCode: event.target.value,
+                    }))
+                  }
+                  type="text"
+                  value={profile.postalCode}
+                />
+              </label>
+
+              {profileMessage ? <p className="muted-note">{profileMessage}</p> : null}
+
+              <button className="button" disabled={isSavingProfile} type="submit">
+                {isSavingProfile ? "Saving..." : "Save profile"}
+              </button>
+            </form>
+          </section>
+        ) : null}
+      </section>
+
+      <style jsx>{`
+        .dashboard-card {
+          width: min(100%, 980px);
+        }
+
+        .dashboard-header {
+          align-items: flex-start;
+          display: flex;
+          gap: 1rem;
+          justify-content: space-between;
+          margin-bottom: 1.25rem;
+        }
+
+        .header-actions {
+          align-items: center;
+          display: flex;
+          gap: 0.75rem;
+        }
+
+        .dashboard-tabs {
+          display: grid;
+          gap: 0.5rem;
+          grid-template-columns: repeat(4, minmax(0, 1fr));
+          margin-bottom: 1.5rem;
+        }
+
+        .tab {
+          background: rgba(255, 255, 255, 0.75);
+          border: 1px solid var(--border);
+          border-radius: 12px;
+          color: var(--text);
+          cursor: pointer;
+          font-weight: 600;
+          padding: 0.75rem 0.65rem;
+          text-align: center;
+        }
+
+        .tab.active {
+          background: var(--accent);
+          border-color: var(--accent);
+          color: #fff;
+        }
+
+        .panel {
+          border: 1px solid rgba(0, 68, 55, 0.1);
+          border-radius: 20px;
+          padding: 1.25rem;
+        }
+
+        .overview-grid {
+          display: grid;
+          gap: 0.75rem;
+          grid-template-columns: repeat(3, minmax(0, 1fr));
+          margin: 1rem 0;
+        }
+
+        .overview-item {
+          background: rgba(255, 255, 255, 0.72);
+          border: 1px solid rgba(0, 68, 55, 0.08);
+          border-radius: 14px;
+          padding: 0.75rem;
+        }
+
+        .overview-item h3 {
+          margin: 0 0 0.35rem;
+        }
+
+        .overview-item p {
+          margin: 0;
+        }
+
+        .overview-guidance {
+          margin-bottom: 0.5rem;
+        }
+
+        .overview-list {
+          margin: 0;
+          padding-left: 1.25rem;
+        }
+
+        .form-grid {
+          display: grid;
+          gap: 0.9rem;
+        }
+
+        .row {
+          display: grid;
+          gap: 0.75rem;
+        }
+
+        .two-columns {
+          grid-template-columns: 1fr 180px;
+        }
+
+        label {
+          color: var(--muted);
+          display: grid;
+          gap: 0.45rem;
+        }
+
+        input,
+        textarea,
+        select {
+          background: rgba(255, 255, 255, 0.86);
+          border: 1px solid var(--border);
+          border-radius: 12px;
+          color: var(--text);
+          padding: 0.7rem 0.85rem;
+        }
+
+        textarea {
+          resize: vertical;
+        }
+
+        .muted-note {
+          color: var(--muted);
+          margin: 0;
+        }
+
+        .status-line,
+        .status-meta {
+          margin: 0.5rem 0;
+        }
+
+        @media (max-width: 900px) {
+          .dashboard-tabs {
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+          }
+
+          .overview-grid {
+            grid-template-columns: 1fr;
+          }
+        }
+
+        @media (max-width: 640px) {
+          .dashboard-header {
+            flex-direction: column;
+          }
+
+          .header-actions {
+            width: 100%;
+          }
+
+          .header-actions .button {
+            flex: 1;
+          }
+
+          .two-columns {
+            grid-template-columns: 1fr;
+          }
+        }
+      `}</style>
+    </main>
+  );
+}

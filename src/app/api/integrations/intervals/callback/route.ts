@@ -15,7 +15,8 @@ function settingsRedirect(
   params: Record<string, string>,
 ) {
   const baseUrl = process.env.BETTER_AUTH_URL ?? request.nextUrl.origin;
-  const url = new URL("/settings", baseUrl);
+  const url = new URL("/dashboard", baseUrl);
+  url.searchParams.set("tab", "connections");
   for (const [key, value] of Object.entries(params)) {
     url.searchParams.set(key, value);
   }

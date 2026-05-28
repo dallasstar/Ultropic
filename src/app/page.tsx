@@ -97,12 +97,12 @@ export default function Home() {
           />
           <h1>You are signed in.</h1>
           <p className="muted">
-            Welcome{session.user.name ? `, ${session.user.name}` : ""}. Head to
-            Settings to link your Intervals.icu account.
+            Welcome{session.user.name ? `, ${session.user.name}` : ""}. Open your
+            dashboard to manage connections, profile, and training configuration.
           </p>
           <div className="button-row">
-            <Link className="button" href="/settings">
-              Open settings
+            <Link className="button" href="/dashboard">
+              Open dashboard
             </Link>
             <button
               className="button button-secondary"
