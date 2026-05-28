@@ -23,6 +23,43 @@ function normalizeBulkResponse(payload: IntervalsBulkEventResponse | null) {
   return [];
 }
 
+function titleCaseWord(word: string) {
+  return word.charAt(0).toUpperCase() + word.slice(1).toLowerCase();
+}
+
+function buildWorkoutName(description: string) {
+  const lower = description.toLowerCase();
+  const candidates: Array<[string, string]> = [
+    ["rest", "Rest Day"],
+    ["recovery", "Recovery Run"],
+    ["easy", "Easy Run"],
+    ["long", "Long Run"],
+    ["tempo", "Tempo Run"],
+    ["threshold", "Threshold Run"],
+    ["interval", "Interval Run"],
+    ["repeat", "Repeats"],
+    ["hill", "Hill Run"],
+    ["trail", "Trail Run"],
+    ["mobility", "Mobility"],
+    ["strength", "Strength"],
+  ];
+
+  const matched = candidates.find(([needle]) => lower.includes(needle))?.[1];
+  if (matched) {
+    return `[Ultropic] ${matched}`;
+  }
+
+  const summary = description
+    .replace(/[^\w\s-]/g, " ")
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 4)
+    .map(titleCaseWord)
+    .join(" ");
+
+  return `[Ultropic] ${summary || "Run"}`;
+}
+
 export async function pushTrainingPlanWorkoutsToIntervals(values: {
   userId: string;
   workouts: StoredTrainingPlanWorkout[];
@@ -54,7 +91,7 @@ export async function pushTrainingPlanWorkoutsToIntervals(values: {
         values.workouts.map((workout) => ({
           category: "WORKOUT",
           type: "Run",
-          name: "Ultropic run",
+          name: buildWorkoutName(workout.description),
           start_date_local: `${workout.date}T00:00:00`,
           description: workout.description,
           external_id: workout.intervalsExternalId,
