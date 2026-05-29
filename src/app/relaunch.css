@@ -1291,6 +1291,31 @@
 .coach-view .send:disabled {
   opacity: 0.55;
 }
+.coach-view .msg {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+.coach-view .adapt {
+  background: var(--u-teal-bg);
+  border: 1px solid var(--u-teal-border);
+  border-radius: 11px;
+  padding: 10px 12px;
+}
+.coach-view .adapt-h {
+  color: var(--u-teal);
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.05em;
+  margin-bottom: 5px;
+  text-transform: uppercase;
+}
+.coach-view .adapt-row {
+  color: var(--u-t1);
+  font-size: 13px;
+  padding: 2px 0;
+}
 
 /* ===================== Progress ===================== */
 .progress-view {

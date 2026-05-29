@@ -643,6 +643,51 @@ export async function getPublishedBeyond(
   return result.rows.map(mapWorkout);
 }
 
+export async function getWorkoutByDate(
+  userId: string,
+  date: string,
+): Promise<StoredTrainingPlanWorkout | null> {
+  const result = await pool.query<TrainingPlanWorkoutRow>(
+    `SELECT ${WORKOUT_COLUMNS}
+     FROM training_plan_workouts
+     WHERE user_id = $1 AND workout_date = $2
+     ORDER BY updated_at DESC LIMIT 1`,
+    [userId, date],
+  );
+  return result.rowCount ? mapWorkout(result.rows[0]) : null;
+}
+
+/**
+ * Update a workout's coaching fields. A null argument leaves that field
+ * unchanged (COALESCE), so the coach can change just what it intends to.
+ */
+export async function updateWorkoutFields(
+  id: string,
+  fields: {
+    workoutType: string | null;
+    description: string | null;
+    plannedDistanceKm: number | null;
+    plannedDurationMin: number | null;
+  },
+) {
+  await pool.query(
+    `UPDATE training_plan_workouts
+     SET workout_type = COALESCE($2, workout_type),
+         description = COALESCE($3, description),
+         planned_distance_km = COALESCE($4, planned_distance_km),
+         planned_duration_min = COALESCE($5, planned_duration_min),
+         updated_at = NOW()
+     WHERE id = $1`,
+    [
+      id,
+      fields.workoutType,
+      fields.description,
+      fields.plannedDistanceKm,
+      fields.plannedDurationMin,
+    ],
+  );
+}
+
 export async function unpublishWorkouts(ids: string[]) {
   if (ids.length === 0) {
     return;

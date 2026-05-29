@@ -2,7 +2,15 @@
 
 import { useEffect, useRef, useState } from "react";
 
-type Msg = { id: string; role: "user" | "coach"; content: string };
+type Adaptation = { date: string; summary: string };
+type Msg = {
+  id: string;
+  role: "user" | "coach";
+  content: string;
+  adaptations?: Adaptation[] | null;
+};
+
+const ADAPT_SENTINEL = "␞__ULTROPIC_ADAPT__␞";
 
 const EXAMPLES = [
   "Should I race the 10km event next weekend?",
@@ -59,13 +67,30 @@ export default function CoachClient({
         const { done, value } = await reader.read();
         if (done) break;
         acc += decoder.decode(value, { stream: true });
+        const visible = acc.split(ADAPT_SENTINEL)[0];
         setMessages((prev) =>
-          prev.map((m) => (m.id === streamId ? { ...m, content: acc } : m)),
+          prev.map((m) => (m.id === streamId ? { ...m, content: visible } : m)),
         );
       }
-      if (!acc.trim()) {
+      const [textPart, jsonPart] = acc.split(ADAPT_SENTINEL);
+      let adaptations: Adaptation[] | null = null;
+      if (jsonPart) {
+        try {
+          adaptations = JSON.parse(jsonPart) as Adaptation[];
+        } catch {
+          adaptations = null;
+        }
+      }
+      if (!textPart.trim() && !adaptations?.length) {
         throw new Error("The coach did not respond. Try again.");
       }
+      setMessages((prev) =>
+        prev.map((m) =>
+          m.id === streamId
+            ? { ...m, content: textPart.trim(), adaptations }
+            : m,
+        ),
+      );
     } catch (e) {
       setMessages((prev) => prev.filter((m) => m.id !== streamId));
       setError(e instanceof Error ? e.message : "The coach could not respond.");
@@ -105,8 +130,20 @@ export default function CoachClient({
           messages.map((m) => (
             <div className={`row ${m.role}`} key={m.id}>
               {m.role === "coach" ? <span className="av">U</span> : null}
-              <div className="bubble">
-                {m.content || <span className="dots">…</span>}
+              <div className="msg">
+                <div className="bubble">
+                  {m.content || <span className="dots">…</span>}
+                </div>
+                {m.role === "coach" && m.adaptations?.length ? (
+                  <div className="adapt">
+                    <div className="adapt-h">Plan updated</div>
+                    {m.adaptations.map((a, i) => (
+                      <div className="adapt-row" key={i}>
+                        {a.summary}
+                      </div>
+                    ))}
+                  </div>
+                ) : null}
               </div>
             </div>
           ))

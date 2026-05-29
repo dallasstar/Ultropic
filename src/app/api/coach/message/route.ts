@@ -1,6 +1,11 @@
 import { NextResponse } from "next/server";
 
-import { addCoachMessage, getCoachMessages } from "@/lib/coach/store";
+import { applyPlanAdjustments, type ProposedChange } from "@/lib/coach/adapt";
+import {
+  addCoachMessage,
+  getCoachMessages,
+  type CoachAdaptation,
+} from "@/lib/coach/store";
 import { buildCoachContext } from "@/lib/coach/context";
 import { createOpenAIClient } from "@/lib/openai/client";
 import { getOpenAIConfig } from "@/lib/openai/config";
@@ -11,10 +16,59 @@ const COACH_INSTRUCTIONS = [
   "Use the file_search tool for coaching knowledge, but never mention sources, documents, retrieval, or citations.",
   "Always explain the why behind your advice, and use the athlete's specific data when relevant (paces, HR, CTL/ATL, the week ahead).",
   "React to natural language about how they feel (soreness, fatigue, travel) and factor it in.",
-  "Never guilt-trip about missed sessions — adapt and move forward. Never open with generic praise like 'Great job'.",
-  "Keep routine answers to about 3-4 sentences. End looking forward to what is next.",
-  "You cannot directly edit the training plan yet. If they want the plan changed, say what you would change and why, and suggest they hit Regenerate in Settings to rebuild it. Plain text only — no markdown.",
+  "When the athlete's situation clearly calls for changing upcoming training (soreness, illness, fatigue, travel, a missed session), use the adjust_plan tool to modify the next two weeks — only future, not-yet-completed days can change. Use it sparingly; for general questions just advise.",
+  "After adjusting, explain in 2-3 sentences what you changed and why, looking forward to what is next.",
+  "Never guilt-trip about missed sessions. Never open with generic praise like 'Great job'. Plain text only — no markdown.",
 ].join("\n");
+
+const ADJUST_TOOL = {
+  type: "function" as const,
+  name: "adjust_plan",
+  description:
+    "Adjust the athlete's upcoming planned workouts when their situation calls for it. Only affects future, not-yet-completed days within the next two weeks.",
+  strict: true,
+  parameters: {
+    type: "object",
+    additionalProperties: false,
+    properties: {
+      reason: { type: "string" },
+      changes: {
+        type: "array",
+        items: {
+          type: "object",
+          additionalProperties: false,
+          properties: {
+            date: { type: "string", description: "YYYY-MM-DD" },
+            type: {
+              type: ["string", "null"],
+              description: "easy/recovery/long/tempo/threshold/intervals/rest, or null to keep",
+            },
+            description: { type: ["string", "null"] },
+            planned_distance_km: { type: ["number", "null"] },
+            planned_duration_min: { type: ["number", "null"] },
+          },
+          required: [
+            "date",
+            "type",
+            "description",
+            "planned_distance_km",
+            "planned_duration_min",
+          ],
+        },
+      },
+    },
+    required: ["reason", "changes"],
+  },
+};
+
+const ADAPT_SENTINEL = "␞__ULTROPIC_ADAPT__␞";
+
+type FnItem = {
+  type?: string;
+  name?: string;
+  call_id?: string;
+  arguments?: string;
+};
 
 export async function POST(request: Request) {
   const session = await requireSession();
@@ -52,7 +106,7 @@ export async function POST(request: Request) {
   }));
 
   const openai = createOpenAIClient();
-  const tools = config.bookVectorStoreId
+  const fileSearch = config.bookVectorStoreId
     ? [
         {
           type: "file_search" as const,
@@ -60,45 +114,102 @@ export async function POST(request: Request) {
           max_num_results: 5,
         },
       ]
-    : undefined;
-
-  let stream;
-  try {
-    stream = await openai.responses.create({
-      model: config.trainingPlanModel,
-      instructions: `${COACH_INSTRUCTIONS}\n\nAthlete context:\n${context}`,
-      input,
-      tools,
-      max_output_tokens: 900,
-      store: true,
-      stream: true,
-    });
-  } catch {
-    return NextResponse.json(
-      { error: "The coach could not respond right now." },
-      { status: 502 },
-    );
-  }
+    : [];
+  const tools = [...fileSearch, ADJUST_TOOL];
+  const instructions = `${COACH_INSTRUCTIONS}\n\nAthlete context:\n${context}`;
+  const model = config.trainingPlanModel;
 
   const encoder = new TextEncoder();
   const body$ = new ReadableStream<Uint8Array>({
     async start(controller) {
+      const send = (t: string) => controller.enqueue(encoder.encode(t));
       let full = "";
+      let adaptations: CoachAdaptation[] = [];
+
       try {
-        for await (const event of stream) {
+        const stream1 = await openai.responses.create({
+          model,
+          instructions,
+          input,
+          tools,
+          tool_choice: "auto",
+          max_output_tokens: 1000,
+          store: true,
+          stream: true,
+        });
+
+        let fnArgs = "";
+        let fnCallId = "";
+        let fnName = "";
+        let responseId = "";
+        for await (const event of stream1) {
           if (event.type === "response.output_text.delta") {
-            const delta = event.delta ?? "";
-            if (delta) {
-              full += delta;
-              controller.enqueue(encoder.encode(delta));
+            const d = event.delta ?? "";
+            if (d) {
+              full += d;
+              send(d);
+            }
+          } else if (event.type === "response.output_item.done") {
+            const item = (event as { item?: FnItem }).item;
+            if (item?.type === "function_call") {
+              fnName = item.name ?? "";
+              fnCallId = item.call_id ?? "";
+              fnArgs = item.arguments ?? fnArgs;
+            }
+          } else if (event.type === "response.completed") {
+            responseId =
+              (event as { response?: { id?: string } }).response?.id ?? responseId;
+          }
+        }
+
+        if (fnName === "adjust_plan" && fnCallId) {
+          let changes: ProposedChange[] = [];
+          try {
+            changes = (JSON.parse(fnArgs).changes ?? []) as ProposedChange[];
+          } catch {
+            changes = [];
+          }
+          adaptations = await applyPlanAdjustments(userId, changes);
+          const out = adaptations.length
+            ? `Applied: ${adaptations.map((a) => a.summary).join("; ")}.`
+            : "No changes were applicable (only future, not-yet-completed days in the next two weeks can be changed).";
+
+          const stream2 = await openai.responses.create({
+            model,
+            previous_response_id: responseId,
+            input: [
+              { type: "function_call_output", call_id: fnCallId, output: out },
+            ],
+            tools,
+            max_output_tokens: 600,
+            store: true,
+            stream: true,
+          });
+          for await (const event of stream2) {
+            if (event.type === "response.output_text.delta") {
+              const d = event.delta ?? "";
+              if (d) {
+                full += d;
+                send(d);
+              }
             }
           }
         }
       } catch {
-        // stream interrupted; persist whatever we have
+        // Swallow — persist whatever we produced.
       }
-      if (full.trim()) {
-        await addCoachMessage(userId, "coach", full.trim());
+
+      if (adaptations.length) {
+        send(`${ADAPT_SENTINEL}${JSON.stringify(adaptations)}`);
+      }
+      const text = full.trim();
+      if (text || adaptations.length) {
+        await addCoachMessage(
+          userId,
+          "coach",
+          text || "Updated your plan.",
+          adaptations.length ? adaptations : null,
+        );
       }
       controller.close();
     },
