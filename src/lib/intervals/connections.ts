@@ -112,10 +112,13 @@ export async function getValidAccessToken(userId: string) {
     return connection.accessToken;
   }
 
+  // Intervals.icu issues long-lived access tokens and does not always return a
+  // refresh token. When we have no refresh token there is nothing to refresh,
+  // so use the stored access token as-is. If it has genuinely been revoked the
+  // API call returns a 401 and that real error surfaces to the caller, rather
+  // than us pre-emptively failing on a (possibly bogus) local expiry.
   if (!connection.refreshToken) {
-    throw new Error(
-      "Intervals access token expired and no refresh token is available. Please relink your account.",
-    );
+    return connection.accessToken;
   }
 
   const refreshed = await refreshAccessToken(connection.refreshToken);

@@ -18,7 +18,10 @@ export type IntervalsAthlete = IntervalsAthleteSummary & {
   email?: string;
 };
 
-const DEFAULT_EXPIRES_IN_SECONDS = 8 * 60 * 60;
+// Intervals.icu long-lived tokens omit `expires_in`. When it is absent we
+// treat the token as effectively non-expiring rather than fabricating a short
+// expiry that would make us reject a perfectly valid token later.
+const DEFAULT_EXPIRES_IN_SECONDS = 10 * 365 * 24 * 60 * 60;
 
 type TokenEndpoint = {
   url: string;

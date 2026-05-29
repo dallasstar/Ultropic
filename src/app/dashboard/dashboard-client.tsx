@@ -698,12 +698,17 @@ export default function DashboardClient({
             {connection.linked ? (
               <div className="sync-block">
                 <p className="status-meta">
-                  Training history last synced{" "}
-                  {formatRelativeTime(syncState.lastSyncedAt)}.
+                  {syncState.lastSyncError
+                    ? `Last sync attempt ${formatRelativeTime(
+                        syncState.lastSyncedAt,
+                      )}.`
+                    : `Training history last synced ${formatRelativeTime(
+                        syncState.lastSyncedAt,
+                      )}.`}
                 </p>
                 {syncState.lastSyncError ? (
                   <p className="error">
-                    Last sync had a problem: {syncState.lastSyncError}
+                    That attempt had a problem: {syncState.lastSyncError}
                   </p>
                 ) : null}
                 <button
