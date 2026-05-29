@@ -15,12 +15,20 @@ function settingsRedirect(
   params: Record<string, string>,
 ) {
   const baseUrl = process.env.BETTER_AUTH_URL ?? request.nextUrl.origin;
-  const url = new URL("/dashboard", baseUrl);
-  url.searchParams.set("tab", "connections");
+  const toOnboarding =
+    request.cookies.get("intervals_return")?.value === "onboarding";
+  const url = new URL(toOnboarding ? "/onboarding" : "/dashboard", baseUrl);
+  if (!toOnboarding) {
+    url.searchParams.set("tab", "connections");
+  }
   for (const [key, value] of Object.entries(params)) {
     url.searchParams.set(key, value);
   }
-  return NextResponse.redirect(url);
+  const response = NextResponse.redirect(url);
+  if (toOnboarding) {
+    response.cookies.delete("intervals_return");
+  }
+  return response;
 }
 
 export async function GET(request: NextRequest) {

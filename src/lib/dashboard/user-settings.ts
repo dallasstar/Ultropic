@@ -5,6 +5,7 @@ export type UserProfile = {
   name: string | null;
   email: string | null;
   postalCode: string | null;
+  onboardingCompleted: boolean;
   createdAt: Date;
   updatedAt: Date;
 };
@@ -28,6 +29,7 @@ type UserProfileRow = {
   name: string | null;
   email: string | null;
   postal_code: string | null;
+  onboarding_completed: boolean;
   created_at: Date;
   updated_at: Date;
 };
@@ -52,6 +54,7 @@ function mapUserProfile(row: UserProfileRow): UserProfile {
     name: row.name,
     email: row.email,
     postalCode: row.postal_code,
+    onboardingCompleted: row.onboarding_completed,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
@@ -81,7 +84,7 @@ function mapTrainingConfiguration(
 
 export async function getUserProfileByUserId(userId: string) {
   const result = await pool.query<UserProfileRow>(
-    `SELECT user_id, name, email, postal_code, created_at, updated_at
+    `SELECT user_id, name, email, postal_code, onboarding_completed, created_at, updated_at
      FROM user_profiles
      WHERE user_id = $1`,
     [userId],
@@ -110,11 +113,22 @@ export async function upsertUserProfile(
        email = EXCLUDED.email,
        postal_code = EXCLUDED.postal_code,
        updated_at = NOW()
-     RETURNING user_id, name, email, postal_code, created_at, updated_at`,
+     RETURNING user_id, name, email, postal_code, onboarding_completed, created_at, updated_at`,
     [userId, values.name, values.email, values.postalCode],
   );
 
   return mapUserProfile(result.rows[0]);
+}
+
+export async function markOnboardingCompleted(userId: string) {
+  await pool.query(
+    `INSERT INTO user_profiles (user_id, onboarding_completed)
+     VALUES ($1, TRUE)
+     ON CONFLICT (user_id) DO UPDATE SET
+       onboarding_completed = TRUE,
+       updated_at = NOW()`,
+    [userId],
+  );
 }
 
 export async function getTrainingConfigurationByUserId(userId: string) {

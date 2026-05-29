@@ -1,5 +1,7 @@
+import { redirect } from "next/navigation";
 import { after } from "next/server";
 
+import { getUserProfileByUserId } from "@/lib/dashboard/user-settings";
 import { syncIntervalsData } from "@/lib/intervals/sync";
 import { requireSession } from "@/lib/session";
 import { generatePendingFeedback } from "@/lib/training-plans/feedback";
@@ -14,6 +16,13 @@ export default async function AppLayout({
   children: React.ReactNode;
 }) {
   const session = await requireSession();
+
+  // New users must finish the guided onboarding before reaching the app.
+  const profile = await getUserProfileByUserId(session.user.id);
+  if (!profile?.onboardingCompleted) {
+    redirect("/onboarding");
+  }
+
   const raceInfo = await getRaceInfo(session.user.id);
 
   // Background refresh across the whole app: pull Intervals history (throttled),

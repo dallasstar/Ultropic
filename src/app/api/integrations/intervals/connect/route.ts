@@ -21,5 +21,16 @@ export async function GET(request: NextRequest) {
 
   const state = createOAuthState(session.user.id);
   const authorizeUrl = buildAuthorizeUrl(state);
-  return NextResponse.redirect(authorizeUrl);
+  const response = NextResponse.redirect(authorizeUrl);
+
+  // Remember to return the user to onboarding after the OAuth round-trip.
+  if (request.nextUrl.searchParams.get("return") === "onboarding") {
+    response.cookies.set("intervals_return", "onboarding", {
+      httpOnly: true,
+      path: "/",
+      maxAge: 600,
+      sameSite: "lax",
+    });
+  }
+  return response;
 }

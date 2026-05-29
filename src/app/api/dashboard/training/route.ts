@@ -207,6 +207,27 @@ export async function PUT(request: Request) {
     raceDate,
   });
 
+  const trainingResponse = {
+    goalsDescription: training.goalsDescription ?? "",
+    targetDistance: training.targetDistance ?? "",
+    targetDistanceUnit: training.targetDistanceUnit ?? "km",
+    targetElevationGain: training.targetElevationGain ?? "",
+    targetElevationUnit: training.targetElevationUnit ?? "m",
+    targetRaceTime: formatRaceTime(training.targetRaceTimeMinutes),
+    targetSurface: training.targetSurface ?? "",
+    raceDate: training.raceDate ?? "",
+  };
+
+  // Onboarding saves the config across steps without generating yet; the
+  // final step triggers generation via the regenerate endpoint.
+  if (payload?.skipGenerate === true) {
+    const existing = await getLatestTrainingPlanByUserId(session.user.id);
+    return NextResponse.json({
+      training: trainingResponse,
+      trainingPlan: toPublicTrainingPlan(existing),
+    });
+  }
+
   // Queue generation and run it in the background so the request returns
   // immediately. The client polls GET for the plan status.
   const { planId, alreadyInFlight } = await enqueuePlan(session.user.id);

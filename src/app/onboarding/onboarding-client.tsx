@@ -1,0 +1,399 @@
+"use client";
+
+import { useRouter } from "next/navigation";
+import { useState } from "react";
+
+export type OnboardingTraining = {
+  goalsDescription: string;
+  targetDistance: string;
+  targetDistanceUnit: "km" | "mi";
+  targetElevationGain: string;
+  targetElevationUnit: "m" | "ft";
+  targetRaceTime: string;
+  targetSurface: "" | "technical_trail" | "runnable_trail" | "pavement";
+  raceDate: string;
+};
+
+function Mark({ size = 34 }: { size?: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 48 48" aria-hidden="true">
+      <rect width="48" height="48" rx="13" fill="#1A1A2E" />
+      <path
+        d="M15 13 V25 a9 9 0 0 0 18 0 V13"
+        fill="none"
+        stroke="#9FE1CB"
+        strokeWidth="4.5"
+        strokeLinecap="round"
+      />
+      <circle cx="33" cy="13" r="3.2" fill="#9FE1CB" />
+    </svg>
+  );
+}
+
+const STEP_TITLES = ["Welcome", "About you", "Your race", "Connect", "Build plan"];
+
+export default function OnboardingClient({
+  initialName,
+  initialEmail,
+  initialPostalCode,
+  initialTraining,
+  linked,
+  justLinked,
+}: {
+  initialName: string;
+  initialEmail: string;
+  initialPostalCode: string;
+  initialTraining: OnboardingTraining;
+  linked: boolean;
+  justLinked: boolean;
+}) {
+  const router = useRouter();
+
+  const hasProfile = Boolean(initialName.trim() && initialPostalCode.trim());
+  const hasTraining = Boolean(
+    initialTraining.raceDate &&
+      initialTraining.targetDistance &&
+      initialTraining.targetSurface &&
+      initialTraining.targetRaceTime &&
+      initialTraining.goalsDescription,
+  );
+  const firstStep = justLinked
+    ? 4
+    : hasTraining
+      ? linked
+        ? 4
+        : 3
+      : hasProfile
+        ? 2
+        : 0;
+
+  const [step, setStep] = useState(firstStep);
+  const [name, setName] = useState(initialName);
+  const [postalCode, setPostalCode] = useState(initialPostalCode);
+  const [training, setTraining] = useState(initialTraining);
+  const [isLinked] = useState(linked || justLinked);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  function set<K extends keyof OnboardingTraining>(
+    key: K,
+    value: OnboardingTraining[K],
+  ) {
+    setTraining((c) => ({ ...c, [key]: value }));
+  }
+
+  async function saveProfile() {
+    if (!name.trim() || !postalCode.trim()) {
+      setError("Please add your name and home base.");
+      return;
+    }
+    setBusy(true);
+    setError("");
+    try {
+      const res = await fetch("/api/dashboard/profile", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name, email: initialEmail, postalCode }),
+      });
+      if (!res.ok) throw new Error("Could not save your details.");
+      setStep(2);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Could not save your details.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function saveTraining() {
+    const raceTimeOk = /^\d+:[0-5]\d$/.test(training.targetRaceTime.trim());
+    if (
+      !training.goalsDescription.trim() ||
+      !(Number(training.targetDistance) > 0) ||
+      !(Number(training.targetElevationGain) >= 0) ||
+      !raceTimeOk ||
+      !training.targetSurface ||
+      !training.raceDate
+    ) {
+      setError("Please complete every field. Use HH:MM for target time.");
+      return;
+    }
+    setBusy(true);
+    setError("");
+    try {
+      const res = await fetch("/api/dashboard/training", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ...training, skipGenerate: true }),
+      });
+      const data = (await res.json().catch(() => null)) as { error?: string } | null;
+      if (!res.ok) throw new Error(data?.error ?? "Could not save your race goal.");
+      setStep(3);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Could not save your race goal.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function finish() {
+    setBusy(true);
+    setError("");
+    try {
+      await fetch("/api/dashboard/training/plan/regenerate", { method: "POST" });
+      const res = await fetch("/api/onboarding/complete", { method: "POST" });
+      if (!res.ok) throw new Error("Could not finish setup.");
+      router.push("/today");
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Could not finish setup.");
+      setBusy(false);
+    }
+  }
+
+  return (
+    <main className="onboarding">
+      <div className="ob-card">
+        <div className="ob-head">
+          <Mark size={30} />
+          <span className="ob-wm">Ultropic</span>
+          {step > 0 ? (
+            <span className="ob-step">
+              Step {step} of 4 · {STEP_TITLES[step]}
+            </span>
+          ) : null}
+        </div>
+
+        {step > 0 ? (
+          <div className="ob-dots">
+            {[1, 2, 3, 4].map((s) => (
+              <span key={s} className={s <= step ? "dot on" : "dot"} />
+            ))}
+          </div>
+        ) : null}
+
+        {step === 0 ? (
+          <div className="ob-body">
+            <h1>Your personal endurance coach, built for the tropics.</h1>
+            <p>
+              We will build a training plan around your race goal, your schedule,
+              and the Southeast Asian heat. It takes about three minutes.
+            </p>
+            <ul className="ob-benefits">
+              <li>A plan adapted to your real training</li>
+              <li>Heat-aware pacing for Singapore and SEA</li>
+              <li>Coaching that adapts when life gets in the way</li>
+            </ul>
+            <button className="ob-primary" onClick={() => setStep(1)} type="button">
+              Get started →
+            </button>
+          </div>
+        ) : null}
+
+        {step === 1 ? (
+          <div className="ob-body">
+            <h1>About you</h1>
+            <label>
+              Name
+              <input
+                onChange={(e) => setName(e.target.value)}
+                type="text"
+                value={name}
+              />
+            </label>
+            <label>
+              Home base (postal code)
+              <input
+                onChange={(e) => setPostalCode(e.target.value)}
+                placeholder="e.g. 545078"
+                type="text"
+                value={postalCode}
+              />
+              <span className="hint">
+                Used for local weather and, later, nearby routes.
+              </span>
+            </label>
+          </div>
+        ) : null}
+
+        {step === 2 ? (
+          <div className="ob-body">
+            <h1>What are you training for?</h1>
+            <label>
+              Describe your goal
+              <textarea
+                onChange={(e) => set("goalsDescription", e.target.value)}
+                placeholder="e.g. Finish my first trail half marathon feeling strong."
+                rows={3}
+                value={training.goalsDescription}
+              />
+            </label>
+            <div className="ob-row">
+              <label>
+                Distance
+                <input
+                  min="0"
+                  onChange={(e) => set("targetDistance", e.target.value)}
+                  step="any"
+                  type="number"
+                  value={training.targetDistance}
+                />
+              </label>
+              <label>
+                Unit
+                <select
+                  onChange={(e) =>
+                    set("targetDistanceUnit", e.target.value as "km" | "mi")
+                  }
+                  value={training.targetDistanceUnit}
+                >
+                  <option value="km">km</option>
+                  <option value="mi">mi</option>
+                </select>
+              </label>
+            </div>
+            <div className="ob-row">
+              <label>
+                Elevation gain
+                <input
+                  min="0"
+                  onChange={(e) => set("targetElevationGain", e.target.value)}
+                  step="any"
+                  type="number"
+                  value={training.targetElevationGain}
+                />
+              </label>
+              <label>
+                Unit
+                <select
+                  onChange={(e) =>
+                    set("targetElevationUnit", e.target.value as "m" | "ft")
+                  }
+                  value={training.targetElevationUnit}
+                >
+                  <option value="m">m</option>
+                  <option value="ft">ft</option>
+                </select>
+              </label>
+            </div>
+            <div className="ob-row">
+              <label>
+                Target time (HH:MM)
+                <input
+                  onChange={(e) => set("targetRaceTime", e.target.value)}
+                  placeholder="01:45"
+                  type="text"
+                  value={training.targetRaceTime}
+                />
+              </label>
+              <label>
+                Race date
+                <input
+                  onChange={(e) => set("raceDate", e.target.value)}
+                  type="date"
+                  value={training.raceDate}
+                />
+              </label>
+            </div>
+            <label>
+              Surface
+              <select
+                onChange={(e) =>
+                  set(
+                    "targetSurface",
+                    e.target.value as OnboardingTraining["targetSurface"],
+                  )
+                }
+                value={training.targetSurface}
+              >
+                <option value="">Select surface</option>
+                <option value="technical_trail">Technical trail</option>
+                <option value="runnable_trail">Runnable trail</option>
+                <option value="pavement">Pavement</option>
+              </select>
+            </label>
+          </div>
+        ) : null}
+
+        {step === 3 ? (
+          <div className="ob-body">
+            <h1>Connect your training data</h1>
+            <p>
+              Ultropic is a much smarter coach when it can see your real history.
+              Connect Intervals.icu to calibrate your plan and sync workouts to
+              your calendar.
+            </p>
+            {isLinked ? (
+              <p className="ob-linked">✓ Intervals.icu connected</p>
+            ) : (
+              <a
+                className="ob-primary ob-link"
+                href="/api/integrations/intervals/connect?return=onboarding"
+              >
+                Connect Intervals.icu
+              </a>
+            )}
+            <button className="ob-skip" onClick={() => setStep(4)} type="button">
+              {isLinked ? "Continue" : "Skip for now — I can connect later"}
+            </button>
+          </div>
+        ) : null}
+
+        {step === 4 ? (
+          <div className="ob-body">
+            <h1>Build my plan</h1>
+            <p>
+              We will create your two-week plan from your goal
+              {isLinked ? " and your recent training" : ""}, with heat-aware
+              pacing. You can adjust anything afterwards.
+            </p>
+            <button
+              className="ob-primary"
+              disabled={busy}
+              onClick={() => void finish()}
+              type="button"
+            >
+              {busy ? "Building…" : "Build my plan →"}
+            </button>
+          </div>
+        ) : null}
+
+        {error ? <p className="ob-error">{error}</p> : null}
+
+        {step > 0 && step < 4 ? (
+          <div className="ob-nav">
+            <button
+              className="ob-back"
+              onClick={() => setStep((s) => Math.max(0, s - 1))}
+              type="button"
+            >
+              ← Back
+            </button>
+            {step === 1 ? (
+              <button
+                className="ob-primary"
+                disabled={busy}
+                onClick={() => void saveProfile()}
+                type="button"
+              >
+                {busy ? "Saving…" : "Next →"}
+              </button>
+            ) : null}
+            {step === 2 ? (
+              <button
+                className="ob-primary"
+                disabled={busy}
+                onClick={() => void saveTraining()}
+                type="button"
+              >
+                {busy ? "Saving…" : "Next →"}
+              </button>
+            ) : null}
+          </div>
+        ) : null}
+
+        <p className="ob-foot">
+          Your data stays private. You can adjust everything later.
+        </p>
+      </div>
+    </main>
+  );
+}
