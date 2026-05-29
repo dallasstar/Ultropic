@@ -1291,3 +1291,146 @@
 .coach-view .send:disabled {
   opacity: 0.55;
 }
+
+/* ===================== Progress ===================== */
+.progress-view {
+  max-width: 1000px;
+  padding: 24px 28px 48px;
+}
+.progress-view .top h1 {
+  font-size: 24px;
+  font-weight: 500;
+}
+.progress-view .meta {
+  color: var(--u-t3);
+  font-size: 13px;
+  margin-top: 2px;
+}
+.progress-view .stats {
+  display: grid;
+  gap: 10px;
+  grid-template-columns: repeat(4, 1fr);
+  margin-top: 16px;
+}
+.progress-view .stat {
+  background: #fff;
+  border: 1px solid var(--u-border);
+  border-radius: 11px;
+  padding: 12px;
+}
+.progress-view .stat .k {
+  color: var(--u-t3);
+  font-size: 11px;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+.progress-view .stat .val {
+  font-size: 24px;
+  font-weight: 500;
+  margin: 3px 0 2px;
+}
+.progress-view .stat .s {
+  color: var(--u-t2);
+  font-size: 11.5px;
+}
+.progress-view .card {
+  background: #fff;
+  border: 1px solid var(--u-border);
+  border-radius: 14px;
+  margin-top: 16px;
+  padding: 18px 20px;
+}
+.progress-view .cardhead {
+  align-items: center;
+  display: flex;
+  justify-content: space-between;
+  margin-bottom: 14px;
+}
+.progress-view .cardhead h2 {
+  font-size: 16px;
+  font-weight: 500;
+}
+.progress-view .muted {
+  color: var(--u-t3);
+  font-size: 12.5px;
+}
+.progress-view .legend {
+  display: flex;
+  gap: 14px;
+}
+.progress-view .lg {
+  color: var(--u-t2);
+  font-size: 12px;
+}
+.progress-view .lg::before {
+  border-radius: 50%;
+  content: "";
+  display: inline-block;
+  height: 8px;
+  margin-right: 6px;
+  vertical-align: middle;
+  width: 8px;
+}
+.progress-view .lg.ctl::before {
+  background: var(--u-teal);
+}
+.progress-view .lg.atl::before {
+  background: var(--u-amber);
+}
+.progress-view .chart {
+  display: block;
+  height: 160px;
+  width: 100%;
+}
+.progress-view .cline {
+  stroke-width: 2px;
+}
+.progress-view .cline.ctl {
+  stroke: var(--u-teal);
+}
+.progress-view .cline.atl {
+  stroke: var(--u-amber);
+}
+.progress-view .empty {
+  color: var(--u-t2);
+  font-size: 14px;
+}
+.progress-view .bars {
+  align-items: flex-end;
+  display: flex;
+  gap: 6px;
+  height: 170px;
+}
+.progress-view .barcol {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  height: 100%;
+}
+.progress-view .barwrap {
+  align-items: flex-end;
+  display: flex;
+  flex: 1;
+}
+.progress-view .bar {
+  background: var(--u-navy);
+  border-radius: 4px 4px 0 0;
+  margin: 0 auto;
+  min-height: 2px;
+  width: 60%;
+}
+.progress-view .barval {
+  color: var(--u-t3);
+  font-size: 10px;
+  text-align: center;
+}
+.progress-view .barlbl {
+  color: var(--u-t3);
+  font-size: 9.5px;
+  text-align: center;
+}
+@media (max-width: 640px) {
+  .progress-view .stats {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
