@@ -10,6 +10,7 @@ import {
 } from "@/lib/intervals/connections";
 import { getSyncState, syncIntervalsData } from "@/lib/intervals/sync";
 import { requireSession } from "@/lib/session";
+import { matchCompletedActivities } from "@/lib/training-plans/match-activities";
 import { getLatestTrainingPlanByUserId } from "@/lib/training-plans/store";
 
 import DashboardClient, {
@@ -104,9 +105,13 @@ export default async function DashboardPage({
       getSyncState(session.user.id),
     ]);
 
-  // Refresh Intervals.icu history in the background (throttled to 1/hour).
+  // Refresh Intervals.icu history in the background (throttled to 1/hour),
+  // then reconcile completed/missed workouts against what was actually run.
   if (connection) {
-    after(() => syncIntervalsData(session.user.id));
+    after(async () => {
+      await syncIntervalsData(session.user.id);
+      await matchCompletedActivities(session.user.id);
+    });
   }
 
   const initialProfile: ProfileForm = {

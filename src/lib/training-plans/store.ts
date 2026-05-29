@@ -2,9 +2,25 @@ import { createHash, randomUUID } from "node:crypto";
 
 import { pool } from "@/lib/db";
 
+export type WorkoutSegment = {
+  label: string;
+  detail: string;
+  durationMin: number;
+};
+
+export type WorkoutStatus = "planned" | "completed" | "missed" | "skipped";
+
 export type GeneratedWorkout = {
   date: string;
   description: string;
+  workoutType: string;
+  plannedDistanceKm: number | null;
+  plannedDurationMin: number | null;
+  targetPaceMinSPerKm: number | null;
+  targetPaceMaxSPerKm: number | null;
+  targetHrZone: number | null;
+  structure: WorkoutSegment[];
+  coachRationale: string | null;
 };
 
 export type TrainingPlanStatus =
@@ -34,6 +50,17 @@ export type StoredTrainingPlanWorkout = {
   userId: string;
   date: string;
   description: string;
+  workoutType: string | null;
+  plannedDistanceKm: number | null;
+  plannedDurationMin: number | null;
+  targetPaceMinSPerKm: number | null;
+  targetPaceMaxSPerKm: number | null;
+  targetHrZone: number | null;
+  structure: WorkoutSegment[];
+  coachRationale: string | null;
+  status: WorkoutStatus;
+  completedActivityId: string | null;
+  coachFeedback: string | null;
   intervalsExternalId: string;
   intervalsEventId: string | null;
   createdAt: Date;
@@ -66,11 +93,28 @@ type TrainingPlanWorkoutRow = {
   user_id: string;
   workout_date: string | Date;
   description: string;
+  workout_type: string | null;
+  planned_distance_km: string | number | null;
+  planned_duration_min: number | null;
+  target_pace_min_s_per_km: number | null;
+  target_pace_max_s_per_km: number | null;
+  target_hr_zone: number | null;
+  structure: WorkoutSegment[] | null;
+  coach_rationale: string | null;
+  status: WorkoutStatus;
+  completed_activity_id: string | null;
+  coach_feedback: string | null;
   intervals_external_id: string;
   intervals_event_id: string | null;
   created_at: Date;
   updated_at: Date;
 };
+
+const WORKOUT_COLUMNS = `id, plan_id, user_id, workout_date, description,
+  workout_type, planned_distance_km, planned_duration_min,
+  target_pace_min_s_per_km, target_pace_max_s_per_km, target_hr_zone,
+  structure, coach_rationale, status, completed_activity_id, coach_feedback,
+  intervals_external_id, intervals_event_id, created_at, updated_at`;
 
 function mapPlan(row: TrainingPlanRow): StoredTrainingPlan {
   return {
@@ -99,6 +143,18 @@ function mapWorkout(row: TrainingPlanWorkoutRow): StoredTrainingPlanWorkout {
     userId: row.user_id,
     date,
     description: row.description,
+    workoutType: row.workout_type,
+    plannedDistanceKm:
+      row.planned_distance_km === null ? null : Number(row.planned_distance_km),
+    plannedDurationMin: row.planned_duration_min,
+    targetPaceMinSPerKm: row.target_pace_min_s_per_km,
+    targetPaceMaxSPerKm: row.target_pace_max_s_per_km,
+    targetHrZone: row.target_hr_zone,
+    structure: Array.isArray(row.structure) ? row.structure : [],
+    coachRationale: row.coach_rationale,
+    status: row.status,
+    completedActivityId: row.completed_activity_id,
+    coachFeedback: row.coach_feedback,
     intervalsExternalId: row.intervals_external_id,
     intervalsEventId: row.intervals_event_id,
     createdAt: row.created_at,
@@ -134,29 +190,28 @@ export async function createTrainingPlan(values: {
     for (const workout of values.workouts) {
       const workoutResult = await client.query<TrainingPlanWorkoutRow>(
         `INSERT INTO training_plan_workouts (
-           id,
-           plan_id,
-           user_id,
-           workout_date,
-           description,
-           intervals_external_id
-         ) VALUES ($1, $2, $3, $4, $5, $6)
-         RETURNING
-           id,
-           plan_id,
-           user_id,
-           workout_date,
-           description,
-           intervals_external_id,
-           intervals_event_id,
-           created_at,
-           updated_at`,
+           id, plan_id, user_id, workout_date, description,
+           workout_type, planned_distance_km, planned_duration_min,
+           target_pace_min_s_per_km, target_pace_max_s_per_km, target_hr_zone,
+           structure, coach_rationale, intervals_external_id
+         ) VALUES (
+           $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12::jsonb, $13, $14
+         )
+         RETURNING ${WORKOUT_COLUMNS}`,
         [
           randomUUID(),
           planId,
           values.userId,
           workout.date,
           workout.description,
+          workout.workoutType,
+          workout.plannedDistanceKm,
+          workout.plannedDurationMin,
+          workout.targetPaceMinSPerKm,
+          workout.targetPaceMaxSPerKm,
+          workout.targetHrZone,
+          JSON.stringify(workout.structure ?? []),
+          workout.coachRationale,
           buildExternalId(values.userId, workout.date),
         ],
       );
@@ -195,16 +250,7 @@ export async function getLatestTrainingPlanByUserId(
 
   const plan = mapPlan(planResult.rows[0]);
   const workoutResult = await pool.query<TrainingPlanWorkoutRow>(
-    `SELECT
-       id,
-       plan_id,
-       user_id,
-       workout_date,
-       description,
-       intervals_external_id,
-       intervals_event_id,
-       created_at,
-       updated_at
+    `SELECT ${WORKOUT_COLUMNS}
      FROM training_plan_workouts
      WHERE plan_id = $1
      ORDER BY workout_date ASC`,
@@ -219,16 +265,7 @@ export async function getLatestTrainingPlanByUserId(
 
 export async function getFutureTrainingPlanWorkoutsByUserId(userId: string) {
   const result = await pool.query<TrainingPlanWorkoutRow>(
-    `SELECT
-       id,
-       plan_id,
-       user_id,
-       workout_date,
-       description,
-       intervals_external_id,
-       intervals_event_id,
-       created_at,
-       updated_at
+    `SELECT ${WORKOUT_COLUMNS}
      FROM training_plan_workouts
      WHERE user_id = $1 AND workout_date >= CURRENT_DATE
      ORDER BY workout_date ASC`,
@@ -276,29 +313,28 @@ export async function replaceTrainingPlan(values: {
     for (const workout of values.workouts) {
       const workoutResult = await client.query<TrainingPlanWorkoutRow>(
         `INSERT INTO training_plan_workouts (
-           id,
-           plan_id,
-           user_id,
-           workout_date,
-           description,
-           intervals_external_id
-         ) VALUES ($1, $2, $3, $4, $5, $6)
-         RETURNING
-           id,
-           plan_id,
-           user_id,
-           workout_date,
-           description,
-           intervals_external_id,
-           intervals_event_id,
-           created_at,
-           updated_at`,
+           id, plan_id, user_id, workout_date, description,
+           workout_type, planned_distance_km, planned_duration_min,
+           target_pace_min_s_per_km, target_pace_max_s_per_km, target_hr_zone,
+           structure, coach_rationale, intervals_external_id
+         ) VALUES (
+           $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12::jsonb, $13, $14
+         )
+         RETURNING ${WORKOUT_COLUMNS}`,
         [
           randomUUID(),
           values.planId,
           values.userId,
           workout.date,
           workout.description,
+          workout.workoutType,
+          workout.plannedDistanceKm,
+          workout.plannedDurationMin,
+          workout.targetPaceMinSPerKm,
+          workout.targetPaceMaxSPerKm,
+          workout.targetHrZone,
+          JSON.stringify(workout.structure ?? []),
+          workout.coachRationale,
           buildExternalId(values.userId, workout.date),
         ],
       );
