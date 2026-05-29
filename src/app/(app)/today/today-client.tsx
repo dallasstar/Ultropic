@@ -85,6 +85,8 @@ export default function TodayClient({ view }: { view: TodayView }) {
   }
 
   const completed = focus.status === "completed" && focus.completed;
+  const showFeedback = focus.status === "completed" && Boolean(focus.coachFeedback);
+  const insight = showFeedback ? focus.coachFeedback : focus.coachRationale;
 
   return (
     <div className="wrap">
@@ -95,10 +97,13 @@ export default function TodayClient({ view }: { view: TodayView }) {
         </div>
       </header>
 
-      {focus.coachRationale ? (
+      {insight ? (
         <div className="coach">
           <span className="cav">U</span>
-          <p>{focus.coachRationale}</p>
+          <div>
+            {showFeedback ? <span className="clabel">Post-run feedback</span> : null}
+            <p>{insight}</p>
+          </div>
         </div>
       ) : null}
 
@@ -269,6 +274,15 @@ function Styles() {
       .coach p {
         color: #234;
         font-size: 13.5px;
+      }
+      .clabel {
+        color: var(--u-teal);
+        display: block;
+        font-size: 10.5px;
+        font-weight: 500;
+        letter-spacing: 0.05em;
+        margin-bottom: 2px;
+        text-transform: uppercase;
       }
       .hero {
         background: var(--u-navy);

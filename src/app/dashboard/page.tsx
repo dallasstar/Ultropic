@@ -10,6 +10,7 @@ import {
 } from "@/lib/intervals/connections";
 import { getSyncState, syncIntervalsData } from "@/lib/intervals/sync";
 import { requireSession } from "@/lib/session";
+import { generatePendingFeedback } from "@/lib/training-plans/feedback";
 import { matchCompletedActivities } from "@/lib/training-plans/match-activities";
 import { getLatestTrainingPlanByUserId } from "@/lib/training-plans/store";
 
@@ -111,6 +112,7 @@ export default async function DashboardPage({
     after(async () => {
       await syncIntervalsData(session.user.id);
       await matchCompletedActivities(session.user.id);
+      await generatePendingFeedback(session.user.id);
     });
   }
 

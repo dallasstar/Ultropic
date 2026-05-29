@@ -35,6 +35,7 @@ export type WorkoutView = {
   coachRationale: string | null;
   status: WorkoutStatus;
   heatNote: string | null;
+  coachFeedback: string | null;
   completed: CompletedStats | null;
 };
 
@@ -180,6 +181,7 @@ function buildWorkoutView(
     coachRationale: workout.coachRationale,
     status: workout.status,
     heatNote: heatNoteFor(workout.workoutType),
+    coachFeedback: workout.coachFeedback,
     completed: workout.completedActivityId
       ? (completed.get(workout.completedActivityId) ?? null)
       : null,
