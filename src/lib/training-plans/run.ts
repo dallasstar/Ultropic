@@ -1,28 +1,22 @@
 import { getTrainingConfigurationByUserId } from "@/lib/dashboard/user-settings";
-import {
-  deleteFutureUltropicWorkoutsFromIntervals,
-  pushTrainingPlanWorkoutsToIntervals,
-} from "@/lib/intervals/calendar";
 import { syncIntervalsData } from "@/lib/intervals/sync";
-import { generateTrainingPlan } from "@/lib/training-plans/generate";
-import { buildAthleteHistorySummary } from "@/lib/training-plans/history-summary";
+import { buildMacroPlan } from "@/lib/training-plans/generate-macro";
 import {
-  getFutureTrainingPlanWorkoutsByUserId,
-  getLatestTrainingPlanByUserId,
   markTrainingPlanGenerating,
   markTrainingPlanGenerationFailed,
-  markTrainingPlanPushed,
   markTrainingPlanPushFailed,
-  replaceTrainingPlan,
 } from "@/lib/training-plans/store";
+import { detailWindow, publishWindow } from "@/lib/training-plans/window";
 
 /**
- * Runs the full plan lifecycle for a plan that has already been enqueued:
- * generate via OpenAI, persist, then sync to the Intervals.icu calendar.
+ * Full plan lifecycle for an enqueued plan:
+ *   sync history → (re)build the macro periodization → detail the rolling
+ *   2-week window from macro + actuals → publish/reconcile that window to
+ *   Intervals.icu.
  *
- * This is intended to be scheduled with `after()` so it runs outside the
- * request/response cycle. It never throws — every failure is recorded on the
- * plan row so the UI can surface it and offer a retry.
+ * Non-destructive: macro regen only replaces weeks, and window detailing
+ * preserves completed days. Past calendar entries are never touched.
+ * Never throws — failures are recorded on the plan row for the UI.
  */
 export async function runPlanGeneration(userId: string, planId: string) {
   try {
@@ -35,58 +29,33 @@ export async function runPlanGeneration(userId: string, planId: string) {
       );
     }
 
-    // Refresh Intervals.icu history so the plan is calibrated to current data.
-    // syncIntervalsData never throws; generation proceeds even if it fails.
+    // Refresh history so both the macro plan and the window are calibrated.
     await syncIntervalsData(userId, { force: true });
 
-    // Capture the existing plan (for revision context) and its future calendar
-    // workouts (so we can clean stale events) before we overwrite them.
-    const [existingPlan, futureWorkoutsToDelete, historySummary] =
-      await Promise.all([
-        getLatestTrainingPlanByUserId(userId),
-        getFutureTrainingPlanWorkoutsByUserId(userId),
-        buildAthleteHistorySummary(userId),
-      ]);
+    // Rebuild the weekly periodization (no-op skeleton when there is no race;
+    // the window then falls back to a rolling base block).
+    await buildMacroPlan(userId);
 
-    const generatedPlan = await generateTrainingPlan({
-      userId,
-      training,
-      existingPlan,
-      historySummary,
-    });
-
-    const storedPlan = await replaceTrainingPlan({
-      planId,
-      userId,
-      openaiResponseId: generatedPlan.responseId,
-      vectorStoreId: generatedPlan.vectorStoreId,
-      workouts: generatedPlan.workouts,
-    });
-
-    // Generation succeeded and the plan is saved. A failure from here on is a
-    // sync problem, not a generation problem, so it gets its own status.
-    try {
-      await deleteFutureUltropicWorkoutsFromIntervals({
-        userId,
-        workouts: futureWorkoutsToDelete,
-      });
-      const eventIdsByExternalId = await pushTrainingPlanWorkoutsToIntervals({
-        userId,
-        workouts: storedPlan.workouts,
-      });
-      await markTrainingPlanPushed(storedPlan.plan.id, eventIdsByExternalId);
-    } catch (pushError) {
-      const message =
-        pushError instanceof Error
-          ? pushError.message
-          : "Failed to push the training plan to Intervals.icu.";
-      await markTrainingPlanPushFailed(planId, message);
-    }
+    // Detail the next two weeks from the macro targets + recent actuals.
+    await detailWindow(userId, planId);
   } catch (error) {
     const message =
       error instanceof Error
         ? error.message
         : "Failed to generate the training plan.";
     await markTrainingPlanGenerationFailed(planId, message);
+    return;
+  }
+
+  // Publishing is a separate failure mode (e.g. Intervals not linked): the
+  // plan is saved either way.
+  try {
+    await publishWindow(userId, planId);
+  } catch (error) {
+    const message =
+      error instanceof Error
+        ? error.message
+        : "Failed to publish the plan to Intervals.icu.";
+    await markTrainingPlanPushFailed(planId, message);
   }
 }

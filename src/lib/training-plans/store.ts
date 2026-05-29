@@ -61,6 +61,8 @@ export type StoredTrainingPlanWorkout = {
   status: WorkoutStatus;
   completedActivityId: string | null;
   coachFeedback: string | null;
+  weekNumber: number | null;
+  published: boolean;
   intervalsExternalId: string;
   intervalsEventId: string | null;
   createdAt: Date;
@@ -104,6 +106,8 @@ type TrainingPlanWorkoutRow = {
   status: WorkoutStatus;
   completed_activity_id: string | null;
   coach_feedback: string | null;
+  week_number: number | null;
+  published: boolean;
   intervals_external_id: string;
   intervals_event_id: string | null;
   created_at: Date;
@@ -114,6 +118,7 @@ const WORKOUT_COLUMNS = `id, plan_id, user_id, workout_date, description,
   workout_type, planned_distance_km, planned_duration_min,
   target_pace_min_s_per_km, target_pace_max_s_per_km, target_hr_zone,
   structure, coach_rationale, status, completed_activity_id, coach_feedback,
+  week_number, published,
   intervals_external_id, intervals_event_id, created_at, updated_at`;
 
 function mapPlan(row: TrainingPlanRow): StoredTrainingPlan {
@@ -155,6 +160,8 @@ function mapWorkout(row: TrainingPlanWorkoutRow): StoredTrainingPlanWorkout {
     status: row.status,
     completedActivityId: row.completed_activity_id,
     coachFeedback: row.coach_feedback,
+    weekNumber: row.week_number,
+    published: row.published,
     intervalsExternalId: row.intervals_external_id,
     intervalsEventId: row.intervals_event_id,
     createdAt: row.created_at,
@@ -487,5 +494,163 @@ export async function markTrainingPlanGenerationFailed(
          updated_at = NOW()
      WHERE id = $1`,
     [planId, error.slice(0, 4000)],
+  );
+}
+
+export async function getWorkoutsInRange(
+  userId: string,
+  start: string,
+  end: string,
+): Promise<StoredTrainingPlanWorkout[]> {
+  const result = await pool.query<TrainingPlanWorkoutRow>(
+    `SELECT ${WORKOUT_COLUMNS}
+     FROM training_plan_workouts
+     WHERE user_id = $1 AND workout_date BETWEEN $2 AND $3
+     ORDER BY workout_date ASC`,
+    [userId, start, end],
+  );
+  return result.rows.map(mapWorkout);
+}
+
+/**
+ * Replace the detailed workouts within a date window, preserving any already
+ * `completed` days (and their feedback/activity links). Past dates outside the
+ * window are untouched.
+ */
+export async function replaceWindowWorkouts(values: {
+  planId: string;
+  userId: string;
+  windowStart: string;
+  windowEnd: string;
+  workouts: GeneratedWorkout[];
+  weekByDate: Record<string, number | null>;
+}) {
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    await client.query(
+      `DELETE FROM training_plan_workouts
+       WHERE plan_id = $1 AND user_id = $2
+         AND workout_date BETWEEN $3 AND $4
+         AND status <> 'completed'`,
+      [values.planId, values.userId, values.windowStart, values.windowEnd],
+    );
+
+    const survived = await client.query<{ workout_date: string | Date }>(
+      `SELECT workout_date FROM training_plan_workouts
+       WHERE plan_id = $1 AND user_id = $2 AND workout_date BETWEEN $3 AND $4`,
+      [values.planId, values.userId, values.windowStart, values.windowEnd],
+    );
+    const survivedDates = new Set(
+      survived.rows.map((r) =>
+        r.workout_date instanceof Date
+          ? r.workout_date.toISOString().slice(0, 10)
+          : r.workout_date,
+      ),
+    );
+
+    for (const w of values.workouts) {
+      if (survivedDates.has(w.date)) {
+        continue;
+      }
+      await client.query(
+        `INSERT INTO training_plan_workouts (
+           id, plan_id, user_id, workout_date, description,
+           workout_type, planned_distance_km, planned_duration_min,
+           target_pace_min_s_per_km, target_pace_max_s_per_km, target_hr_zone,
+           structure, coach_rationale, week_number, intervals_external_id
+         ) VALUES (
+           $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12::jsonb, $13, $14, $15
+         )`,
+        [
+          randomUUID(),
+          values.planId,
+          values.userId,
+          w.date,
+          w.description,
+          w.workoutType,
+          w.plannedDistanceKm,
+          w.plannedDurationMin,
+          w.targetPaceMinSPerKm,
+          w.targetPaceMaxSPerKm,
+          w.targetHrZone,
+          JSON.stringify(w.structure ?? []),
+          w.coachRationale,
+          values.weekByDate[w.date] ?? null,
+          buildExternalId(values.userId, w.date),
+        ],
+      );
+    }
+    await client.query("COMMIT");
+  } catch (error) {
+    await client.query("ROLLBACK");
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
+export async function markWindowPublished(
+  planId: string,
+  windowStart: string,
+  windowEnd: string,
+  eventIdsByExternalId: Map<string, string>,
+) {
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    await client.query(
+      `UPDATE training_plan_workouts
+       SET published = TRUE, updated_at = NOW()
+       WHERE plan_id = $1 AND workout_date BETWEEN $2 AND $3`,
+      [planId, windowStart, windowEnd],
+    );
+    for (const [externalId, eventId] of eventIdsByExternalId) {
+      await client.query(
+        `UPDATE training_plan_workouts
+         SET intervals_event_id = $1, updated_at = NOW()
+         WHERE plan_id = $2 AND intervals_external_id = $3`,
+        [eventId, planId, externalId],
+      );
+    }
+    await client.query(
+      `UPDATE training_plans
+       SET status = 'pushed', push_error = NULL, published_through = $2,
+           updated_at = NOW()
+       WHERE id = $1`,
+      [planId, windowEnd],
+    );
+    await client.query("COMMIT");
+  } catch (error) {
+    await client.query("ROLLBACK");
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
+export async function getPublishedBeyond(
+  userId: string,
+  windowEnd: string,
+): Promise<StoredTrainingPlanWorkout[]> {
+  const result = await pool.query<TrainingPlanWorkoutRow>(
+    `SELECT ${WORKOUT_COLUMNS}
+     FROM training_plan_workouts
+     WHERE user_id = $1 AND published = TRUE AND workout_date > $2
+     ORDER BY workout_date ASC`,
+    [userId, windowEnd],
+  );
+  return result.rows.map(mapWorkout);
+}
+
+export async function unpublishWorkouts(ids: string[]) {
+  if (ids.length === 0) {
+    return;
+  }
+  await pool.query(
+    `UPDATE training_plan_workouts
+     SET published = FALSE, intervals_event_id = NULL, updated_at = NOW()
+     WHERE id = ANY($1)`,
+    [ids],
   );
 }
