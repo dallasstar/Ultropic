@@ -1,0 +1,392 @@
+import { pool } from "@/lib/db";
+import { getTrainingConfigurationByUserId } from "@/lib/dashboard/user-settings";
+import {
+  getLatestTrainingPlanByUserId,
+  type StoredTrainingPlanWorkout,
+  type TrainingPlanStatus,
+  type WorkoutStatus,
+} from "@/lib/training-plans/store";
+
+export type Intensity = "easy" | "tempo" | "long" | "rest" | "other";
+
+export type CompletedStats = {
+  distanceKm: number | null;
+  durationMin: number | null;
+  avgHr: number | null;
+  pace: string | null;
+};
+
+export type WorkoutView = {
+  id: string;
+  date: string;
+  weekday: string;
+  dayNum: number;
+  isToday: boolean;
+  isPast: boolean;
+  type: string | null;
+  typeLabel: string;
+  intensity: Intensity;
+  description: string;
+  distanceKm: number | null;
+  durationMin: number | null;
+  paceRange: string | null;
+  hrZone: number | null;
+  structure: { label: string; detail: string; durationMin: number }[];
+  coachRationale: string | null;
+  status: WorkoutStatus;
+  heatNote: string | null;
+  completed: CompletedStats | null;
+};
+
+export type RaceInfo = {
+  label: string | null;
+  raceDate: string | null;
+  weeksToRace: number | null;
+  progressPct: number;
+};
+
+const RUNNING_TYPES = new Set([
+  "easy",
+  "recovery",
+  "long",
+  "tempo",
+  "threshold",
+  "intervals",
+]);
+
+function todayString() {
+  return new Date().toISOString().slice(0, 10);
+}
+
+function parseUTC(date: string) {
+  return new Date(`${date}T00:00:00.000Z`);
+}
+
+function addDays(date: string, days: number) {
+  const d = parseUTC(date);
+  d.setUTCDate(d.getUTCDate() + days);
+  return d.toISOString().slice(0, 10);
+}
+
+function mondayOf(date: string) {
+  const d = parseUTC(date);
+  const dow = (d.getUTCDay() + 6) % 7; // 0 = Mon
+  return addDays(date, -dow);
+}
+
+const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+
+function weekdayLabel(date: string) {
+  const dow = (parseUTC(date).getUTCDay() + 6) % 7;
+  return WEEKDAYS[dow];
+}
+
+function formatPaceValue(secondsPerKm: number) {
+  const m = Math.floor(secondsPerKm / 60);
+  const s = Math.round(secondsPerKm % 60);
+  return `${m}:${s.toString().padStart(2, "0")}`;
+}
+
+function paceRange(min: number | null, max: number | null) {
+  if (min && max && min !== max) {
+    return `${formatPaceValue(min)}–${formatPaceValue(max)}/km`;
+  }
+  const single = min ?? max;
+  return single ? `${formatPaceValue(single)}/km` : null;
+}
+
+function intensityOf(type: string | null): Intensity {
+  if (!type) return "other";
+  if (type === "rest") return "rest";
+  if (type === "long") return "long";
+  if (type === "tempo" || type === "threshold" || type === "intervals") {
+    return "tempo";
+  }
+  if (type === "easy" || type === "recovery") return "easy";
+  return "other";
+}
+
+function typeLabel(type: string | null) {
+  if (!type) return "Session";
+  return type.charAt(0).toUpperCase() + type.slice(1);
+}
+
+function heatNoteFor(type: string | null) {
+  // SEA coaching default until live weather lands: outdoor running sessions
+  // are best run before the morning heat. Not a live temperature reading.
+  if (type && RUNNING_TYPES.has(type)) {
+    return type === "long" || type === "tempo" || type === "threshold"
+      ? "Beat the heat — start before 7:30am"
+      : "Heat-aware — easier before 8am";
+  }
+  return null;
+}
+
+async function fetchActivityStats(ids: string[]) {
+  const map = new Map<string, CompletedStats>();
+  if (ids.length === 0) {
+    return map;
+  }
+  const result = await pool.query<{
+    id: string;
+    distance_m: string | null;
+    moving_time_s: number | null;
+    average_heartrate: number | null;
+    average_pace_s_per_km: string | null;
+  }>(
+    `SELECT id, distance_m, moving_time_s, average_heartrate, average_pace_s_per_km
+     FROM intervals_activities WHERE id = ANY($1)`,
+    [ids],
+  );
+  for (const row of result.rows) {
+    const distanceKm =
+      row.distance_m === null ? null : Number(row.distance_m) / 1000;
+    const pace =
+      row.average_pace_s_per_km === null
+        ? null
+        : `${formatPaceValue(Number(row.average_pace_s_per_km))}/km`;
+    map.set(row.id, {
+      distanceKm,
+      durationMin:
+        row.moving_time_s === null ? null : Math.round(row.moving_time_s / 60),
+      avgHr: row.average_heartrate,
+      pace,
+    });
+  }
+  return map;
+}
+
+function buildWorkoutView(
+  workout: StoredTrainingPlanWorkout,
+  today: string,
+  completed: Map<string, CompletedStats>,
+): WorkoutView {
+  return {
+    id: workout.id,
+    date: workout.date,
+    weekday: weekdayLabel(workout.date),
+    dayNum: parseUTC(workout.date).getUTCDate(),
+    isToday: workout.date === today,
+    isPast: workout.date < today,
+    type: workout.workoutType,
+    typeLabel: typeLabel(workout.workoutType),
+    intensity: intensityOf(workout.workoutType),
+    description: workout.description,
+    distanceKm: workout.plannedDistanceKm,
+    durationMin: workout.plannedDurationMin,
+    paceRange: paceRange(workout.targetPaceMinSPerKm, workout.targetPaceMaxSPerKm),
+    hrZone: workout.targetHrZone,
+    structure: workout.structure,
+    coachRationale: workout.coachRationale,
+    status: workout.status,
+    heatNote: heatNoteFor(workout.workoutType),
+    completed: workout.completedActivityId
+      ? (completed.get(workout.completedActivityId) ?? null)
+      : null,
+  };
+}
+
+async function buildRaceInfo(userId: string): Promise<RaceInfo> {
+  const config = await getTrainingConfigurationByUserId(userId);
+  if (!config?.raceDate) {
+    return { label: null, raceDate: null, weeksToRace: null, progressPct: 0 };
+  }
+  const today = todayString();
+  const days = Math.round(
+    (parseUTC(config.raceDate).getTime() - parseUTC(today).getTime()) /
+      86_400_000,
+  );
+  const weeksToRace = Math.max(0, Math.ceil(days / 7));
+  const label =
+    config.targetDistance != null
+      ? `${config.targetDistance} ${config.targetDistanceUnit ?? "km"} race`
+      : "Goal race";
+  // Visual progress assuming a nominal 16-week block; label carries the truth.
+  const progressPct = Math.min(
+    100,
+    Math.max(6, Math.round((1 - Math.min(weeksToRace, 16) / 16) * 100)),
+  );
+  return { label, raceDate: config.raceDate, weeksToRace, progressPct };
+}
+
+export async function getRaceInfo(userId: string) {
+  return buildRaceInfo(userId);
+}
+
+export type TodayView = {
+  planStatus: TrainingPlanStatus | null;
+  today: WorkoutView | null;
+  upcoming: WorkoutView[];
+};
+
+export async function getTodayView(userId: string): Promise<TodayView> {
+  const plan = await getLatestTrainingPlanByUserId(userId);
+  if (!plan) {
+    return { planStatus: null, today: null, upcoming: [] };
+  }
+  const today = todayString();
+  const ids = plan.workouts
+    .map((w) => w.completedActivityId)
+    .filter((id): id is string => Boolean(id));
+  const completed = await fetchActivityStats(ids);
+  const views = plan.workouts.map((w) => buildWorkoutView(w, today, completed));
+
+  return {
+    planStatus: plan.plan.status,
+    today: views.find((v) => v.isToday) ?? null,
+    upcoming: views.filter((v) => v.date > today).slice(0, 6),
+  };
+}
+
+export type WeekStat = { key: string; value: string; sub: string };
+
+export type WeekSlot = {
+  date: string;
+  weekday: string;
+  dayNum: number;
+  isToday: boolean;
+  isPast: boolean;
+  workout: WorkoutView | null;
+};
+
+export type WeekView = {
+  planStatus: TrainingPlanStatus | null;
+  weekOffset: number;
+  rangeLabel: string;
+  slots: WeekSlot[];
+  hasMissed: boolean;
+  coachInsight: { tone: "teal" | "amber"; text: string } | null;
+  stats: WeekStat[];
+};
+
+function formatRange(start: string, end: string) {
+  const fmt = (d: string) =>
+    new Intl.DateTimeFormat("en", {
+      month: "short",
+      day: "numeric",
+      timeZone: "UTC",
+    }).format(parseUTC(d));
+  return `${fmt(start)} – ${fmt(end)}`;
+}
+
+export async function getWeekView(
+  userId: string,
+  weekOffset = 0,
+): Promise<WeekView> {
+  const plan = await getLatestTrainingPlanByUserId(userId);
+  const today = todayString();
+  const weekStart = addDays(mondayOf(today), weekOffset * 7);
+  const weekEnd = addDays(weekStart, 6);
+
+  const buildSlots = (
+    completed: Map<string, CompletedStats>,
+    byDate: Map<string, StoredTrainingPlanWorkout>,
+  ): WeekSlot[] =>
+    Array.from({ length: 7 }, (_, i) => {
+      const date = addDays(weekStart, i);
+      const workout = byDate.get(date);
+      return {
+        date,
+        weekday: weekdayLabel(date),
+        dayNum: parseUTC(date).getUTCDate(),
+        isToday: date === today,
+        isPast: date < today,
+        workout: workout ? buildWorkoutView(workout, today, completed) : null,
+      };
+    });
+
+  if (!plan) {
+    return {
+      planStatus: null,
+      weekOffset,
+      rangeLabel: formatRange(weekStart, weekEnd),
+      slots: buildSlots(new Map(), new Map()),
+      hasMissed: false,
+      coachInsight: null,
+      stats: [],
+    };
+  }
+
+  const ids = plan.workouts
+    .map((w) => w.completedActivityId)
+    .filter((id): id is string => Boolean(id));
+  const completed = await fetchActivityStats(ids);
+  const byDate = new Map(plan.workouts.map((w) => [w.date, w]));
+  const slots = buildSlots(completed, byDate);
+
+  const plannedKm = slots.reduce(
+    (sum, s) => sum + (s.workout?.distanceKm ?? 0),
+    0,
+  );
+  const completedKm = slots.reduce(
+    (sum, s) => sum + (s.workout?.completed?.distanceKm ?? 0),
+    0,
+  );
+  const hasMissed = slots.some((s) => s.workout?.status === "missed");
+
+  // Average HR across the last 7 days of real activities.
+  const hrResult = await pool.query<{ avg: string | null }>(
+    `SELECT AVG(average_heartrate)::numeric(10,1) AS avg
+     FROM intervals_activities
+     WHERE user_id = $1 AND average_heartrate IS NOT NULL
+       AND start_date >= CURRENT_DATE - 7`,
+    [userId],
+  );
+  const avgHr = hrResult.rows[0]?.avg ? Math.round(Number(hrResult.rows[0].avg)) : null;
+
+  const nextKey = plan.workouts.find(
+    (w) =>
+      w.date >= today &&
+      ["long", "tempo", "threshold", "intervals"].includes(
+        w.workoutType ?? "",
+      ),
+  );
+  const race = await buildRaceInfo(userId);
+
+  const todayWorkout = slots.find((s) => s.isToday)?.workout ?? null;
+  const coachInsight = hasMissed
+    ? {
+        tone: "amber" as const,
+        text: "You missed a session this week — no problem. Stay consistent with the runs ahead and your build stays on track.",
+      }
+    : todayWorkout?.coachRationale
+      ? { tone: "teal" as const, text: todayWorkout.coachRationale }
+      : null;
+
+  const stats: WeekStat[] = [
+    {
+      key: "Week volume",
+      value: `${plannedKm.toFixed(0)} km`,
+      sub: `${completedKm.toFixed(0)} km completed`,
+    },
+    {
+      key: "Avg HR · 7d",
+      value: avgHr ? `${avgHr}` : "—",
+      sub: avgHr ? "from your runs" : "no recent data",
+    },
+    {
+      key: "Time to race",
+      value: race.weeksToRace != null ? `${race.weeksToRace} wks` : "—",
+      sub: race.label ?? "set a race",
+    },
+    {
+      key: "Next key session",
+      value: nextKey ? weekdayLabel(nextKey.date) : "—",
+      sub: nextKey
+        ? `${typeLabel(nextKey.workoutType)} ${
+            nextKey.plannedDistanceKm ? `${nextKey.plannedDistanceKm} km` : ""
+          }`.trim()
+        : "easy week",
+    },
+  ];
+
+  return {
+    planStatus: plan.plan.status,
+    weekOffset,
+    rangeLabel: formatRange(weekStart, weekEnd),
+    slots,
+    hasMissed,
+    coachInsight,
+    stats,
+  };
+}

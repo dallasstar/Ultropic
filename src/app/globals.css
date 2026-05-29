@@ -14,6 +14,28 @@
   --border: rgba(23, 52, 46, 0.14);
   --danger: #b5471c;
   --shadow: 0 18px 48px rgba(25, 47, 40, 0.1);
+
+  /* Relaunch (navy/teal) design system — additive, scoped to new app shell. */
+  --u-navy: #1a1a2e;
+  --u-navy-2: #23233f;
+  --u-navy-light: rgba(26, 26, 46, 0.06);
+  --u-teal: #085041;
+  --u-teal-bg: rgba(8, 80, 65, 0.08);
+  --u-teal-border: rgba(8, 80, 65, 0.22);
+  --u-teal-hi: #9fe1cb;
+  --u-amber: #ba7517;
+  --u-amber-bg: rgba(186, 117, 23, 0.12);
+  --u-amber-text: #7a4a06;
+  --u-red: #991b1b;
+  --u-red-bg: rgba(239, 68, 68, 0.07);
+  --u-green: #16a34a;
+  --u-page: #f5f4f0;
+  --u-surface: #eeece8;
+  --u-card: #ffffff;
+  --u-border: rgba(0, 0, 0, 0.1);
+  --u-t1: #16161f;
+  --u-t2: #555555;
+  --u-t3: #888888;
 }
 
 * {
