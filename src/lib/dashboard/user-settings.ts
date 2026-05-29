@@ -43,7 +43,7 @@ type TrainingConfigurationRow = {
   target_elevation_unit: "m" | "ft" | null;
   target_race_time_minutes: number | null;
   target_surface: "technical_trail" | "runnable_trail" | "pavement" | null;
-  race_date: string | null;
+  race_date: string | Date | null;
   created_at: Date;
   updated_at: Date;
 };
@@ -76,7 +76,10 @@ function mapTrainingConfiguration(
     targetElevationUnit: row.target_elevation_unit,
     targetRaceTimeMinutes: row.target_race_time_minutes,
     targetSurface: row.target_surface,
-    raceDate: row.race_date,
+    raceDate:
+      row.race_date instanceof Date
+        ? row.race_date.toISOString().slice(0, 10)
+        : row.race_date,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
