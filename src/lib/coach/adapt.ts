@@ -1,4 +1,5 @@
 import type { CoachAdaptation } from "@/lib/coach/store";
+import { withUserLock } from "@/lib/locks";
 import { getPlanRollState } from "@/lib/training-plans/macro-store";
 import {
   getWorkoutByDate,
@@ -46,9 +47,12 @@ export async function applyPlanAdjustments(
   userId: string,
   changes: ProposedChange[],
 ): Promise<CoachAdaptation[]> {
-  const today = todayString();
-  const windowEnd = addDays(today, WINDOW_DAYS - 1);
-  const applied: CoachAdaptation[] = [];
+  // Hold the per-user lock so the edits + republish are atomic with respect to
+  // background generation / roll-forward (the coach's explicit edits win).
+  const result = await withUserLock(userId, { blocking: true }, async () => {
+    const today = todayString();
+    const windowEnd = addDays(today, WINDOW_DAYS - 1);
+    const applied: CoachAdaptation[] = [];
 
   for (const change of changes.slice(0, 10)) {
     if (!change?.date || change.date < today || change.date > windowEnd) {
@@ -81,16 +85,19 @@ export async function applyPlanAdjustments(
     });
   }
 
-  if (applied.length > 0) {
-    const state = await getPlanRollState(userId);
-    if (state) {
-      try {
-        await publishWindow(userId, state.planId);
-      } catch {
-        // Edits are saved; calendar will reconcile on the next publish.
+    if (applied.length > 0) {
+      const state = await getPlanRollState(userId);
+      if (state) {
+        try {
+          await publishWindow(userId, state.planId);
+        } catch {
+          // Edits are saved; calendar will reconcile on the next publish.
+        }
       }
     }
-  }
 
-  return applied;
+    return applied;
+  });
+
+  return result ?? [];
 }
