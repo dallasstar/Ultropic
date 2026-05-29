@@ -7,6 +7,7 @@ import { requireSession } from "@/lib/session";
 import { generatePendingFeedback } from "@/lib/training-plans/feedback";
 import { matchCompletedActivities } from "@/lib/training-plans/match-activities";
 import { getRaceInfo } from "@/lib/training-plans/views";
+import { maybeRollForward } from "@/lib/training-plans/window";
 
 import AppShell from "./app-shell";
 
@@ -31,6 +32,7 @@ export default async function AppLayout({
     await syncIntervalsData(session.user.id);
     await matchCompletedActivities(session.user.id);
     await generatePendingFeedback(session.user.id);
+    await maybeRollForward(session.user.id);
   });
 
   return (

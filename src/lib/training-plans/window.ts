@@ -1,11 +1,17 @@
+import { pool } from "@/lib/db";
 import { getTrainingConfigurationByUserId } from "@/lib/dashboard/user-settings";
 import {
   deleteFutureUltropicWorkoutsFromIntervals,
   pushTrainingPlanWorkoutsToIntervals,
 } from "@/lib/intervals/calendar";
+import { getConnectionByUserId } from "@/lib/intervals/connections";
 import { generateWindowWorkouts } from "@/lib/training-plans/generate";
 import { buildAthleteHistorySummary } from "@/lib/training-plans/history-summary";
-import { getPlanWeeks, type PlanWeek } from "@/lib/training-plans/macro-store";
+import {
+  getPlanRollState,
+  getPlanWeeks,
+  type PlanWeek,
+} from "@/lib/training-plans/macro-store";
 import {
   getPublishedBeyond,
   getWorkoutsInRange,
@@ -124,5 +130,57 @@ export async function publishWindow(userId: string, planId: string) {
   if (beyond.length > 0) {
     await deleteFutureUltropicWorkoutsFromIntervals({ userId, workouts: beyond });
     await unpublishWorkouts(beyond.map((w) => w.id));
+  }
+}
+
+const ROLL_BUFFER_DAYS = 7;
+
+/**
+ * Keep the rolling window ~2 weeks ahead on Intervals.icu without a manual
+ * regenerate. Called opportunistically on app load. Re-details the window
+ * from recent actuals and republishes when the published buffer runs low.
+ * Cheap pre-check; serialized with a global advisory lock; never throws.
+ */
+export async function maybeRollForward(userId: string) {
+  const state = await getPlanRollState(userId);
+  if (!state) return;
+  if (state.status === "queued" || state.status === "generating") return;
+  // Only maintain plans already on the rolling-window system.
+  if (!state.publishedThrough) return;
+
+  const today = todayString();
+  const threshold = addDays(today, ROLL_BUFFER_DAYS);
+  if (state.publishedThrough >= threshold) return; // still enough buffer
+
+  // Nothing to publish if Intervals isn't linked; skip to avoid wasted work.
+  const connection = await getConnectionByUserId(userId);
+  if (!connection) return;
+
+  const client = await pool.connect();
+  try {
+    const got = await client.query<{ ok: boolean }>(
+      `SELECT pg_try_advisory_lock(hashtext($1)) AS ok`,
+      [userId],
+    );
+    if (!got.rows[0]?.ok) return;
+    try {
+      // Re-check under the lock in case a concurrent load already rolled.
+      const fresh = await getPlanRollState(userId);
+      if (
+        !fresh ||
+        !fresh.publishedThrough ||
+        fresh.publishedThrough >= threshold
+      ) {
+        return;
+      }
+      await detailWindow(userId, fresh.planId);
+      await publishWindow(userId, fresh.planId);
+    } catch {
+      // Opportunistic background maintenance — ignore failures; retry next load.
+    } finally {
+      await client.query(`SELECT pg_advisory_unlock(hashtext($1))`, [userId]);
+    }
+  } finally {
+    client.release();
   }
 }

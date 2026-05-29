@@ -115,6 +115,39 @@ export async function replacePlanWeeks(
   }
 }
 
+export type PlanRollState = {
+  planId: string;
+  status: string;
+  publishedThrough: string | null;
+};
+
+export async function getPlanRollState(
+  userId: string,
+): Promise<PlanRollState | null> {
+  const r = await pool.query<{
+    id: string;
+    status: string;
+    published_through: string | Date | null;
+  }>(
+    `SELECT id, status, published_through
+     FROM training_plans WHERE user_id = $1
+     ORDER BY updated_at DESC LIMIT 1`,
+    [userId],
+  );
+  if (!r.rowCount || !r.rows[0]) {
+    return null;
+  }
+  const row = r.rows[0];
+  return {
+    planId: row.id,
+    status: row.status,
+    publishedThrough:
+      row.published_through instanceof Date
+        ? row.published_through.toISOString().slice(0, 10)
+        : row.published_through,
+  };
+}
+
 export async function getPlanWeeks(userId: string): Promise<PlanWeek[]> {
   const result = await pool.query<WeekRow>(
     `SELECT w.id, w.week_number, w.start_date, w.phase, w.target_km,
