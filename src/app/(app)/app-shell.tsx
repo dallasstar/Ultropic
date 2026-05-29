@@ -34,6 +34,16 @@ const NAV: NavItem[] = [
   { href: "/progress", label: "Progress", group: "Coaching" },
 ];
 
+// Primary destinations for the mobile bottom tab bar.
+const TABS = [
+  { href: "/today", label: "Today", icon: "◎" },
+  { href: "/week", label: "Week", icon: "▦" },
+  { href: "/coach", label: "Coach", icon: "◍" },
+  { href: "/progress", label: "Progress", icon: "↗" },
+];
+// Routes reachable from the "More" sheet (and where More should look active).
+const MORE_ROUTES = ["/plan", "/routes", "/dashboard"];
+
 export default function AppShell({
   userName,
   raceInfo,
@@ -48,6 +58,8 @@ export default function AppShell({
   const pathname = usePathname();
   const router = useRouter();
   const [isSigningOut, setIsSigningOut] = useState(false);
+  const [moreOpen, setMoreOpen] = useState(false);
+  const closeMore = () => setMoreOpen(false);
 
   async function handleSignOut() {
     setIsSigningOut(true);
@@ -127,7 +139,89 @@ export default function AppShell({
         </button>
       </aside>
 
+      <header className="mtop">
+        <Link className="mbrand" href="/today">
+          <UltropicMark size={24} />
+          <span>Ultropic</span>
+        </Link>
+      </header>
+
       <main className="app-main">{children}</main>
+
+      <nav className="tabbar" aria-label="Primary">
+        {TABS.map((t) => {
+          const active = pathname === t.href;
+          return (
+            <Link
+              key={t.href}
+              href={t.href}
+              className={active ? "tab active" : "tab"}
+            >
+              <span className="tab-ic" aria-hidden="true">
+                {t.icon}
+              </span>
+              <span className="tab-lb">{t.label}</span>
+            </Link>
+          );
+        })}
+        <button
+          type="button"
+          className={MORE_ROUTES.includes(pathname) ? "tab active" : "tab"}
+          onClick={() => setMoreOpen(true)}
+        >
+          <span className="tab-ic" aria-hidden="true">
+            ⋯
+          </span>
+          <span className="tab-lb">More</span>
+        </button>
+      </nav>
+
+      {moreOpen ? (
+        <div className="sheet-overlay" onClick={closeMore}>
+          <div
+            className="sheet"
+            onClick={(e) => e.stopPropagation()}
+            role="dialog"
+            aria-label="More"
+          >
+            <div className="sheet-grab" />
+            <Link className="sheet-item" href="/plan" onClick={closeMore}>
+              Plan
+            </Link>
+            <Link className="sheet-item" href="/routes" onClick={closeMore}>
+              Routes
+            </Link>
+            <Link className="sheet-item" href="/dashboard" onClick={closeMore}>
+              Settings &amp; connections
+            </Link>
+            {raceInfo.label ? (
+              <div className="sheet-race">
+                <div className="race-1">{raceInfo.label}</div>
+                <div className="race-2">
+                  {raceInfo.weeksToRace != null
+                    ? `${raceInfo.weeksToRace} weeks to go`
+                    : weekLabel}
+                </div>
+                <div className="bar">
+                  <i style={{ width: `${raceInfo.progressPct}%` }} />
+                </div>
+              </div>
+            ) : null}
+            <div className="sheet-me">
+              <span className="av">{initial}</span>
+              <span className="who">{userName || "Runner"}</span>
+            </div>
+            <button
+              className="sheet-signout"
+              disabled={isSigningOut}
+              onClick={() => void handleSignOut()}
+              type="button"
+            >
+              {isSigningOut ? "Signing out..." : "Sign out"}
+            </button>
+          </div>
+        </div>
+      ) : null}
     </div>
   );
 }

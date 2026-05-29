@@ -258,10 +258,11 @@ function buildMacroSummary(weeks: PlanWeek[], today: string): MacroSummary | nul
   const current = weeks.find(
     (w) => today >= w.startDate && today <= addDays(w.startDate, 6),
   );
+  const phase = current?.phase || null;
   return {
     weekNumber: current?.weekNumber ?? null,
     totalWeeks: weeks.length,
-    phase: current?.phase || null,
+    phase: phase ? phase.charAt(0).toUpperCase() + phase.slice(1) : null,
   };
 }
 
