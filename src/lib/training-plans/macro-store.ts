@@ -1,0 +1,133 @@
+import { randomUUID } from "node:crypto";
+
+import { pool } from "@/lib/db";
+
+export type PlanPhase = "base" | "build" | "peak" | "taper" | "recovery";
+
+export type PlanWeekInput = {
+  weekNumber: number;
+  startDate: string;
+  phase: string;
+  targetKm: number | null;
+  longRunKm: number | null;
+  focus: string | null;
+  coachNote: string | null;
+};
+
+export type PlanWeek = PlanWeekInput & { id: string };
+
+type WeekRow = {
+  id: string;
+  week_number: number;
+  start_date: string | Date;
+  phase: string | null;
+  target_km: string | null;
+  long_run_km: string | null;
+  focus: string | null;
+  coach_note: string | null;
+};
+
+function toDateStr(v: string | Date) {
+  return v instanceof Date ? v.toISOString().slice(0, 10) : v;
+}
+
+function mapWeek(row: WeekRow): PlanWeek {
+  return {
+    id: row.id,
+    weekNumber: row.week_number,
+    startDate: toDateStr(row.start_date),
+    phase: row.phase ?? "",
+    targetKm: row.target_km === null ? null : Number(row.target_km),
+    longRunKm: row.long_run_km === null ? null : Number(row.long_run_km),
+    focus: row.focus,
+    coachNote: row.coach_note,
+  };
+}
+
+/** Return the user's latest plan id, creating an empty plan row if none. */
+export async function getOrCreatePlanId(userId: string): Promise<string> {
+  const existing = await pool.query<{ id: string }>(
+    `SELECT id FROM training_plans WHERE user_id = $1 ORDER BY updated_at DESC LIMIT 1`,
+    [userId],
+  );
+  if (existing.rowCount && existing.rows[0]) {
+    return existing.rows[0].id;
+  }
+  const id = randomUUID();
+  await pool.query(
+    `INSERT INTO training_plans (id, user_id) VALUES ($1, $2)`,
+    [id, userId],
+  );
+  return id;
+}
+
+export async function setPlanMacro(
+  planId: string,
+  startDate: string,
+  totalWeeks: number,
+) {
+  await pool.query(
+    `UPDATE training_plans
+     SET plan_start_date = $2, total_weeks = $3, updated_at = NOW()
+     WHERE id = $1`,
+    [planId, startDate, totalWeeks],
+  );
+}
+
+/** Replace all macro weeks for a plan (non-destructive to workouts). */
+export async function replacePlanWeeks(
+  planId: string,
+  userId: string,
+  weeks: PlanWeekInput[],
+) {
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    await client.query(`DELETE FROM training_plan_weeks WHERE plan_id = $1`, [
+      planId,
+    ]);
+    for (const w of weeks) {
+      await client.query(
+        `INSERT INTO training_plan_weeks (
+           id, plan_id, user_id, week_number, start_date,
+           phase, target_km, long_run_km, focus, coach_note
+         ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
+        [
+          randomUUID(),
+          planId,
+          userId,
+          w.weekNumber,
+          w.startDate,
+          w.phase,
+          w.targetKm,
+          w.longRunKm,
+          w.focus,
+          w.coachNote,
+        ],
+      );
+    }
+    await client.query("COMMIT");
+  } catch (error) {
+    await client.query("ROLLBACK");
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
+export async function getPlanWeeks(userId: string): Promise<PlanWeek[]> {
+  const result = await pool.query<WeekRow>(
+    `SELECT w.id, w.week_number, w.start_date, w.phase, w.target_km,
+            w.long_run_km, w.focus, w.coach_note
+     FROM training_plan_weeks w
+     JOIN training_plans p ON p.id = w.plan_id
+     WHERE w.user_id = $1
+       AND p.id = (
+         SELECT id FROM training_plans WHERE user_id = $1
+         ORDER BY updated_at DESC LIMIT 1
+       )
+     ORDER BY w.week_number ASC`,
+    [userId],
+  );
+  return result.rows.map(mapWeek);
+}
