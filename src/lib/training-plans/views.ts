@@ -3,6 +3,7 @@ import {
   getTrainingConfigurationByUserId,
   getUserProfileByUserId,
 } from "@/lib/dashboard/user-settings";
+import { getPlanWeeks, type PlanWeek } from "@/lib/training-plans/macro-store";
 import {
   getLatestTrainingPlanByUserId,
   type StoredTrainingPlanWorkout,
@@ -244,24 +245,46 @@ export async function getRaceInfo(userId: string) {
   return buildRaceInfo(userId);
 }
 
+export type MacroSummary = {
+  weekNumber: number | null;
+  totalWeeks: number;
+  phase: string | null;
+};
+
+function buildMacroSummary(weeks: PlanWeek[], today: string): MacroSummary | null {
+  if (weeks.length === 0) {
+    return null;
+  }
+  const current = weeks.find(
+    (w) => today >= w.startDate && today <= addDays(w.startDate, 6),
+  );
+  return {
+    weekNumber: current?.weekNumber ?? null,
+    totalWeeks: weeks.length,
+    phase: current?.phase || null,
+  };
+}
+
 export type TodayView = {
   planStatus: TrainingPlanStatus | null;
   today: WorkoutView | null;
   upcoming: WorkoutView[];
+  macro: MacroSummary | null;
 };
 
 export async function getTodayView(userId: string): Promise<TodayView> {
   const plan = await getLatestTrainingPlanByUserId(userId);
   if (!plan) {
-    return { planStatus: null, today: null, upcoming: [] };
+    return { planStatus: null, today: null, upcoming: [], macro: null };
   }
   const today = todayString();
   const ids = plan.workouts
     .map((w) => w.completedActivityId)
     .filter((id): id is string => Boolean(id));
-  const [completed, heatMap] = await Promise.all([
+  const [completed, heatMap, weeks] = await Promise.all([
     fetchActivityStats(ids),
     loadUserHeat(userId),
+    getPlanWeeks(userId),
   ]);
   const views = plan.workouts.map((w) =>
     buildWorkoutView(w, today, completed, heatFor(heatMap, w.date, w.workoutType)),
@@ -271,6 +294,7 @@ export async function getTodayView(userId: string): Promise<TodayView> {
     planStatus: plan.plan.status,
     today: views.find((v) => v.isToday) ?? null,
     upcoming: views.filter((v) => v.date > today).slice(0, 6),
+    macro: buildMacroSummary(weeks, today),
   };
 }
 
@@ -293,6 +317,7 @@ export type WeekView = {
   hasMissed: boolean;
   coachInsight: { tone: "teal" | "amber"; text: string } | null;
   stats: WeekStat[];
+  macro: MacroSummary | null;
 };
 
 function formatRange(start: string, end: string) {
@@ -348,15 +373,17 @@ export async function getWeekView(
       hasMissed: false,
       coachInsight: null,
       stats: [],
+      macro: null,
     };
   }
 
   const ids = plan.workouts
     .map((w) => w.completedActivityId)
     .filter((id): id is string => Boolean(id));
-  const [completed, heatMap] = await Promise.all([
+  const [completed, heatMap, weeks] = await Promise.all([
     fetchActivityStats(ids),
     loadUserHeat(userId),
+    getPlanWeeks(userId),
   ]);
   const byDate = new Map(plan.workouts.map((w) => [w.date, w]));
   const slots = buildSlots(completed, byDate, heatMap);
@@ -435,5 +462,6 @@ export async function getWeekView(
     hasMissed,
     coachInsight,
     stats,
+    macro: buildMacroSummary(weeks, today),
   };
 }

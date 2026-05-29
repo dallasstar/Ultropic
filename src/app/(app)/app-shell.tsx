@@ -28,6 +28,7 @@ type NavItem = { href: string; label: string; group: string };
 const NAV: NavItem[] = [
   { href: "/today", label: "Today", group: "Training" },
   { href: "/week", label: "This week", group: "Training" },
+  { href: "/plan", label: "Plan", group: "Training" },
   { href: "/routes", label: "Routes", group: "Training" },
   { href: "/coach", label: "Coach", group: "Coaching" },
   { href: "/progress", label: "Progress", group: "Coaching" },

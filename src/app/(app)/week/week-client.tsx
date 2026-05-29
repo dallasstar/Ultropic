@@ -13,6 +13,12 @@ export default function WeekClient({ view }: { view: WeekView }) {
         <div>
           <h1>This week</h1>
           <p className="meta">{view.rangeLabel}</p>
+          {view.macro?.weekNumber ? (
+            <p className="phase">
+              Week {view.macro.weekNumber} of {view.macro.totalWeeks}
+              {view.macro.phase ? ` · ${view.macro.phase}` : ""}
+            </p>
+          ) : null}
         </div>
         <nav className="weeknav">
           <Link className="wbtn" href={`/week?w=${weekOffset - 1}`}>

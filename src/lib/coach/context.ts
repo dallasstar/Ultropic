@@ -3,8 +3,15 @@ import {
   getTrainingConfigurationByUserId,
   getUserProfileByUserId,
 } from "@/lib/dashboard/user-settings";
+import { getPlanWeeks } from "@/lib/training-plans/macro-store";
 import { buildAthleteHistorySummary } from "@/lib/training-plans/history-summary";
 import { getLatestTrainingPlanByUserId } from "@/lib/training-plans/store";
+
+function addDaysUTC(date: string, days: number) {
+  const d = new Date(`${date}T00:00:00.000Z`);
+  d.setUTCDate(d.getUTCDate() + days);
+  return d.toISOString().slice(0, 10);
+}
 
 function formatRaceTime(totalMinutes: number | null) {
   if (totalMinutes === null) return null;
@@ -21,7 +28,7 @@ function formatRaceTime(totalMinutes: number | null) {
 export async function buildCoachContext(userId: string): Promise<string> {
   const today = new Date().toISOString().slice(0, 10);
 
-  const [profile, config, plan, history, wellness] = await Promise.all([
+  const [profile, config, plan, history, wellness, weeks] = await Promise.all([
     getUserProfileByUserId(userId),
     getTrainingConfigurationByUserId(userId),
     getLatestTrainingPlanByUserId(userId),
@@ -38,6 +45,7 @@ export async function buildCoachContext(userId: string): Promise<string> {
        ORDER BY date DESC LIMIT 1`,
       [userId],
     ),
+    getPlanWeeks(userId),
   ]);
 
   const lines: string[] = [];
@@ -75,6 +83,22 @@ export async function buildCoachContext(userId: string): Promise<string> {
     }
   } else {
     lines.push("No active plan yet.");
+  }
+
+  if (weeks.length > 0) {
+    const current = weeks.find(
+      (w) => today >= w.startDate && today <= addDaysUTC(w.startDate, 6),
+    );
+    const parts = [`Periodization: week ${current?.weekNumber ?? "?"} of ${weeks.length}`];
+    if (current?.phase) parts.push(`${current.phase} phase`);
+    if (current?.targetKm != null) parts.push(`target ${Math.round(current.targetKm)}km`);
+    if (current?.longRunKm != null) {
+      parts.push(`long run ${Math.round(current.longRunKm)}km`);
+    }
+    lines.push(`${parts.join(", ")}.`);
+    if (current?.focus) {
+      lines.push(`This week's focus: ${current.focus}`);
+    }
   }
 
   if (history) {

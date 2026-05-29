@@ -93,6 +93,12 @@ export default function TodayClient({ view }: { view: TodayView }) {
         <div>
           <h1>{focus.isToday ? "Today" : "Up next"}</h1>
           <p className="meta">{longDate(focus.date)}</p>
+          {view.macro?.weekNumber ? (
+            <p className="phase">
+              Week {view.macro.weekNumber} of {view.macro.totalWeeks}
+              {view.macro.phase ? ` · ${view.macro.phase}` : ""}
+            </p>
+          ) : null}
         </div>
       </header>
 
