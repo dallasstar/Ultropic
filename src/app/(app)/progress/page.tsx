@@ -18,6 +18,15 @@ function delta(value: number | null, suffix = "") {
   return `${sign}${value}${suffix} vs 4 wks ago`;
 }
 
+function fmtDate(date: string | undefined) {
+  if (!date) return "";
+  return new Intl.DateTimeFormat("en", {
+    month: "short",
+    day: "numeric",
+    timeZone: "UTC",
+  }).format(new Date(`${date}T00:00:00.000Z`));
+}
+
 function seriesPath(
   points: FitnessPoint[],
   pick: (p: FitnessPoint) => number | null,
@@ -53,6 +62,8 @@ export default async function ProgressPage() {
   const atlPath = seriesPath(v.fitness, (p) => p.atl, min, max);
 
   const maxKm = Math.max(1, ...v.weekly.map((w) => w.km));
+  const firstDate = v.fitness[0]?.date;
+  const lastDate = v.fitness[v.fitness.length - 1]?.date;
 
   return (
     <div className="progress-view">
@@ -97,20 +108,38 @@ export default async function ProgressPage() {
           </div>
         </div>
         {v.hasFitness ? (
-          <svg className="chart" viewBox="0 0 100 40" preserveAspectRatio="none">
-            <path
-              className="cline atl"
-              d={atlPath}
-              fill="none"
-              vectorEffect="non-scaling-stroke"
-            />
-            <path
-              className="cline ctl"
-              d={ctlPath}
-              fill="none"
-              vectorEffect="non-scaling-stroke"
-            />
-          </svg>
+          <div className="chartblock">
+            <div className="axis-label">Training load — CTL / ATL (TSS/day)</div>
+            <div className="chartarea">
+              <div className="yticks">
+                <span>{Math.round(max)}</span>
+                <span>{Math.round(min)}</span>
+              </div>
+              <svg
+                className="chart"
+                viewBox="0 0 100 40"
+                preserveAspectRatio="none"
+              >
+                <path
+                  className="cline atl"
+                  d={atlPath}
+                  fill="none"
+                  vectorEffect="non-scaling-stroke"
+                />
+                <path
+                  className="cline ctl"
+                  d={ctlPath}
+                  fill="none"
+                  vectorEffect="non-scaling-stroke"
+                />
+              </svg>
+            </div>
+            <div className="xaxis">
+              <span>{fmtDate(firstDate)}</span>
+              <span className="xtitle">Date · last 90 days</span>
+              <span>{fmtDate(lastDate)}</span>
+            </div>
+          </div>
         ) : (
           <p className="empty">
             Sync your Intervals.icu history (Settings → Sync now) to see your
@@ -125,19 +154,31 @@ export default async function ProgressPage() {
           <span className="muted">last 11 weeks</span>
         </div>
         {v.hasVolume ? (
-          <div className="bars">
-            {v.weekly.map((w) => (
-              <div className="barcol" key={w.weekStart} title={`${w.km} km`}>
-                <div className="barwrap">
-                  <div
-                    className="bar"
-                    style={{ height: `${Math.round((w.km / maxKm) * 100)}%` }}
-                  />
-                </div>
-                <div className="barval">{w.km > 0 ? Math.round(w.km) : ""}</div>
-                <div className="barlbl">{w.label}</div>
+          <div className="chartblock">
+            <div className="axis-label">Distance — km per week</div>
+            <div className="chartarea">
+              <div className="yticks">
+                <span>{Math.round(maxKm)}</span>
+                <span>0</span>
               </div>
-            ))}
+              <div className="bars">
+                {v.weekly.map((w) => (
+                  <div className="barcol" key={w.weekStart} title={`${w.km} km`}>
+                    <div className="barwrap">
+                      <div
+                        className="bar"
+                        style={{ height: `${Math.round((w.km / maxKm) * 100)}%` }}
+                      />
+                    </div>
+                    <div className="barval">{w.km > 0 ? Math.round(w.km) : ""}</div>
+                    <div className="barlbl">{w.label}</div>
+                  </div>
+                ))}
+              </div>
+            </div>
+            <div className="xaxis">
+              <span className="xtitle">Week starting (km labels per bar)</span>
+            </div>
           </div>
         ) : (
           <p className="empty">No runs synced in the last 11 weeks yet.</p>
