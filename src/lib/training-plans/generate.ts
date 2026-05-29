@@ -99,6 +99,7 @@ export async function generateTrainingPlan(values: {
   userId: string;
   training: TrainingConfiguration;
   existingPlan?: StoredTrainingPlanWithWorkouts | null;
+  historySummary?: string | null;
 }) {
   const config = requireOpenAIConfig();
   if (!config.bookVectorStoreId) {
@@ -117,6 +118,7 @@ export async function generateTrainingPlan(values: {
       "Generate a two-week running plan for the athlete using the file_search tool for coaching context.",
       "Use the retrieved material as private guidance only. Do not mention sources, documents, vector stores, citations, retrieval, or file search.",
       "Sound like a coach talking to the runner, not an encyclopedia or search engine.",
+      "If recent training history is provided, calibrate starting volume, pace, and intensity to it. Respect a safe weekly progression and do not prescribe more than the athlete's recent training supports.",
       "Create one calendar item for each date in the requested range. Include rest days as short recovery or mobility guidance.",
       "If an existing plan is provided, revise it in light of the updated training configuration. Preserve useful continuity, but change workouts when the new target, terrain, timing, or goals call for it.",
       "Keep descriptions concise but specific enough to execute. Prefer running-specific prescriptions, effort cues, terrain notes, and recovery instructions.",
@@ -153,6 +155,13 @@ export async function generateTrainingPlan(values: {
             training.goalsDescription,
             "goals description",
           )}`,
+          values.historySummary
+            ? [
+                "",
+                "Recent training history (from Intervals.icu):",
+                values.historySummary,
+              ].join("\n")
+            : "",
           values.existingPlan?.workouts.length
             ? [
                 "",

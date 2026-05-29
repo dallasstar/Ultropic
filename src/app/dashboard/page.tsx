@@ -1,3 +1,5 @@
+import { after } from "next/server";
+
 import {
   getTrainingConfigurationByUserId,
   getUserProfileByUserId,
@@ -6,6 +8,7 @@ import {
   getConnectionByUserId,
   toPublicConnection,
 } from "@/lib/intervals/connections";
+import { getSyncState, syncIntervalsData } from "@/lib/intervals/sync";
 import { requireSession } from "@/lib/session";
 import { getLatestTrainingPlanByUserId } from "@/lib/training-plans/store";
 
@@ -75,6 +78,9 @@ function toTrainingPlanView(
     id: plan.plan.id,
     status: plan.plan.status,
     updatedAt: plan.plan.updatedAt.toISOString(),
+    requestedAt: plan.plan.requestedAt?.toISOString() ?? null,
+    generationError: plan.plan.generationError,
+    pushError: plan.plan.pushError,
     workouts: plan.workouts.map((workout) => ({
       date: workout.date,
       description: workout.description,
@@ -89,13 +95,19 @@ export default async function DashboardPage({
 }) {
   const session = await requireSession();
   const params = await searchParams;
-  const [connection, userProfile, trainingConfiguration, trainingPlan] =
+  const [connection, userProfile, trainingConfiguration, trainingPlan, syncState] =
     await Promise.all([
       getConnectionByUserId(session.user.id),
       getUserProfileByUserId(session.user.id),
       getTrainingConfigurationByUserId(session.user.id),
       getLatestTrainingPlanByUserId(session.user.id),
+      getSyncState(session.user.id),
     ]);
+
+  // Refresh Intervals.icu history in the background (throttled to 1/hour).
+  if (connection) {
+    after(() => syncIntervalsData(session.user.id));
+  }
 
   const initialProfile: ProfileForm = {
     name: userProfile?.name ?? session.user.name ?? "",
@@ -129,6 +141,10 @@ export default async function DashboardPage({
       initialProfile={initialProfile}
       initialTraining={initialTraining}
       initialTrainingPlan={toTrainingPlanView(trainingPlan)}
+      initialSyncState={{
+        lastSyncedAt: syncState?.lastSyncedAt?.toISOString() ?? null,
+        lastSyncError: syncState?.lastSyncError ?? null,
+      }}
       userName={session.user.name ?? ""}
     />
   );

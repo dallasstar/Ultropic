@@ -7,13 +7,23 @@ export type GeneratedWorkout = {
   description: string;
 };
 
+export type TrainingPlanStatus =
+  | "queued"
+  | "generating"
+  | "generated"
+  | "pushed"
+  | "generation_failed"
+  | "push_failed";
+
 export type StoredTrainingPlan = {
   id: string;
   userId: string;
   openaiResponseId: string | null;
   vectorStoreId: string | null;
-  status: "generated" | "pushed" | "push_failed";
+  status: TrainingPlanStatus;
   pushError: string | null;
+  generationError: string | null;
+  requestedAt: Date | null;
   createdAt: Date;
   updatedAt: Date;
 };
@@ -40,11 +50,15 @@ type TrainingPlanRow = {
   user_id: string;
   openai_response_id: string | null;
   vector_store_id: string | null;
-  status: "generated" | "pushed" | "push_failed";
+  status: TrainingPlanStatus;
   push_error: string | null;
+  generation_error: string | null;
+  requested_at: Date | null;
   created_at: Date;
   updated_at: Date;
 };
+
+const PLAN_COLUMNS = `id, user_id, openai_response_id, vector_store_id, status, push_error, generation_error, requested_at, created_at, updated_at`;
 
 type TrainingPlanWorkoutRow = {
   id: string;
@@ -66,6 +80,8 @@ function mapPlan(row: TrainingPlanRow): StoredTrainingPlan {
     vectorStoreId: row.vector_store_id,
     status: row.status,
     pushError: row.push_error,
+    generationError: row.generation_error,
+    requestedAt: row.requested_at,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
@@ -110,7 +126,7 @@ export async function createTrainingPlan(values: {
     const planResult = await client.query<TrainingPlanRow>(
       `INSERT INTO training_plans (id, user_id, openai_response_id, vector_store_id)
        VALUES ($1, $2, $3, $4)
-       RETURNING id, user_id, openai_response_id, vector_store_id, status, push_error, created_at, updated_at`,
+       RETURNING ${PLAN_COLUMNS}`,
       [planId, values.userId, values.openaiResponseId, values.vectorStoreId],
     );
 
@@ -165,15 +181,7 @@ export async function getLatestTrainingPlanByUserId(
   userId: string,
 ): Promise<StoredTrainingPlanWithWorkouts | null> {
   const planResult = await pool.query<TrainingPlanRow>(
-    `SELECT
-       id,
-       user_id,
-       openai_response_id,
-       vector_store_id,
-       status,
-       push_error,
-       created_at,
-       updated_at
+    `SELECT ${PLAN_COLUMNS}
      FROM training_plans
      WHERE user_id = $1
      ORDER BY updated_at DESC
@@ -249,9 +257,10 @@ export async function replaceTrainingPlan(values: {
          vector_store_id = $4,
          status = 'generated',
          push_error = NULL,
+         generation_error = NULL,
          updated_at = NOW()
        WHERE id = $1 AND user_id = $2
-       RETURNING id, user_id, openai_response_id, vector_store_id, status, push_error, created_at, updated_at`,
+       RETURNING ${PLAN_COLUMNS}`,
       [values.planId, values.userId, values.openaiResponseId, values.vectorStoreId],
     );
 
@@ -348,6 +357,98 @@ export async function markTrainingPlanPushFailed(planId: string, error: string) 
   await pool.query(
     `UPDATE training_plans
      SET status = 'push_failed', push_error = $2, updated_at = NOW()
+     WHERE id = $1`,
+    [planId, error.slice(0, 4000)],
+  );
+}
+
+const IN_FLIGHT_STATUSES = ["queued", "generating"] as const;
+
+export type EnqueuePlanResult = {
+  planId: string;
+  alreadyInFlight: boolean;
+};
+
+/**
+ * Move a user's plan into the `queued` state so a background job can pick it
+ * up. Guarded with a row lock so concurrent requests can't queue two jobs:
+ * if a job is already queued or generating, the existing plan id is returned
+ * with `alreadyInFlight: true` and nothing is changed.
+ */
+export async function enqueuePlan(userId: string): Promise<EnqueuePlanResult> {
+  const client = await pool.connect();
+
+  try {
+    await client.query("BEGIN");
+
+    const existing = await client.query<{ id: string; status: TrainingPlanStatus }>(
+      `SELECT id, status
+       FROM training_plans
+       WHERE user_id = $1
+       ORDER BY updated_at DESC
+       LIMIT 1
+       FOR UPDATE`,
+      [userId],
+    );
+
+    if (existing.rowCount && existing.rows[0]) {
+      const { id, status } = existing.rows[0];
+      if (IN_FLIGHT_STATUSES.includes(status as (typeof IN_FLIGHT_STATUSES)[number])) {
+        await client.query("COMMIT");
+        return { planId: id, alreadyInFlight: true };
+      }
+
+      await client.query(
+        `UPDATE training_plans
+         SET status = 'queued',
+             requested_at = NOW(),
+             push_error = NULL,
+             generation_error = NULL,
+             updated_at = NOW()
+         WHERE id = $1`,
+        [id],
+      );
+      await client.query("COMMIT");
+      return { planId: id, alreadyInFlight: false };
+    }
+
+    const planId = randomUUID();
+    await client.query(
+      `INSERT INTO training_plans (id, user_id, status, requested_at)
+       VALUES ($1, $2, 'queued', NOW())`,
+      [planId, userId],
+    );
+    await client.query("COMMIT");
+    return { planId, alreadyInFlight: false };
+  } catch (error) {
+    await client.query("ROLLBACK");
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
+export async function markTrainingPlanGenerating(planId: string) {
+  await pool.query(
+    `UPDATE training_plans
+     SET status = 'generating',
+         push_error = NULL,
+         generation_error = NULL,
+         updated_at = NOW()
+     WHERE id = $1`,
+    [planId],
+  );
+}
+
+export async function markTrainingPlanGenerationFailed(
+  planId: string,
+  error: string,
+) {
+  await pool.query(
+    `UPDATE training_plans
+     SET status = 'generation_failed',
+         generation_error = $2,
+         updated_at = NOW()
      WHERE id = $1`,
     [planId, error.slice(0, 4000)],
   );

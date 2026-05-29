@@ -29,6 +29,11 @@ export type ProfileForm = {
   postalCode: string;
 };
 
+export type SyncStateView = {
+  lastSyncedAt: string | null;
+  lastSyncError: string | null;
+};
+
 export type TrainingForm = {
   goalsDescription: string;
   targetDistance: string;
@@ -40,15 +45,41 @@ export type TrainingForm = {
   raceDate: string;
 };
 
+export type PlanStatus =
+  | "queued"
+  | "generating"
+  | "generated"
+  | "pushed"
+  | "generation_failed"
+  | "push_failed";
+
 export type TrainingPlanView = {
   id: string;
-  status: "generated" | "pushed" | "push_failed";
+  status: PlanStatus;
   updatedAt: string;
+  requestedAt: string | null;
+  generationError: string | null;
+  pushError: string | null;
   workouts: Array<{
     date: string;
     description: string;
   }>;
 } | null;
+
+const IN_FLIGHT_STATUSES: PlanStatus[] = ["queued", "generating"];
+const STALL_THRESHOLD_MS = 5 * 60 * 1000;
+const PLAN_POLL_INTERVAL_MS = 3000;
+
+function isPlanInFlight(plan: TrainingPlanView) {
+  return Boolean(plan && IN_FLIGHT_STATUSES.includes(plan.status));
+}
+
+function isPlanStalled(plan: TrainingPlanView) {
+  if (!plan || !isPlanInFlight(plan) || !plan.requestedAt) {
+    return false;
+  }
+  return Date.now() - new Date(plan.requestedAt).getTime() > STALL_THRESHOLD_MS;
+}
 
 const TAB_ORDER: DashboardTab[] = [
   "overview",
@@ -100,6 +131,26 @@ function isTrainingComplete(training: TrainingForm) {
   );
 }
 
+function formatRelativeTime(iso: string | null) {
+  if (!iso) {
+    return "never";
+  }
+  const diffMs = Date.now() - new Date(iso).getTime();
+  const minutes = Math.round(diffMs / 60000);
+  if (minutes < 1) {
+    return "just now";
+  }
+  if (minutes < 60) {
+    return `${minutes} min ago`;
+  }
+  const hours = Math.round(minutes / 60);
+  if (hours < 24) {
+    return `${hours} hr ago`;
+  }
+  const days = Math.round(hours / 24);
+  return `${days} day${days === 1 ? "" : "s"} ago`;
+}
+
 function formatPlanDate(date: string) {
   return new Intl.DateTimeFormat(undefined, {
     weekday: "short",
@@ -115,6 +166,12 @@ function formatPlanStatus(status: NonNullable<TrainingPlanView>["status"]) {
   if (status === "push_failed") {
     return "Saved, sync needs attention";
   }
+  if (status === "generation_failed") {
+    return "Generation needs attention";
+  }
+  if (status === "queued" || status === "generating") {
+    return "Building your plan";
+  }
   return "Saved";
 }
 
@@ -126,6 +183,7 @@ export default function DashboardClient({
   initialProfile,
   initialTraining,
   initialTrainingPlan,
+  initialSyncState,
 }: {
   initialTab?: string;
   userName: string;
@@ -134,6 +192,7 @@ export default function DashboardClient({
   initialProfile: ProfileForm;
   initialTraining: TrainingForm;
   initialTrainingPlan: TrainingPlanView;
+  initialSyncState: SyncStateView;
 }) {
   const router = useRouter();
   const { data: session, isPending, refetch } = authClient.useSession();
@@ -146,11 +205,15 @@ export default function DashboardClient({
   const [training, setTraining] = useState<TrainingForm>(initialTraining);
   const [trainingPlan, setTrainingPlan] =
     useState<TrainingPlanView>(initialTrainingPlan);
+  const [isRegenerating, setIsRegenerating] = useState(false);
+  const [planMessage, setPlanMessage] = useState<string>("");
   const [profileMessage, setProfileMessage] = useState<string>("");
   const [trainingMessage, setTrainingMessage] = useState<string>("");
   const [isSavingProfile, setIsSavingProfile] = useState(false);
   const [isSavingTraining, setIsSavingTraining] = useState(false);
   const [isUnlinking, setIsUnlinking] = useState(false);
+  const [syncState, setSyncState] = useState<SyncStateView>(initialSyncState);
+  const [isSyncing, setIsSyncing] = useState(false);
   const [isSigningOut, setIsSigningOut] = useState(false);
   const [signOutError, setSignOutError] = useState("");
 
@@ -187,6 +250,69 @@ export default function DashboardClient({
     }
   }, [isPending, router, session]);
 
+  // While a plan is queued/generating, poll for its status until it settles.
+  const planInFlight = isPlanInFlight(trainingPlan);
+  useEffect(() => {
+    if (!planInFlight) {
+      return;
+    }
+
+    let cancelled = false;
+    const interval = setInterval(async () => {
+      try {
+        const response = await fetch("/api/dashboard/training");
+        if (!response.ok) {
+          return;
+        }
+        const payload = (await response.json().catch(() => null)) as
+          | { trainingPlan?: TrainingPlanView }
+          | null;
+        if (!cancelled && payload && "trainingPlan" in payload) {
+          setTrainingPlan(payload.trainingPlan ?? null);
+        }
+      } catch {
+        // Ignore transient polling errors; the next tick retries.
+      }
+    }, PLAN_POLL_INTERVAL_MS);
+
+    return () => {
+      cancelled = true;
+      clearInterval(interval);
+    };
+  }, [planInFlight]);
+
+  async function regeneratePlan() {
+    setIsRegenerating(true);
+    setPlanMessage("");
+    try {
+      const response = await fetch("/api/dashboard/training/plan/regenerate", {
+        method: "POST",
+      });
+      const payload = (await response.json().catch(() => null)) as
+        | { error?: string; alreadyInFlight?: boolean; trainingPlan?: TrainingPlanView }
+        | null;
+      if (!response.ok) {
+        throw new Error(payload?.error ?? "Could not start plan generation.");
+      }
+      if (payload && "trainingPlan" in payload) {
+        setTrainingPlan(payload.trainingPlan ?? null);
+      }
+      setPlanMessage(
+        payload?.alreadyInFlight
+          ? "A plan is already being generated."
+          : "Generating your plan…",
+      );
+    } catch (error) {
+      setPlanMessage(
+        error instanceof Error
+          ? error.message
+          : "Could not start plan generation.",
+      );
+    } finally {
+      setIsRegenerating(false);
+    }
+  }
+
   async function handleUnlink() {
     setIsUnlinking(true);
     setConnectionMessage(null);
@@ -212,6 +338,25 @@ export default function DashboardClient({
       });
     } finally {
       setIsUnlinking(false);
+    }
+  }
+
+  async function syncNow() {
+    setIsSyncing(true);
+    try {
+      const response = await fetch("/api/integrations/intervals/sync", {
+        method: "POST",
+      });
+      const payload = (await response.json().catch(() => null)) as
+        | { syncState?: SyncStateView }
+        | null;
+      if (payload?.syncState) {
+        setSyncState(payload.syncState);
+      }
+    } catch {
+      // Leave the last known sync state in place on transient errors.
+    } finally {
+      setIsSyncing(false);
     }
   }
 
@@ -270,9 +415,11 @@ export default function DashboardClient({
       if (payload && "trainingPlan" in payload) {
         setTrainingPlan(payload.trainingPlan ?? null);
       }
+      setPlanMessage("");
       setTrainingMessage(
-        "Training configuration saved. Your two-week plan has been added to Intervals.icu.",
+        "Training configuration saved. Building your two-week plan…",
       );
+      setActiveTab("training-plan");
     } catch (error) {
       setTrainingMessage(
         error instanceof Error
@@ -406,26 +553,85 @@ export default function DashboardClient({
             <div className="panel-heading">
               <div>
                 <h2>Training Plan</h2>
-                {trainingPlan?.workouts.length ? (
+                {trainingPlan ? (
                   <p className="status-meta">
                     {formatPlanStatus(trainingPlan.status)}. Updated{" "}
                     {new Date(trainingPlan.updatedAt).toLocaleString()}.
                   </p>
                 ) : null}
               </div>
+              {trainingPlan &&
+              (!isPlanInFlight(trainingPlan) || isPlanStalled(trainingPlan)) ? (
+                <button
+                  className="button button-secondary"
+                  disabled={isRegenerating}
+                  onClick={() => void regeneratePlan()}
+                  type="button"
+                >
+                  {isRegenerating ? "Starting..." : "Regenerate plan"}
+                </button>
+              ) : null}
             </div>
 
-            {trainingPlan?.workouts.length ? (
-              <ol className="plan-list">
-                {trainingPlan.workouts.map((workout) => (
-                  <li className="plan-item" key={`${workout.date}-${workout.description}`}>
-                    <time className="plan-date" dateTime={workout.date}>
-                      {formatPlanDate(workout.date)}
-                    </time>
-                    <p className="plan-description">{workout.description}</p>
-                  </li>
-                ))}
-              </ol>
+            {planMessage ? <p className="muted-note">{planMessage}</p> : null}
+
+            {isPlanInFlight(trainingPlan) && !isPlanStalled(trainingPlan) ? (
+              <div className="empty-state">
+                <div className="building-row">
+                  <span className="spinner" aria-hidden="true" />
+                  <h3>Building your plan...</h3>
+                </div>
+                <p>
+                  This usually takes 10-30 seconds. You can leave this tab open.
+                </p>
+                <ul className="overview-list">
+                  <li>Reading your recent training history</li>
+                  <li>Calibrating fitness and paces from your data</li>
+                  <li>Building your two-week plan</li>
+                  <li>Syncing workouts to your Intervals.icu calendar</li>
+                </ul>
+              </div>
+            ) : isPlanStalled(trainingPlan) ? (
+              <div className="empty-state">
+                <h3>This is taking longer than expected</h3>
+                <p>
+                  Your plan has not finished generating. You can try again with
+                  Regenerate plan above.
+                </p>
+              </div>
+            ) : trainingPlan?.status === "generation_failed" ? (
+              <div className="empty-state">
+                <h3>We could not generate your plan</h3>
+                <p>
+                  {trainingPlan.generationError ??
+                    "Something went wrong while generating your plan."}
+                </p>
+              </div>
+            ) : trainingPlan?.workouts.length ? (
+              <>
+                {trainingPlan.status === "push_failed" ? (
+                  <p className="error">
+                    Your plan was saved but could not sync to Intervals.icu
+                    {trainingPlan.pushError
+                      ? `: ${trainingPlan.pushError}`
+                      : "."}{" "}
+                    Try Regenerate plan.
+                  </p>
+                ) : null}
+                <ol className="plan-list">
+                  {trainingPlan.workouts.map((workout) => (
+                    <li
+                      className="plan-item"
+                      key={`${workout.date}-${workout.description}`}
+                    >
+                      <time className="plan-date" dateTime={workout.date}>
+                        {formatPlanDate(workout.date)}
+                      </time>
+                      <p className="plan-description">{workout.description}</p>
+                    </li>
+                  ))}
+                </ol>
+              </>
             ) : (
               <div className="empty-state">
                 <h3>No training plan yet</h3>
@@ -488,6 +694,28 @@ export default function DashboardClient({
                 </a>
               )}
             </div>
+
+            {connection.linked ? (
+              <div className="sync-block">
+                <p className="status-meta">
+                  Training history last synced{" "}
+                  {formatRelativeTime(syncState.lastSyncedAt)}.
+                </p>
+                {syncState.lastSyncError ? (
+                  <p className="error">
+                    Last sync had a problem: {syncState.lastSyncError}
+                  </p>
+                ) : null}
+                <button
+                  className="button button-secondary"
+                  disabled={isSyncing}
+                  onClick={() => void syncNow()}
+                  type="button"
+                >
+                  {isSyncing ? "Syncing..." : "Sync now"}
+                </button>
+              </div>
+            ) : null}
           </section>
         ) : null}
 
@@ -908,6 +1136,32 @@ export default function DashboardClient({
           padding: 1rem;
         }
 
+        .building-row {
+          align-items: center;
+          display: flex;
+          gap: 0.65rem;
+        }
+
+        .building-row h3 {
+          margin: 0;
+        }
+
+        .spinner {
+          animation: spin 0.8s linear infinite;
+          border: 2px solid var(--border);
+          border-radius: 50%;
+          border-top-color: var(--accent);
+          display: inline-block;
+          height: 18px;
+          width: 18px;
+        }
+
+        @keyframes spin {
+          to {
+            transform: rotate(360deg);
+          }
+        }
+
         .empty-state h3,
         .empty-state p {
           margin: 0;
@@ -987,6 +1241,15 @@ export default function DashboardClient({
         .status-line,
         .status-meta {
           margin: 0.5rem 0;
+        }
+
+        .sync-block {
+          border-top: 1px solid var(--border);
+          display: grid;
+          gap: 0.6rem;
+          justify-items: start;
+          margin-top: 1.25rem;
+          padding-top: 1rem;
         }
 
         @media (max-width: 900px) {

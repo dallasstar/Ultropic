@@ -1,22 +1,14 @@
-import { NextResponse } from "next/server";
+import { after, NextResponse } from "next/server";
 
 import {
   getTrainingConfigurationByUserId,
   upsertTrainingConfiguration,
 } from "@/lib/dashboard/user-settings";
-import {
-  deleteFutureUltropicWorkoutsFromIntervals,
-  pushTrainingPlanWorkoutsToIntervals,
-} from "@/lib/intervals/calendar";
 import { requireSession } from "@/lib/session";
-import { generateTrainingPlan } from "@/lib/training-plans/generate";
+import { runPlanGeneration } from "@/lib/training-plans/run";
 import {
-  createTrainingPlan,
-  getFutureTrainingPlanWorkoutsByUserId,
+  enqueuePlan,
   getLatestTrainingPlanByUserId,
-  markTrainingPlanPushed,
-  markTrainingPlanPushFailed,
-  replaceTrainingPlan,
   type StoredTrainingPlanWithWorkouts,
 } from "@/lib/training-plans/store";
 
@@ -62,6 +54,9 @@ function toPublicTrainingPlan(plan: StoredTrainingPlanWithWorkouts | null) {
     id: plan.plan.id,
     status: plan.plan.status,
     updatedAt: plan.plan.updatedAt.toISOString(),
+    requestedAt: plan.plan.requestedAt?.toISOString() ?? null,
+    generationError: plan.plan.generationError,
+    pushError: plan.plan.pushError,
     workouts: plan.workouts.map((workout) => ({
       date: workout.date,
       description: workout.description,
@@ -212,61 +207,14 @@ export async function PUT(request: Request) {
     raceDate,
   });
 
-  let planId: string | null = null;
-  let storedPlan: StoredTrainingPlanWithWorkouts | null = null;
-  try {
-    const [existingPlan, futureWorkoutsToDelete] = await Promise.all([
-      getLatestTrainingPlanByUserId(session.user.id),
-      getFutureTrainingPlanWorkoutsByUserId(session.user.id),
-    ]);
-    const generatedPlan = await generateTrainingPlan({
-      userId: session.user.id,
-      training,
-      existingPlan,
-    });
-    storedPlan = existingPlan
-      ? await replaceTrainingPlan({
-          planId: existingPlan.plan.id,
-          userId: session.user.id,
-          openaiResponseId: generatedPlan.responseId,
-          vectorStoreId: generatedPlan.vectorStoreId,
-          workouts: generatedPlan.workouts,
-        })
-      : await createTrainingPlan({
-          userId: session.user.id,
-          openaiResponseId: generatedPlan.responseId,
-          vectorStoreId: generatedPlan.vectorStoreId,
-          workouts: generatedPlan.workouts,
-        });
-    planId = storedPlan.plan.id;
-
-    await deleteFutureUltropicWorkoutsFromIntervals({
-      userId: session.user.id,
-      workouts: futureWorkoutsToDelete,
-    });
-
-    const eventIdsByExternalId = await pushTrainingPlanWorkoutsToIntervals({
-      userId: session.user.id,
-      workouts: storedPlan.workouts,
-    });
-    await markTrainingPlanPushed(storedPlan.plan.id, eventIdsByExternalId);
-    storedPlan.plan.status = "pushed";
-    storedPlan.plan.updatedAt = new Date();
-  } catch (error) {
-    const message =
-      error instanceof Error
-        ? error.message
-        : "Failed to generate and push the training plan.";
-    if (planId) {
-      await markTrainingPlanPushFailed(planId, message);
-    }
-    return NextResponse.json(
-      {
-        error: `Training preferences were saved, but the training plan could not be completed: ${message}`,
-      },
-      { status: 502 },
-    );
+  // Queue generation and run it in the background so the request returns
+  // immediately. The client polls GET for the plan status.
+  const { planId, alreadyInFlight } = await enqueuePlan(session.user.id);
+  if (!alreadyInFlight) {
+    after(() => runPlanGeneration(session.user.id, planId));
   }
+
+  const queuedPlan = await getLatestTrainingPlanByUserId(session.user.id);
 
   return NextResponse.json({
     training: {
@@ -279,6 +227,6 @@ export async function PUT(request: Request) {
       targetSurface: training.targetSurface ?? "",
       raceDate: training.raceDate ?? "",
     },
-    trainingPlan: toPublicTrainingPlan(storedPlan),
+    trainingPlan: toPublicTrainingPlan(queuedPlan),
   });
 }
