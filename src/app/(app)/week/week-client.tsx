@@ -61,8 +61,8 @@ export default function WeekClient({ view }: { view: WeekView }) {
                     <div className="wd">{w.distanceKm} km</div>
                   ) : null}
                   {w.paceRange ? <div className="pc">{w.paceRange}</div> : null}
-                  {w.heatNote && !slot.isPast ? (
-                    <div className="heat">🌡 before 8am</div>
+                  {w.heatShort && !slot.isPast ? (
+                    <div className="heat">🌡 {w.heatShort}</div>
                   ) : null}
                   <span className={`load ${intensity}`} />
                 </>

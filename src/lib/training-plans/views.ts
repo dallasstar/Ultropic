@@ -1,11 +1,21 @@
 import { pool } from "@/lib/db";
-import { getTrainingConfigurationByUserId } from "@/lib/dashboard/user-settings";
+import {
+  getTrainingConfigurationByUserId,
+  getUserProfileByUserId,
+} from "@/lib/dashboard/user-settings";
 import {
   getLatestTrainingPlanByUserId,
   type StoredTrainingPlanWorkout,
   type TrainingPlanStatus,
   type WorkoutStatus,
 } from "@/lib/training-plans/store";
+import {
+  assessHeat,
+  getDailyHeat,
+  resolveLocation,
+  type DayHeat,
+  type HeatInfo,
+} from "@/lib/weather/open-meteo";
 
 export type Intensity = "easy" | "tempo" | "long" | "rest" | "other";
 
@@ -35,6 +45,8 @@ export type WorkoutView = {
   coachRationale: string | null;
   status: WorkoutStatus;
   heatNote: string | null;
+  heatShort: string | null;
+  heatPaceAdjustSecPerKm: number | null;
   coachFeedback: string | null;
   completed: CompletedStats | null;
 };
@@ -157,10 +169,25 @@ async function fetchActivityStats(ids: string[]) {
   return map;
 }
 
+async function loadUserHeat(userId: string): Promise<Map<string, DayHeat>> {
+  const profile = await getUserProfileByUserId(userId);
+  const loc = await resolveLocation(profile?.postalCode ?? null);
+  return getDailyHeat(loc);
+}
+
+function heatFor(
+  heatMap: Map<string, DayHeat>,
+  date: string,
+  type: string | null,
+): HeatInfo | null {
+  return assessHeat(heatMap.get(date), type ? RUNNING_TYPES.has(type) : false);
+}
+
 function buildWorkoutView(
   workout: StoredTrainingPlanWorkout,
   today: string,
   completed: Map<string, CompletedStats>,
+  heat: HeatInfo | null,
 ): WorkoutView {
   return {
     id: workout.id,
@@ -180,7 +207,9 @@ function buildWorkoutView(
     structure: workout.structure,
     coachRationale: workout.coachRationale,
     status: workout.status,
-    heatNote: heatNoteFor(workout.workoutType),
+    heatNote: heat?.note ?? heatNoteFor(workout.workoutType),
+    heatShort: heat?.short ?? null,
+    heatPaceAdjustSecPerKm: heat?.paceAdjustSecPerKm ?? null,
     coachFeedback: workout.coachFeedback,
     completed: workout.completedActivityId
       ? (completed.get(workout.completedActivityId) ?? null)
@@ -230,8 +259,13 @@ export async function getTodayView(userId: string): Promise<TodayView> {
   const ids = plan.workouts
     .map((w) => w.completedActivityId)
     .filter((id): id is string => Boolean(id));
-  const completed = await fetchActivityStats(ids);
-  const views = plan.workouts.map((w) => buildWorkoutView(w, today, completed));
+  const [completed, heatMap] = await Promise.all([
+    fetchActivityStats(ids),
+    loadUserHeat(userId),
+  ]);
+  const views = plan.workouts.map((w) =>
+    buildWorkoutView(w, today, completed, heatFor(heatMap, w.date, w.workoutType)),
+  );
 
   return {
     planStatus: plan.plan.status,
@@ -283,6 +317,7 @@ export async function getWeekView(
   const buildSlots = (
     completed: Map<string, CompletedStats>,
     byDate: Map<string, StoredTrainingPlanWorkout>,
+    heatMap: Map<string, DayHeat>,
   ): WeekSlot[] =>
     Array.from({ length: 7 }, (_, i) => {
       const date = addDays(weekStart, i);
@@ -293,7 +328,14 @@ export async function getWeekView(
         dayNum: parseUTC(date).getUTCDate(),
         isToday: date === today,
         isPast: date < today,
-        workout: workout ? buildWorkoutView(workout, today, completed) : null,
+        workout: workout
+          ? buildWorkoutView(
+              workout,
+              today,
+              completed,
+              heatFor(heatMap, date, workout.workoutType),
+            )
+          : null,
       };
     });
 
@@ -302,7 +344,7 @@ export async function getWeekView(
       planStatus: null,
       weekOffset,
       rangeLabel: formatRange(weekStart, weekEnd),
-      slots: buildSlots(new Map(), new Map()),
+      slots: buildSlots(new Map(), new Map(), new Map()),
       hasMissed: false,
       coachInsight: null,
       stats: [],
@@ -312,9 +354,12 @@ export async function getWeekView(
   const ids = plan.workouts
     .map((w) => w.completedActivityId)
     .filter((id): id is string => Boolean(id));
-  const completed = await fetchActivityStats(ids);
+  const [completed, heatMap] = await Promise.all([
+    fetchActivityStats(ids),
+    loadUserHeat(userId),
+  ]);
   const byDate = new Map(plan.workouts.map((w) => [w.date, w]));
-  const slots = buildSlots(completed, byDate);
+  const slots = buildSlots(completed, byDate, heatMap);
 
   const plannedKm = slots.reduce(
     (sum, s) => sum + (s.workout?.distanceKm ?? 0),
