@@ -1,5 +1,6 @@
 import { getTrainingConfigurationByUserId } from "@/lib/dashboard/user-settings";
 import { syncIntervalsData } from "@/lib/intervals/sync";
+import { withUserLock } from "@/lib/locks";
 import { buildMacroPlan } from "@/lib/training-plans/generate-macro";
 import {
   markTrainingPlanGenerating,
@@ -19,43 +20,46 @@ import { detailWindow, publishWindow } from "@/lib/training-plans/window";
  * Never throws — failures are recorded on the plan row for the UI.
  */
 export async function runPlanGeneration(userId: string, planId: string) {
-  try {
-    await markTrainingPlanGenerating(planId);
+  // Serialize with opportunistic roll-forward so they can't both publish.
+  await withUserLock(userId, { blocking: true }, async () => {
+    try {
+      await markTrainingPlanGenerating(planId);
 
-    const training = await getTrainingConfigurationByUserId(userId);
-    if (!training) {
-      throw new Error(
-        "Training configuration is missing. Complete it before generating a plan.",
-      );
+      const training = await getTrainingConfigurationByUserId(userId);
+      if (!training) {
+        throw new Error(
+          "Training configuration is missing. Complete it before generating a plan.",
+        );
+      }
+
+      // Refresh history so both the macro plan and the window are calibrated.
+      await syncIntervalsData(userId, { force: true });
+
+      // Rebuild the weekly periodization (no-op skeleton when there is no race;
+      // the window then falls back to a rolling base block).
+      await buildMacroPlan(userId);
+
+      // Detail the next two weeks from the macro targets + recent actuals.
+      await detailWindow(userId, planId);
+    } catch (error) {
+      const message =
+        error instanceof Error
+          ? error.message
+          : "Failed to generate the training plan.";
+      await markTrainingPlanGenerationFailed(planId, message);
+      return;
     }
 
-    // Refresh history so both the macro plan and the window are calibrated.
-    await syncIntervalsData(userId, { force: true });
-
-    // Rebuild the weekly periodization (no-op skeleton when there is no race;
-    // the window then falls back to a rolling base block).
-    await buildMacroPlan(userId);
-
-    // Detail the next two weeks from the macro targets + recent actuals.
-    await detailWindow(userId, planId);
-  } catch (error) {
-    const message =
-      error instanceof Error
-        ? error.message
-        : "Failed to generate the training plan.";
-    await markTrainingPlanGenerationFailed(planId, message);
-    return;
-  }
-
-  // Publishing is a separate failure mode (e.g. Intervals not linked): the
-  // plan is saved either way.
-  try {
-    await publishWindow(userId, planId);
-  } catch (error) {
-    const message =
-      error instanceof Error
-        ? error.message
-        : "Failed to publish the plan to Intervals.icu.";
-    await markTrainingPlanPushFailed(planId, message);
-  }
+    // Publishing is a separate failure mode (e.g. Intervals not linked): the
+    // plan is saved either way.
+    try {
+      await publishWindow(userId, planId);
+    } catch (error) {
+      const message =
+        error instanceof Error
+          ? error.message
+          : "Failed to publish the plan to Intervals.icu.";
+      await markTrainingPlanPushFailed(planId, message);
+    }
+  });
 }

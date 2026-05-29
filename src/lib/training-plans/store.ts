@@ -407,6 +407,11 @@ export async function markTrainingPlanPushFailed(planId: string, error: string) 
 
 const IN_FLIGHT_STATUSES = ["queued", "generating"] as const;
 
+// A job in-flight longer than this is presumed dead (e.g. the process
+// restarted mid-generation) and may be re-queued. Matches the UI's stall
+// threshold so the "Regenerate" button always works once it appears.
+const STALL_RECOVERY_MS = 5 * 60 * 1000;
+
 export type EnqueuePlanResult = {
   planId: string;
   alreadyInFlight: boolean;
@@ -415,8 +420,10 @@ export type EnqueuePlanResult = {
 /**
  * Move a user's plan into the `queued` state so a background job can pick it
  * up. Guarded with a row lock so concurrent requests can't queue two jobs:
- * if a job is already queued or generating, the existing plan id is returned
- * with `alreadyInFlight: true` and nothing is changed.
+ * if a fresh job is already queued or generating, the existing plan id is
+ * returned with `alreadyInFlight: true` and nothing is changed. A job whose
+ * `requested_at` is older than the stall threshold is treated as dead and
+ * re-queued so it can recover.
  */
 export async function enqueuePlan(userId: string): Promise<EnqueuePlanResult> {
   const client = await pool.connect();
@@ -424,8 +431,12 @@ export async function enqueuePlan(userId: string): Promise<EnqueuePlanResult> {
   try {
     await client.query("BEGIN");
 
-    const existing = await client.query<{ id: string; status: TrainingPlanStatus }>(
-      `SELECT id, status
+    const existing = await client.query<{
+      id: string;
+      status: TrainingPlanStatus;
+      requested_at: Date | null;
+    }>(
+      `SELECT id, status, requested_at
        FROM training_plans
        WHERE user_id = $1
        ORDER BY updated_at DESC
@@ -435,8 +446,14 @@ export async function enqueuePlan(userId: string): Promise<EnqueuePlanResult> {
     );
 
     if (existing.rowCount && existing.rows[0]) {
-      const { id, status } = existing.rows[0];
-      if (IN_FLIGHT_STATUSES.includes(status as (typeof IN_FLIGHT_STATUSES)[number])) {
+      const { id, status, requested_at } = existing.rows[0];
+      const isInFlight = IN_FLIGHT_STATUSES.includes(
+        status as (typeof IN_FLIGHT_STATUSES)[number],
+      );
+      const isStalled =
+        !requested_at ||
+        Date.now() - requested_at.getTime() > STALL_RECOVERY_MS;
+      if (isInFlight && !isStalled) {
         await client.query("COMMIT");
         return { planId: id, alreadyInFlight: true };
       }

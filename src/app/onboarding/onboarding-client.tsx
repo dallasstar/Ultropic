@@ -139,7 +139,17 @@ export default function OnboardingClient({
     setBusy(true);
     setError("");
     try {
-      await fetch("/api/dashboard/training/plan/regenerate", { method: "POST" });
+      const gen = await fetch("/api/dashboard/training/plan/regenerate", {
+        method: "POST",
+      });
+      if (!gen.ok) {
+        const data = (await gen.json().catch(() => null)) as
+          | { error?: string }
+          | null;
+        throw new Error(
+          data?.error ?? "Could not start building your plan. Please try again.",
+        );
+      }
       const res = await fetch("/api/onboarding/complete", { method: "POST" });
       if (!res.ok) throw new Error("Could not finish setup.");
       router.push("/today");

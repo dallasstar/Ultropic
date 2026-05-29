@@ -93,17 +93,20 @@ export async function POST(request: Request) {
     );
   }
 
-  await addCoachMessage(userId, "user", message);
-
+  // Don't persist the user turn yet — only save it once we have a reply, so a
+  // failed request never leaves an orphaned question with no answer.
   const [context, history] = await Promise.all([
     buildCoachContext(userId),
     getCoachMessages(userId, 20),
   ]);
 
-  const input = history.map((m) => ({
-    role: m.role === "coach" ? ("assistant" as const) : ("user" as const),
-    content: m.content,
-  }));
+  const input = [
+    ...history.map((m) => ({
+      role: m.role === "coach" ? ("assistant" as const) : ("user" as const),
+      content: m.content,
+    })),
+    { role: "user" as const, content: message },
+  ];
 
   const openai = createOpenAIClient();
   const fileSearch = config.bookVectorStoreId
@@ -204,6 +207,8 @@ export async function POST(request: Request) {
       }
       const text = full.trim();
       if (text || adaptations.length) {
+        // Persist the user turn + the coach reply together, only on success.
+        await addCoachMessage(userId, "user", message);
         await addCoachMessage(
           userId,
           "coach",

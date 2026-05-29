@@ -74,7 +74,7 @@ export default function TodayClient({ view }: { view: TodayView }) {
               : "Set up your training configuration and Ultropic will build your plan."}
           </p>
           {!building ? (
-            <Link className="cta" href="/dashboard?tab=training-configuration">
+            <Link className="cta" href="/dashboard">
               Set up training
             </Link>
           ) : null}

@@ -1,10 +1,10 @@
-import { pool } from "@/lib/db";
 import { getTrainingConfigurationByUserId } from "@/lib/dashboard/user-settings";
 import {
   deleteFutureUltropicWorkoutsFromIntervals,
   pushTrainingPlanWorkoutsToIntervals,
 } from "@/lib/intervals/calendar";
 import { getConnectionByUserId } from "@/lib/intervals/connections";
+import { withUserLock } from "@/lib/locks";
 import { generateWindowWorkouts } from "@/lib/training-plans/generate";
 import { buildAthleteHistorySummary } from "@/lib/training-plans/history-summary";
 import {
@@ -156,18 +156,16 @@ export async function maybeRollForward(userId: string) {
   const connection = await getConnectionByUserId(userId);
   if (!connection) return;
 
-  const client = await pool.connect();
-  try {
-    const got = await client.query<{ ok: boolean }>(
-      `SELECT pg_try_advisory_lock(hashtext($1)) AS ok`,
-      [userId],
-    );
-    if (!got.rows[0]?.ok) return;
+  // Non-blocking: if generation or another roll holds the lock, skip this load.
+  await withUserLock(userId, { blocking: false }, async () => {
     try {
-      // Re-check under the lock in case a concurrent load already rolled.
+      // Re-check under the lock in case a concurrent load already rolled,
+      // or generation just finished and moved the window forward.
       const fresh = await getPlanRollState(userId);
       if (
         !fresh ||
+        fresh.status === "queued" ||
+        fresh.status === "generating" ||
         !fresh.publishedThrough ||
         fresh.publishedThrough >= threshold
       ) {
@@ -177,10 +175,6 @@ export async function maybeRollForward(userId: string) {
       await publishWindow(userId, fresh.planId);
     } catch {
       // Opportunistic background maintenance — ignore failures; retry next load.
-    } finally {
-      await client.query(`SELECT pg_advisory_unlock(hashtext($1))`, [userId]);
     }
-  } finally {
-    client.release();
-  }
+  });
 }
