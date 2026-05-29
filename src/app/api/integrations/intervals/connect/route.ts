@@ -15,7 +15,7 @@ export async function GET(request: NextRequest) {
 
   if (!getIntervalsConfig()) {
     return NextResponse.redirect(
-      new URL("/settings?error=intervals_not_configured", origin),
+      new URL("/dashboard?error=intervals_not_configured", origin),
     );
   }
 
