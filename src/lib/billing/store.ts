@@ -120,6 +120,17 @@ export async function setSubscription(
   );
 }
 
+/** Reverse-lookup a user from their Stripe customer id (used by webhooks). */
+export async function getUserIdByStripeCustomer(
+  customerId: string,
+): Promise<string | null> {
+  const result = await pool.query<{ user_id: string }>(
+    `SELECT user_id FROM user_billing WHERE stripe_customer_id = $1`,
+    [customerId],
+  );
+  return result.rows[0]?.user_id ?? null;
+}
+
 /** Flag (or unflag) a user as billing-exempt. */
 export async function setBillingExempt(
   userId: string,
