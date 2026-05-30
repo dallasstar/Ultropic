@@ -2149,3 +2149,216 @@
     padding: 16px 16px 8px;
   }
 }
+
+/* ===================== Billing: trial banner ===================== */
+.trial-banner {
+  align-items: center;
+  background: linear-gradient(
+    180deg,
+    rgba(244, 161, 93, 0.16),
+    rgba(244, 161, 93, 0.08)
+  );
+  border-bottom: 1px solid rgba(244, 161, 93, 0.4);
+  display: flex;
+  gap: 12px;
+  justify-content: space-between;
+  padding: 11px 28px;
+}
+.trial-banner.urgent {
+  background: linear-gradient(
+    180deg,
+    rgba(239, 126, 84, 0.2),
+    rgba(239, 126, 84, 0.1)
+  );
+  border-bottom-color: rgba(239, 126, 84, 0.6);
+}
+.trial-msg {
+  color: var(--u-t1);
+  font-size: 13.5px;
+}
+.trial-sub {
+  color: var(--u-t3);
+}
+.trial-cta {
+  background: var(--u-navy);
+  border: 0;
+  border-radius: 8px;
+  color: #fff;
+  cursor: pointer;
+  flex-shrink: 0;
+  font-size: 13px;
+  font-weight: 500;
+  padding: 8px 14px;
+}
+.trial-cta:disabled {
+  opacity: 0.65;
+}
+@media (max-width: 760px) {
+  .trial-banner {
+    padding: 10px 16px;
+  }
+}
+
+/* ===================== Billing: Settings card ===================== */
+.bill-line {
+  align-items: center;
+  color: var(--u-t2);
+  display: flex;
+  flex-wrap: wrap;
+  font-size: 14px;
+  gap: 8px;
+  margin: 0 0 14px;
+}
+.bill-pill {
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 500;
+  padding: 3px 9px;
+}
+.bill-pill.ok {
+  background: var(--u-teal-bg);
+  color: var(--u-teal);
+}
+.bill-pill.trial {
+  background: rgba(244, 161, 93, 0.18);
+  color: var(--u-amber-text);
+}
+.bill-pill.warn {
+  background: var(--u-red-bg);
+  color: var(--u-red);
+}
+.bill-btn {
+  background: #fff;
+  border: 1px solid var(--u-border);
+  border-radius: 9px;
+  color: var(--u-t1);
+  cursor: pointer;
+  font-size: 13.5px;
+  font-weight: 500;
+  padding: 10px 16px;
+}
+.bill-btn.primary {
+  background: var(--u-navy);
+  border-color: var(--u-navy);
+  color: #fff;
+}
+.bill-btn:disabled {
+  opacity: 0.65;
+}
+.bill-note {
+  color: var(--u-t3);
+  font-size: 12.5px;
+  margin: 8px 0 0;
+}
+
+/* ===================== Billing: paywall page ===================== */
+.pay {
+  align-items: center;
+  background: var(--u-page);
+  display: flex;
+  justify-content: center;
+  min-height: 100vh;
+  padding: 24px;
+}
+.pay-card {
+  background: #fff;
+  border: 1px solid var(--u-border);
+  border-radius: 18px;
+  box-shadow: 0 24px 60px rgba(23, 23, 40, 0.1);
+  max-width: 460px;
+  padding: 32px;
+  width: 100%;
+}
+.pay-brand {
+  align-items: center;
+  color: var(--u-navy);
+  display: flex;
+  font-size: 18px;
+  font-weight: 500;
+  gap: 9px;
+  margin-bottom: 18px;
+}
+.pay-card h1 {
+  font-size: 26px;
+  font-weight: 500;
+  letter-spacing: -0.01em;
+  margin: 0 0 8px;
+}
+.pay-sub {
+  color: var(--u-t2);
+  font-size: 14px;
+  line-height: 1.55;
+  margin: 0 0 18px;
+}
+.pay-price {
+  align-items: baseline;
+  display: flex;
+  gap: 6px;
+  margin-bottom: 14px;
+}
+.pay-amount {
+  color: var(--u-navy);
+  font-size: 34px;
+  font-weight: 600;
+}
+.pay-per {
+  color: var(--u-t3);
+  font-size: 14px;
+}
+.pay-list {
+  color: var(--u-t2);
+  display: grid;
+  font-size: 14px;
+  gap: 8px;
+  list-style: none;
+  margin: 0 0 22px;
+  padding: 0;
+}
+.pay-list li {
+  padding-left: 22px;
+  position: relative;
+}
+.pay-list li::before {
+  color: var(--u-teal);
+  content: "✓";
+  font-weight: 600;
+  left: 0;
+  position: absolute;
+}
+.pay-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.pay-cta {
+  background: var(--u-navy);
+  border: 0;
+  border-radius: 10px;
+  color: #fff;
+  cursor: pointer;
+  font-size: 15px;
+  font-weight: 500;
+  padding: 14px;
+}
+.pay-cta:disabled {
+  opacity: 0.65;
+}
+.pay-link {
+  background: transparent;
+  border: 0;
+  color: var(--u-t3);
+  cursor: pointer;
+  font-size: 13px;
+}
+.pay-error {
+  color: var(--u-red);
+  font-size: 13px;
+  margin: 0;
+}
+.pay-note {
+  color: var(--u-t3);
+  font-size: 12.5px;
+  line-height: 1.5;
+  margin: 4px 0 0;
+  text-align: center;
+}

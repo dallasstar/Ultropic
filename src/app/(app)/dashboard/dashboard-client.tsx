@@ -3,6 +3,10 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 
+import type { Entitlement } from "@/lib/billing/entitlement";
+
+import BillingCard from "./billing-card";
+
 type PlanStatus =
   | "queued"
   | "generating"
@@ -114,6 +118,7 @@ export default function DashboardClient({
   initialTraining,
   initialPlan,
   initialSyncState,
+  entitlement,
 }: {
   initialConnection: IntervalsStatus;
   initialConnectionMessage: { type: "success" | "error"; text: string } | null;
@@ -121,6 +126,7 @@ export default function DashboardClient({
   initialTraining: TrainingForm;
   initialPlan: PlanStatusView;
   initialSyncState: SyncStateView;
+  entitlement: Entitlement;
 }) {
   const [connection, setConnection] = useState(initialConnection);
   const [connectionMessage, setConnectionMessage] = useState(
@@ -276,6 +282,8 @@ export default function DashboardClient({
         <h1>Settings</h1>
         <p className="meta">Connections, training target, and your profile.</p>
       </header>
+
+      <BillingCard entitlement={entitlement} />
 
       {/* Connections */}
       <section className="card">

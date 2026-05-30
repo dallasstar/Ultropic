@@ -5,6 +5,8 @@ import { usePathname, useRouter } from "next/navigation";
 import { useState } from "react";
 
 import { authClient } from "@/lib/auth-client";
+import { startCheckout } from "@/lib/billing/client";
+import type { EntitlementStatus } from "@/lib/billing/entitlement";
 import type { RaceInfo } from "@/lib/training-plans/views";
 
 export function UltropicMark({ size = 30 }: { size?: number }) {
@@ -50,18 +52,35 @@ export default function AppShell({
   userName,
   raceInfo,
   weekLabel,
+  trialStatus,
+  trialDaysLeft,
   children,
 }: {
   userName: string;
   raceInfo: RaceInfo;
   weekLabel: string;
+  trialStatus?: EntitlementStatus;
+  trialDaysLeft?: number | null;
   children: React.ReactNode;
 }) {
   const pathname = usePathname();
   const router = useRouter();
   const [isSigningOut, setIsSigningOut] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
+  const [upgrading, setUpgrading] = useState(false);
   const closeMore = () => setMoreOpen(false);
+
+  async function handleUpgrade() {
+    setUpgrading(true);
+    try {
+      await startCheckout();
+    } catch {
+      setUpgrading(false);
+    }
+  }
+
+  const showTrialBanner = trialStatus === "trialing";
+  const trialUrgent = showTrialBanner && (trialDaysLeft ?? 99) <= 3;
 
   async function handleSignOut() {
     setIsSigningOut(true);
@@ -148,7 +167,27 @@ export default function AppShell({
         </Link>
       </header>
 
-      <main className="app-main">{children}</main>
+      <main className="app-main">
+        {showTrialBanner ? (
+          <div className={trialUrgent ? "trial-banner urgent" : "trial-banner"}>
+            <span className="trial-msg">
+              {trialDaysLeft === 1
+                ? "Last day of your free trial"
+                : `${trialDaysLeft} days left in your free trial`}
+              <span className="trial-sub"> · then SGD 10/month</span>
+            </span>
+            <button
+              className="trial-cta"
+              disabled={upgrading}
+              onClick={() => void handleUpgrade()}
+              type="button"
+            >
+              {upgrading ? "Opening…" : "Subscribe"}
+            </button>
+          </div>
+        ) : null}
+        {children}
+      </main>
 
       <nav className="tabbar" aria-label="Primary">
         {TABS.map((t) => {

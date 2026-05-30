@@ -1,7 +1,7 @@
 import { redirect } from "next/navigation";
 import { after } from "next/server";
 
-import { ensureBilling } from "@/lib/billing/store";
+import { getEntitlement } from "@/lib/billing/entitlement";
 import { getUserProfileByUserId } from "@/lib/dashboard/user-settings";
 import { syncIntervalsData } from "@/lib/intervals/sync";
 import { requireSession } from "@/lib/session";
@@ -25,14 +25,18 @@ export default async function AppLayout({
     redirect("/onboarding");
   }
 
+  // Billing gate: also starts the trial clock on first touch. Exempt / active /
+  // within-trial users pass; expired/canceled are sent to the paywall.
+  const entitlement = await getEntitlement(session.user.id);
+  if (!entitlement.hasAccess) {
+    redirect("/subscribe");
+  }
+
   const raceInfo = await getRaceInfo(session.user.id);
 
   // Background refresh across the whole app: pull Intervals history (throttled),
   // reconcile completed/missed workouts, then fill any missing coach feedback.
   after(async () => {
-    // Start the 14-day trial clock on first touch (new + existing users).
-    // Phase 1: foundation only — entitlement is recorded but not yet enforced.
-    await ensureBilling(session.user.id);
     await syncIntervalsData(session.user.id);
     await matchCompletedActivities(session.user.id);
     await generatePendingFeedback(session.user.id);
@@ -44,6 +48,8 @@ export default async function AppLayout({
       userName={session.user.name ?? ""}
       raceInfo={raceInfo}
       weekLabel="In training"
+      trialStatus={entitlement.status}
+      trialDaysLeft={entitlement.daysLeftInTrial}
     >
       {children}
     </AppShell>

@@ -1,3 +1,4 @@
+import { getEntitlement } from "@/lib/billing/entitlement";
 import {
   getTrainingConfigurationByUserId,
   getUserProfileByUserId,
@@ -65,13 +66,15 @@ export default async function DashboardPage({
 }) {
   const session = await requireSession();
   const params = await searchParams;
-  const [connection, profile, training, plan, syncState] = await Promise.all([
-    getConnectionByUserId(session.user.id),
-    getUserProfileByUserId(session.user.id),
-    getTrainingConfigurationByUserId(session.user.id),
-    getLatestTrainingPlanByUserId(session.user.id),
-    getSyncState(session.user.id),
-  ]);
+  const [connection, profile, training, plan, syncState, entitlement] =
+    await Promise.all([
+      getConnectionByUserId(session.user.id),
+      getUserProfileByUserId(session.user.id),
+      getTrainingConfigurationByUserId(session.user.id),
+      getLatestTrainingPlanByUserId(session.user.id),
+      getSyncState(session.user.id),
+      getEntitlement(session.user.id),
+    ]);
 
   const initialProfile: ProfileForm = {
     name: profile?.name ?? session.user.name ?? "",
@@ -117,6 +120,7 @@ export default async function DashboardPage({
         lastSyncedAt: syncState?.lastSyncedAt?.toISOString() ?? null,
         lastSyncError: syncState?.lastSyncError ?? null,
       }}
+      entitlement={entitlement}
     />
   );
 }
