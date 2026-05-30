@@ -63,6 +63,7 @@ export type StoredTrainingPlanWorkout = {
   coachFeedback: string | null;
   weekNumber: number | null;
   published: boolean;
+  coachModified: boolean;
   intervalsExternalId: string;
   intervalsEventId: string | null;
   createdAt: Date;
@@ -108,6 +109,7 @@ type TrainingPlanWorkoutRow = {
   coach_feedback: string | null;
   week_number: number | null;
   published: boolean;
+  coach_modified: boolean;
   intervals_external_id: string;
   intervals_event_id: string | null;
   created_at: Date;
@@ -118,7 +120,7 @@ const WORKOUT_COLUMNS = `id, plan_id, user_id, workout_date, description,
   workout_type, planned_distance_km, planned_duration_min,
   target_pace_min_s_per_km, target_pace_max_s_per_km, target_hr_zone,
   structure, coach_rationale, status, completed_activity_id, coach_feedback,
-  week_number, published,
+  week_number, published, coach_modified,
   intervals_external_id, intervals_event_id, created_at, updated_at`;
 
 function mapPlan(row: TrainingPlanRow): StoredTrainingPlan {
@@ -162,6 +164,7 @@ function mapWorkout(row: TrainingPlanWorkoutRow): StoredTrainingPlanWorkout {
     coachFeedback: row.coach_feedback,
     weekNumber: row.week_number,
     published: row.published,
+    coachModified: row.coach_modified,
     intervalsExternalId: row.intervals_external_id,
     intervalsEventId: row.intervals_event_id,
     createdAt: row.created_at,
@@ -545,11 +548,14 @@ export async function replaceWindowWorkouts(values: {
   const client = await pool.connect();
   try {
     await client.query("BEGIN");
+    // Preserve completed days AND coach-adjusted days so regeneration /
+    // roll-forward never silently overwrites an explicit coach decision.
     await client.query(
       `DELETE FROM training_plan_workouts
        WHERE plan_id = $1 AND user_id = $2
          AND workout_date BETWEEN $3 AND $4
-         AND status <> 'completed'`,
+         AND status <> 'completed'
+         AND coach_modified = FALSE`,
       [values.planId, values.userId, values.windowStart, values.windowEnd],
     );
 
@@ -693,6 +699,7 @@ export async function updateWorkoutFields(
          description = COALESCE($3, description),
          planned_distance_km = COALESCE($4, planned_distance_km),
          planned_duration_min = COALESCE($5, planned_duration_min),
+         coach_modified = TRUE,
          updated_at = NOW()
      WHERE id = $1`,
     [
