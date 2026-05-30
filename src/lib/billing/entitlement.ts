@@ -1,0 +1,68 @@
+import { type BillingRow, ensureBilling } from "./store";
+
+export type EntitlementStatus =
+  | "exempt" // billing-exempt (owner / comped) — never owes
+  | "active" // paying subscriber
+  | "past_due" // payment failed, still in grace
+  | "trialing" // within the free trial
+  | "expired" // trial ended, no subscription
+  | "canceled"; // subscription canceled
+
+export type Entitlement = {
+  hasAccess: boolean;
+  status: EntitlementStatus;
+  billingExempt: boolean;
+  trialEndsAt: string | null;
+  daysLeftInTrial: number | null;
+};
+
+const DAY_MS = 86_400_000;
+
+export function entitlementFromRow(row: BillingRow): Entitlement {
+  const base = {
+    billingExempt: row.billingExempt,
+    trialEndsAt: row.trialEndsAt,
+  };
+
+  if (row.billingExempt) {
+    return { ...base, hasAccess: true, status: "exempt", daysLeftInTrial: null };
+  }
+  if (row.subscriptionStatus === "active") {
+    return { ...base, hasAccess: true, status: "active", daysLeftInTrial: null };
+  }
+  if (row.subscriptionStatus === "past_due") {
+    // Keep access during the dunning grace window; webhooks flip to canceled
+    // once Stripe gives up retrying.
+    return { ...base, hasAccess: true, status: "past_due", daysLeftInTrial: null };
+  }
+
+  // No active subscription — fall back to the trial clock.
+  const trialMs = row.trialEndsAt ? new Date(row.trialEndsAt).getTime() : null;
+  const now = Date.now();
+  if (
+    row.subscriptionStatus !== "canceled" &&
+    trialMs !== null &&
+    trialMs > now
+  ) {
+    return {
+      ...base,
+      hasAccess: true,
+      status: "trialing",
+      daysLeftInTrial: Math.max(1, Math.ceil((trialMs - now) / DAY_MS)),
+    };
+  }
+
+  if (row.subscriptionStatus === "canceled") {
+    return { ...base, hasAccess: false, status: "canceled", daysLeftInTrial: 0 };
+  }
+  return { ...base, hasAccess: false, status: "expired", daysLeftInTrial: 0 };
+}
+
+/**
+ * Resolve a user's current entitlement, creating their billing row + trial
+ * clock on first touch. Phase 1 surfaces this but does not yet gate access.
+ */
+export async function getEntitlement(userId: string): Promise<Entitlement> {
+  const row = await ensureBilling(userId);
+  return entitlementFromRow(row);
+}

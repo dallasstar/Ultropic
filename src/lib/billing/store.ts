@@ -1,0 +1,133 @@
+import { pool } from "@/lib/db";
+
+// Stripe subscription lifecycle states we track. Trial is NOT a status here —
+// it is derived from trialEndsAt (see entitlement.ts).
+export type SubscriptionStatus = "none" | "active" | "past_due" | "canceled";
+
+export type BillingRow = {
+  userId: string;
+  stripeCustomerId: string | null;
+  stripeSubscriptionId: string | null;
+  subscriptionStatus: SubscriptionStatus;
+  trialStartedAt: string | null;
+  trialEndsAt: string | null;
+  currentPeriodEnd: string | null;
+  billingExempt: boolean;
+};
+
+// Free-trial length for the reverse-trial model.
+export const TRIAL_DAYS = 14;
+
+type BillingRowRaw = {
+  user_id: string;
+  stripe_customer_id: string | null;
+  stripe_subscription_id: string | null;
+  subscription_status: string;
+  trial_started_at: Date | string | null;
+  trial_ends_at: Date | string | null;
+  current_period_end: Date | string | null;
+  billing_exempt: boolean;
+};
+
+const COLUMNS = `user_id, stripe_customer_id, stripe_subscription_id,
+  subscription_status, trial_started_at, trial_ends_at, current_period_end,
+  billing_exempt`;
+
+function toIso(value: Date | string | null): string | null {
+  if (value === null) {
+    return null;
+  }
+  return value instanceof Date ? value.toISOString() : new Date(value).toISOString();
+}
+
+function mapRow(row: BillingRowRaw): BillingRow {
+  const status = row.subscription_status as SubscriptionStatus;
+  return {
+    userId: row.user_id,
+    stripeCustomerId: row.stripe_customer_id,
+    stripeSubscriptionId: row.stripe_subscription_id,
+    subscriptionStatus: status,
+    trialStartedAt: toIso(row.trial_started_at),
+    trialEndsAt: toIso(row.trial_ends_at),
+    currentPeriodEnd: toIso(row.current_period_end),
+    billingExempt: row.billing_exempt,
+  };
+}
+
+export async function getBillingRow(userId: string): Promise<BillingRow | null> {
+  const result = await pool.query<BillingRowRaw>(
+    `SELECT ${COLUMNS} FROM user_billing WHERE user_id = $1`,
+    [userId],
+  );
+  return result.rows[0] ? mapRow(result.rows[0]) : null;
+}
+
+/**
+ * Returns the user's billing row, creating it (with a fresh TRIAL_DAYS trial)
+ * on first touch. This is how both new signups and existing users get their
+ * trial clock started — lazily, the first time the app loads for them.
+ */
+export async function ensureBilling(userId: string): Promise<BillingRow> {
+  const existing = await getBillingRow(userId);
+  if (existing) {
+    return existing;
+  }
+
+  const inserted = await pool.query<BillingRowRaw>(
+    `INSERT INTO user_billing (user_id, trial_started_at, trial_ends_at)
+     VALUES ($1, now(), now() + make_interval(days => $2))
+     ON CONFLICT (user_id) DO NOTHING
+     RETURNING ${COLUMNS}`,
+    [userId, TRIAL_DAYS],
+  );
+  if (inserted.rows[0]) {
+    return mapRow(inserted.rows[0]);
+  }
+
+  // Lost a race with a concurrent request that created the row first.
+  const row = await getBillingRow(userId);
+  if (!row) {
+    throw new Error(`Failed to ensure billing row for user ${userId}`);
+  }
+  return row;
+}
+
+/** Sync Stripe subscription state back into our model (used by webhooks later). */
+export async function setSubscription(
+  userId: string,
+  fields: {
+    stripeCustomerId?: string | null;
+    stripeSubscriptionId?: string | null;
+    subscriptionStatus?: SubscriptionStatus;
+    currentPeriodEnd?: string | null;
+  },
+): Promise<void> {
+  await pool.query(
+    `UPDATE user_billing SET
+       stripe_customer_id = COALESCE($2, stripe_customer_id),
+       stripe_subscription_id = COALESCE($3, stripe_subscription_id),
+       subscription_status = COALESCE($4, subscription_status),
+       current_period_end = COALESCE($5, current_period_end),
+       updated_at = now()
+     WHERE user_id = $1`,
+    [
+      userId,
+      fields.stripeCustomerId ?? null,
+      fields.stripeSubscriptionId ?? null,
+      fields.subscriptionStatus ?? null,
+      fields.currentPeriodEnd ?? null,
+    ],
+  );
+}
+
+/** Flag (or unflag) a user as billing-exempt. */
+export async function setBillingExempt(
+  userId: string,
+  exempt: boolean,
+): Promise<void> {
+  await pool.query(
+    `UPDATE user_billing SET billing_exempt = $2, updated_at = now()
+     WHERE user_id = $1`,
+    [userId, exempt],
+  );
+}
