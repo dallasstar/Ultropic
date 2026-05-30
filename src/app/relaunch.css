@@ -364,9 +364,17 @@
   text-transform: uppercase;
 }
 .today-view .hero {
-  background: var(--u-navy);
+  background:
+    radial-gradient(
+      125% 150% at 108% 115%,
+      rgba(244, 161, 93, 0.5) 0%,
+      rgba(239, 126, 84, 0.22) 26%,
+      rgba(239, 126, 84, 0) 52%
+    ),
+    var(--u-navy);
   border-radius: 14px;
   color: #fff;
+  overflow: hidden;
   padding: 22px 24px;
   margin-bottom: 16px;
 }
