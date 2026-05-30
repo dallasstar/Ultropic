@@ -68,7 +68,11 @@ export default function WeekClient({ view }: { view: WeekView }) {
                   ) : null}
                   {w.paceRange ? <div className="pc">{w.paceRange}</div> : null}
                   {w.heatShort && !slot.isPast ? (
-                    <div className="heat">🌡 {w.heatShort}</div>
+                    <div
+                      className={w.heatLevel === "high" ? "heat danger" : "heat"}
+                    >
+                      🌡 {w.heatShort}
+                    </div>
                   ) : null}
                   <span className={`load ${intensity}`} />
                 </>

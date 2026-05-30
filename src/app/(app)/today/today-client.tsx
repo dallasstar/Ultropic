@@ -119,7 +119,13 @@ export default function TodayClient({ view }: { view: TodayView }) {
         <h2>{heroTitle(focus)}</h2>
         <div className="sub">{heroSub(focus)}</div>
         <div className="badges">
-          {focus.heatNote ? <span className="b heat">🌡 {focus.heatNote}</span> : null}
+          {focus.heatNote ? (
+            <span
+              className={focus.heatLevel === "high" ? "b heat danger" : "b heat"}
+            >
+              🌡 {focus.heatNote}
+            </span>
+          ) : null}
           {focus.hrZone ? (
             <span className="b zone">Zone {focus.hrZone}</span>
           ) : null}

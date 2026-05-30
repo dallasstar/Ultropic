@@ -46,6 +46,7 @@ export type WorkoutView = {
   coachRationale: string | null;
   status: WorkoutStatus;
   heatNote: string | null;
+  heatLevel: "moderate" | "high" | null;
   heatShort: string | null;
   heatPaceAdjustSecPerKm: number | null;
   coachFeedback: string | null;
@@ -209,6 +210,12 @@ function buildWorkoutView(
     coachRationale: workout.coachRationale,
     status: workout.status,
     heatNote: heat?.note ?? heatNoteFor(workout.workoutType),
+    heatLevel:
+      heat && heat.level !== "none"
+        ? heat.level
+        : heatNoteFor(workout.workoutType)
+          ? "moderate"
+          : null,
     heatShort: heat?.short ?? null,
     heatPaceAdjustSecPerKm: heat?.paceAdjustSecPerKm ?? null,
     coachFeedback: workout.coachFeedback,

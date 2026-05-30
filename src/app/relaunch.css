@@ -406,7 +406,11 @@
   padding: 6px 10px;
 }
 .today-view .b.heat {
-  background: rgba(239, 68, 68, 0.18);
+  background: rgba(244, 161, 93, 0.22);
+  color: #ffdcb6;
+}
+.today-view .b.heat.danger {
+  background: rgba(239, 68, 68, 0.2);
   color: #ffd5d5;
 }
 .today-view .b.zone {
@@ -786,9 +790,12 @@
   font-size: 11.5px;
 }
 .week-view .heat {
-  color: var(--u-red);
+  color: var(--u-amber);
   font-size: 11px;
   margin-top: 6px;
+}
+.week-view .heat.danger {
+  color: var(--u-red);
 }
 .week-view .rest {
   color: var(--u-t3);
