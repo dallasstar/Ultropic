@@ -78,17 +78,8 @@ export default function Home() {
 
   return (
     <main className="land">
-      <nav className="topnav">
-        <div className="brand">
-          <Mark size={32} />
-          <span className="wm">Ultropic</span>
-        </div>
-        <div className="navlinks">
-          <span className="eyebrow-sm">AI running coach for Southeast Asia</span>
-        </div>
-      </nav>
-
       <section className="heroband">
+        <span className="hero-glow" aria-hidden="true" />
         <span className="hero-sun" aria-hidden="true" />
         <svg
           className="hero-skyline"
@@ -101,6 +92,24 @@ export default function Home() {
             d="M0,90 V64 h40 V50 h28 V66 h22 V44 h18 V66 h34 V56 h26 V32 h14 V22 h10 V32 h14 V56 h30 V62 h40 V46 h24 V64 h30 V38 h16 V64 h40 V52 h30 V66 h60 V56 h26 V68 h60 V60 h40 V70 h80 V90 Z"
           />
         </svg>
+        <nav className="hero-nav">
+          <div className="brand">
+            <svg width={30} height={30} viewBox="0 0 48 48" aria-hidden="true">
+              <path d="M14 30 A10 10 0 0 1 34 30 Z" fill="#F4A15D" />
+              <line
+                x1="11"
+                y1="30"
+                x2="37"
+                y2="30"
+                stroke="#9FE1CB"
+                strokeWidth="2.8"
+                strokeLinecap="round"
+              />
+            </svg>
+            <span className="wm">Ultropic</span>
+          </div>
+          <span className="hero-tag">AI running coach for Southeast Asia</span>
+        </nav>
         <div className="heroband-inner">
           <div className="copy">
             <div className="eyebrow">AI running coach · built for the tropics</div>
@@ -185,6 +194,7 @@ export default function Home() {
         </div>
       </section>
 
+      <div className="landbody">
       <div className="trust">
         <div className="t">Reads your last 90 days to calibrate fitness</div>
         <div className="t">Heat-aware pacing for Southeast Asia</div>
@@ -220,6 +230,7 @@ export default function Home() {
         <span>© 2026 Ultropic</span>
         <a href="/privacy.html">Privacy Policy</a>
       </footer>
+      </div>
 
     </main>
   );
