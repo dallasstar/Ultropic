@@ -13,36 +13,47 @@ export default function OpengraphImage() {
           width: "100%",
           display: "flex",
           flexDirection: "column",
-          justifyContent: "center",
-          padding: "80px",
-          background: "#1A1A2E",
+          justifyContent: "space-between",
+          padding: "72px 80px",
+          background:
+            "linear-gradient(180deg, #1A1A2E 0%, #33263f 52%, #EF7E54 100%)",
           color: "#ffffff",
           fontFamily: "sans-serif",
         }}
       >
-        <div style={{ display: "flex", alignItems: "center", gap: "24px" }}>
+        <div style={{ display: "flex", alignItems: "center", gap: "22px" }}>
           <div
             style={{
-              width: 100,
-              height: 100,
-              borderRadius: 28,
-              background: "#23233f",
+              width: 88,
+              height: 88,
+              borderRadius: 24,
+              background: "#1A1A2E",
               display: "flex",
+              flexDirection: "column",
               alignItems: "center",
               justifyContent: "center",
-              color: "#9FE1CB",
-              fontSize: 66,
+              gap: 6,
             }}
           >
-            U
+            <div
+              style={{
+                width: 42,
+                height: 42,
+                borderRadius: "50%",
+                background: "#F4A15D",
+              }}
+            />
+            <div
+              style={{ width: 52, height: 4, borderRadius: 4, background: "#9FE1CB" }}
+            />
           </div>
-          <div style={{ fontSize: 60 }}>Ultropic</div>
+          <div style={{ fontSize: 56 }}>Ultropic</div>
         </div>
-        <div style={{ fontSize: 44, marginTop: 44, color: "#c9ccd6" }}>
-          Train smarter in the heat.
-        </div>
-        <div style={{ fontSize: 28, marginTop: 16, color: "#9FE1CB" }}>
-          AI running coach for Southeast Asia
+        <div style={{ display: "flex", flexDirection: "column" }}>
+          <div style={{ fontSize: 62 }}>Train smarter in the heat.</div>
+          <div style={{ fontSize: 28, marginTop: 14, color: "#FFE3C9" }}>
+            AI running coach for Southeast Asia · built for the tropics
+          </div>
         </div>
       </div>
     ),
