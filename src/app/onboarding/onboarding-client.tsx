@@ -17,15 +17,16 @@ export type OnboardingTraining = {
 function Mark({ size = 34 }: { size?: number }) {
   return (
     <svg width={size} height={size} viewBox="0 0 48 48" aria-hidden="true">
-      <rect width="48" height="48" rx="13" fill="#1A1A2E" />
-      <path
-        d="M15 13 V25 a9 9 0 0 0 18 0 V13"
-        fill="none"
+      <path d="M14 30 A10 10 0 0 1 34 30 Z" fill="#F4A15D" />
+      <line
+        x1="11"
+        y1="30"
+        x2="37"
+        y2="30"
         stroke="#9FE1CB"
-        strokeWidth="4.5"
+        strokeWidth="2.8"
         strokeLinecap="round"
       />
-      <circle cx="33" cy="13" r="3.2" fill="#9FE1CB" />
     </svg>
   );
 }

@@ -1820,21 +1820,34 @@
   border-radius: 18px;
   box-shadow: 0 24px 60px rgba(23, 23, 40, 0.1);
   max-width: 560px;
+  overflow: hidden;
   padding: 28px;
   width: 100%;
 }
+/* Dawn-sky header band — carries the landing sunrise into first-run. */
 .ob-head {
   align-items: center;
+  background:
+    radial-gradient(
+      130% 200% at 100% 0%,
+      rgba(244, 161, 93, 0.55) 0%,
+      rgba(239, 126, 84, 0.18) 30%,
+      rgba(239, 126, 84, 0) 58%
+    ),
+    linear-gradient(135deg, #14152b 0%, #1f2348 60%, #2a2550 100%);
+  color: #fff;
   display: flex;
   gap: 10px;
-  margin-bottom: 16px;
+  margin: -28px -28px 18px;
+  padding: 20px 28px;
 }
 .ob-wm {
+  color: #fff;
   font-size: 18px;
   font-weight: 500;
 }
 .ob-step {
-  color: var(--u-t3);
+  color: rgba(255, 255, 255, 0.72);
   font-size: 12px;
   margin-left: auto;
 }
