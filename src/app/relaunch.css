@@ -1297,9 +1297,11 @@
 }
 .land .authcard {
   background: #fff;
-  border: 1px solid var(--u-border);
+  border: 1px solid rgba(244, 161, 93, 0.3);
   border-radius: 16px;
-  box-shadow: 0 24px 60px rgba(23, 23, 40, 0.1);
+  box-shadow:
+    0 28px 70px rgba(239, 126, 84, 0.28),
+    0 6px 18px rgba(20, 20, 40, 0.2);
   padding: 22px;
 }
 .land .tabs {
@@ -1377,14 +1379,19 @@
   text-align: center;
 }
 .land .landbody {
+  background: linear-gradient(
+    180deg,
+    rgba(244, 161, 93, 0.13) 0,
+    rgba(244, 161, 93, 0) 280px
+  );
+  background-repeat: no-repeat;
   padding: 0 max(20px, calc((100vw - 1180px) / 2));
 }
 .land .trust {
-  border-top: 1px solid var(--u-border);
   display: flex;
   flex-wrap: wrap;
   gap: 26px;
-  padding: 18px 0;
+  padding: 22px 0 18px;
 }
 .land .trust .t {
   color: var(--u-t2);
@@ -1400,7 +1407,8 @@
   background: #fff;
   border: 1px solid var(--u-border);
   border-radius: 14px;
-  padding: 20px;
+  box-shadow: inset 0 3px 0 var(--u-teal-hi);
+  padding: 22px 20px 20px;
 }
 .land .feat h3 {
   color: var(--u-t1);
