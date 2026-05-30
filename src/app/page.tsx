@@ -88,34 +88,36 @@ export default function Home() {
         </div>
       </nav>
 
-      <section className="hero">
-        <div className="copy">
-          <div className="eyebrow">AI running coach · built for Southeast Asia</div>
-          <h1>
-            Train smarter in the <em>heat</em>.
-          </h1>
-          <p>
-            Connect Intervals.icu and get a plan that reads your real training,
-            adapts when life gets in the way, and paces every run for Singapore
-            heat and humidity.
-          </p>
-          <div className="peek">
-            <div className="tag">Today · Easy · Week 4</div>
-            <div className="peek-h">Easy run</div>
-            <div className="peek-sub">8 km · ~50 min · Zone 2</div>
-            <div className="peek-badges">
-              <span className="pb heat">🌡 31°C · before 8am</span>
-              <span className="pb shade">🌳 shaded route</span>
-            </div>
-            <div className="peek-coach">
-              <span className="pc-av">U</span>
-              <span>
-                Easy today — your fatigue spiked after Tuesday tempo, so we
-                protect Saturday long run.
-              </span>
-            </div>
+      <section className="heroband">
+        <span className="hero-sun" aria-hidden="true" />
+        <svg
+          className="hero-skyline"
+          viewBox="0 0 800 90"
+          preserveAspectRatio="none"
+          aria-hidden="true"
+        >
+          <path
+            fill="#15131f"
+            d="M0,90 V64 h40 V50 h28 V66 h22 V44 h18 V66 h34 V56 h26 V32 h14 V22 h10 V32 h14 V56 h30 V62 h40 V46 h24 V64 h30 V38 h16 V64 h40 V52 h30 V66 h60 V56 h26 V68 h60 V60 h40 V70 h80 V90 Z"
+          />
+        </svg>
+        <div className="heroband-inner">
+          <div className="copy">
+            <div className="eyebrow">AI running coach · built for the tropics</div>
+            <h1>
+              Train smarter in the <em>heat</em>.
+            </h1>
+            <p>
+              Connect Intervals.icu and get a plan that reads your real
+              training, adapts when life gets in the way, and paces every run
+              for Singapore&apos;s heat and humidity.
+            </p>
+            <ul className="herobullets">
+              <li>Local routes &amp; the Singapore race calendar</li>
+              <li>Heat-aware pacing — quality work before the morning heat</li>
+              <li>Adapts automatically when life gets in the way</li>
+            </ul>
           </div>
-        </div>
 
         <div className="authcard">
           <div className="tabs">
@@ -179,6 +181,7 @@ export default function Home() {
             </button>
           </form>
           <p className="note">Works with Intervals.icu · your data stays private</p>
+        </div>
         </div>
       </section>
 

@@ -1120,6 +1120,101 @@
   margin-top: 16px;
   max-width: 46ch;
 }
+
+/* Dawn-skyline hero band (regional atmosphere). */
+.land .heroband {
+  background: linear-gradient(
+    180deg,
+    #1a1a2e 0%,
+    #241c34 38%,
+    #5e3a4a 66%,
+    #c76a50 88%,
+    #f4a15d 100%
+  );
+  border-radius: 18px;
+  margin-top: 8px;
+  overflow: hidden;
+  position: relative;
+}
+.land .hero-sun {
+  background: radial-gradient(
+    circle,
+    rgba(255, 228, 190, 0.95),
+    rgba(244, 161, 93, 0.35) 55%,
+    rgba(244, 161, 93, 0) 72%
+  );
+  border-radius: 50%;
+  height: 130px;
+  position: absolute;
+  right: 14%;
+  top: 52px;
+  width: 130px;
+  z-index: 1;
+}
+.land .hero-skyline {
+  bottom: 0;
+  display: block;
+  height: 90px;
+  left: 0;
+  position: absolute;
+  width: 100%;
+  z-index: 1;
+}
+.land .heroband-inner {
+  align-items: center;
+  display: grid;
+  gap: 32px;
+  grid-template-columns: 1.05fr 0.95fr;
+  padding: 44px 36px 80px;
+  position: relative;
+  z-index: 2;
+}
+.land .heroband .eyebrow {
+  color: var(--u-teal-hi);
+}
+.land .heroband h1 {
+  color: #fff;
+  font-size: 46px;
+  font-weight: 500;
+  letter-spacing: -0.02em;
+  line-height: 1.04;
+  margin: 12px 0 0;
+  max-width: 13ch;
+}
+.land .heroband h1 em {
+  color: var(--u-dawn);
+  font-style: normal;
+}
+.land .heroband .copy > p {
+  color: #d7dbe4;
+  font-size: 16px;
+  margin-top: 16px;
+  max-width: 46ch;
+}
+.land .herobullets {
+  display: grid;
+  gap: 8px;
+  list-style: none;
+  margin: 18px 0 0;
+  padding: 0;
+}
+.land .herobullets li {
+  color: #e7eaf0;
+  font-size: 13.5px;
+  padding-left: 20px;
+  position: relative;
+}
+.land .herobullets li::before {
+  background: var(--u-teal-hi);
+  border-radius: 50%;
+  content: "";
+  height: 8px;
+  left: 0;
+  position: absolute;
+  top: 7px;
+  width: 8px;
+}
+
 .land .peek {
   background: var(--u-navy);
   border-radius: 14px;
@@ -1318,6 +1413,19 @@
   }
   .land .hero h1 {
     font-size: 38px;
+  }
+  .land .heroband-inner {
+    grid-template-columns: 1fr;
+    padding: 30px 20px 60px;
+  }
+  .land .heroband h1 {
+    font-size: 36px;
+  }
+  .land .hero-sun {
+    right: 8%;
+    top: 28px;
+    height: 96px;
+    width: 96px;
   }
   .land .features {
     grid-template-columns: 1fr;
