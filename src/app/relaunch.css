@@ -1154,17 +1154,19 @@
 .land .hero-sun {
   background: radial-gradient(
     circle,
-    #ffe9c6 0%,
-    #f7b56e 52%,
-    rgba(244, 161, 93, 0) 70%
+    #ffeccb 0%,
+    #fbc079 56%,
+    #f2a55f 72%,
+    rgba(242, 165, 95, 0.22) 76%,
+    rgba(242, 165, 95, 0) 84%
   );
   border-radius: 50%;
-  bottom: 70px;
-  height: 104px;
+  bottom: 30px;
+  height: 92px;
   left: 50%;
   position: absolute;
   transform: translateX(-50%);
-  width: 104px;
+  width: 92px;
   z-index: 1;
 }
 .land .hero-skyline {
@@ -1296,12 +1298,13 @@
   min-width: 24px;
 }
 .land .authcard {
-  background: #fff;
-  border: 1px solid rgba(244, 161, 93, 0.3);
+  background: linear-gradient(180deg, #ffffff 0%, #fff4e9 100%);
+  border: 1px solid rgba(244, 161, 93, 0.45);
   border-radius: 16px;
   box-shadow:
-    0 28px 70px rgba(239, 126, 84, 0.28),
-    0 6px 18px rgba(20, 20, 40, 0.2);
+    0 0 0 6px rgba(255, 255, 255, 0.06),
+    0 30px 80px rgba(239, 126, 84, 0.45),
+    0 6px 20px rgba(20, 20, 40, 0.28);
   padding: 22px;
 }
 .land .tabs {
