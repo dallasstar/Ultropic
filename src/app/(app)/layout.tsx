@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
 import { after } from "next/server";
 
+import { sendWelcomeIfNeeded } from "@/lib/billing/emails";
 import { getEntitlement } from "@/lib/billing/entitlement";
 import { getUserProfileByUserId } from "@/lib/dashboard/user-settings";
 import { syncIntervalsData } from "@/lib/intervals/sync";
@@ -37,6 +38,7 @@ export default async function AppLayout({
   // Background refresh across the whole app: pull Intervals history (throttled),
   // reconcile completed/missed workouts, then fill any missing coach feedback.
   after(async () => {
+    await sendWelcomeIfNeeded(session.user.id);
     await syncIntervalsData(session.user.id);
     await matchCompletedActivities(session.user.id);
     await generatePendingFeedback(session.user.id);
