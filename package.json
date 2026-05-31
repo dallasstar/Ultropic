@@ -6,7 +6,8 @@
     "lint": "eslint .",
     "auth:generate": "npx auth@latest generate --config src/lib/auth.ts",
     "auth:migrate": "npx auth@latest migrate --config src/lib/auth.ts --yes",
-    "db:migrate": "node scripts/run-migrations.mjs"
+    "db:migrate": "node scripts/run-migrations.mjs",
+    "send-trial-emails": "tsx scripts/send-trial-emails.ts"
   },
   "dependencies": {
     "better-auth": "^1.6.11",
@@ -16,7 +17,8 @@
     "react": "^19.2.6",
     "react-dom": "^19.2.6",
     "resend": "^6.12.4",
-    "stripe": "^22.2.0"
+    "stripe": "^22.2.0",
+    "tsx": "^4.22.3"
   },
   "devDependencies": {
     "@types/node": "^25.9.1",
