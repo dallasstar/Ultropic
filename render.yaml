@@ -1,0 +1,176 @@
+# Infrastructure-as-code for Ultropic — staging + production.
+#
+# IMPORTANT: the production services already exist (created by hand). Spinning
+# this up as a brand-new Blueprint instance would CREATE DUPLICATES. For now
+# this file is the documented desired-state and is used to stand up STAGING via
+# the dashboard runbook; adopt production under the Blueprint later, once we're
+# ready to manage it here too.
+#
+# All secrets are `sync: false` — set their real values in the Render dashboard
+# (or the linked env group). Never commit secrets to this file.
+
+services:
+  # ----------------------------- Production ------------------------------
+  - type: web
+    name: ultropic
+    runtime: node
+    region: oregon
+    plan: starter
+    branch: production # promote: merge main -> production to release
+    buildCommand: npm ci && npm run build
+    preDeployCommand: npm run auth:migrate && npm run db:migrate
+    startCommand: npm start
+    healthCheckPath: /
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: APP_ENV
+        value: production
+      - fromGroup: ultropic-prod
+      - key: DATABASE_URL
+        fromDatabase:
+          name: ultropic-db
+          property: connectionString
+
+  - type: cron
+    name: ultropic-trial-emails
+    runtime: node
+    region: oregon
+    plan: starter
+    branch: production
+    schedule: "30 0 * * *" # 08:30 SGT daily
+    buildCommand: npm ci
+    startCommand: npm run send-trial-emails
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: APP_ENV
+        value: production
+      - fromGroup: ultropic-prod
+      - key: DATABASE_URL
+        fromDatabase:
+          name: ultropic-db
+          property: connectionString
+
+  # ------------------------------ Staging --------------------------------
+  - type: web
+    name: ultropic-staging
+    runtime: node
+    region: oregon
+    plan: starter
+    branch: main # main auto-deploys to staging
+    buildCommand: npm ci && npm run build
+    preDeployCommand: npm run auth:migrate && npm run db:migrate
+    startCommand: npm start
+    healthCheckPath: /
+    domains:
+      - staging.ultropic.com
+    envVars:
+      - key: NODE_ENV
+        value: production # keep prod runtime behaviour; staging-ness is APP_ENV
+      - key: APP_ENV
+        value: staging
+      - fromGroup: ultropic-staging
+      - key: DATABASE_URL
+        fromDatabase:
+          name: ultropic-staging-db
+          property: connectionString
+
+  - type: cron
+    name: ultropic-staging-trial-emails
+    runtime: node
+    region: oregon
+    plan: starter
+    branch: main
+    schedule: "30 0 * * *"
+    buildCommand: npm ci
+    startCommand: npm run send-trial-emails
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: APP_ENV
+        value: staging
+      - fromGroup: ultropic-staging
+      - key: DATABASE_URL
+        fromDatabase:
+          name: ultropic-staging-db
+          property: connectionString
+
+databases:
+  - name: ultropic-db
+    region: oregon
+    plan: starter
+  - name: ultropic-staging-db
+    region: oregon
+    plan: starter
+
+envVarGroups:
+  # Production secrets — set values in the dashboard. LIVE Stripe keys here.
+  - name: ultropic-prod
+    envVars:
+      - key: BETTER_AUTH_URL
+        value: https://ultropic.com
+      - key: NEXT_PUBLIC_APP_URL
+        value: https://ultropic.com
+      - key: INTERVALS_REDIRECT_URI
+        value: https://ultropic.com/api/integrations/intervals/callback
+      - key: BETTER_AUTH_SECRET
+        sync: false
+      - key: INTERVALS_CLIENT_ID
+        sync: false
+      - key: INTERVALS_CLIENT_SECRET
+        sync: false
+      - key: INTERVALS_SCOPES
+        sync: false
+      - key: STRIPE_SECRET_KEY
+        sync: false
+      - key: STRIPE_PRICE_MONTHLY
+        sync: false
+      - key: STRIPE_WEBHOOK_SECRET
+        sync: false
+      - key: OPENAI_API_KEY
+        sync: false
+      - key: OPENAI_BOOK_VECTOR_STORE_ID
+        sync: false
+      - key: OPENAI_TRAINING_PLAN_MODEL
+        sync: false
+      - key: RESEND_API_KEY
+        sync: false
+      - key: EMAIL_FROM
+        sync: false
+
+  # Staging secrets — TEST Stripe keys, shared Intervals app, gate creds.
+  - name: ultropic-staging
+    envVars:
+      - key: BETTER_AUTH_URL
+        value: https://staging.ultropic.com
+      - key: NEXT_PUBLIC_APP_URL
+        value: https://staging.ultropic.com
+      - key: INTERVALS_REDIRECT_URI
+        value: https://staging.ultropic.com/api/integrations/intervals/callback
+      - key: BETTER_AUTH_SECRET
+        sync: false
+      - key: STAGING_USER
+        sync: false
+      - key: STAGING_PASSWORD
+        sync: false
+      - key: INTERVALS_CLIENT_ID
+        sync: false
+      - key: INTERVALS_CLIENT_SECRET
+        sync: false
+      - key: INTERVALS_SCOPES
+        sync: false
+      - key: STRIPE_SECRET_KEY
+        sync: false
+      - key: STRIPE_PRICE_MONTHLY
+        sync: false
+      - key: STRIPE_WEBHOOK_SECRET
+        sync: false
+      - key: OPENAI_API_KEY
+        sync: false
+      - key: OPENAI_BOOK_VECTOR_STORE_ID
+        sync: false
+      - key: OPENAI_TRAINING_PLAN_MODEL
+        sync: false
+      # RESEND_API_KEY / EMAIL_FROM intentionally omitted on staging so emails
+      # no-op; add them only when deliberately testing email.
