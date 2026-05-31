@@ -80,7 +80,6 @@ export default function Home() {
     <main className="land">
       <section className="heroband">
         <span className="hero-glow" aria-hidden="true" />
-        <span className="hero-sun" aria-hidden="true" />
         <svg
           className="hero-skyline"
           viewBox="0 0 800 90"

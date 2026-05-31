@@ -1166,24 +1166,6 @@
   right: 0;
   z-index: 1;
 }
-.land .hero-sun {
-  background: radial-gradient(
-    circle,
-    #ffeccb 0%,
-    #fbc079 56%,
-    #f2a55f 72%,
-    rgba(242, 165, 95, 0.22) 76%,
-    rgba(242, 165, 95, 0) 84%
-  );
-  border-radius: 50%;
-  bottom: 30px;
-  height: 92px;
-  left: 50%;
-  position: absolute;
-  transform: translateX(-50%);
-  width: 92px;
-  z-index: 1;
-}
 .land .hero-skyline {
   bottom: 0;
   display: block;
@@ -1468,11 +1450,6 @@
   }
   .land .heroband h1 {
     font-size: 36px;
-  }
-  .land .hero-sun {
-    bottom: 60px;
-    height: 84px;
-    width: 84px;
   }
   .land .features {
     grid-template-columns: 1fr;
