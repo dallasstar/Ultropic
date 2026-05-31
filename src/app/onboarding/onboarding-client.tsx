@@ -196,6 +196,9 @@ export default function OnboardingClient({
             <button className="ob-primary" onClick={() => setStep(1)} type="button">
               Get started →
             </button>
+            <p className="hint" style={{ textAlign: "center" }}>
+              Free for 14 days, then SGD 10/month · cancel anytime
+            </p>
           </div>
         ) : null}
 

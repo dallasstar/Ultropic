@@ -189,6 +189,9 @@ export default function Home() {
                   : "Create account"}
             </button>
           </form>
+          <p className="note price">
+            Free for 14 days, then SGD 10/month · cancel anytime
+          </p>
           <p className="note">Works with Intervals.icu · your data stays private</p>
         </div>
         </div>

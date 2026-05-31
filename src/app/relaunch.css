@@ -1396,6 +1396,15 @@
   margin-top: 14px;
   text-align: center;
 }
+.land .note.price {
+  color: var(--u-t1);
+  font-size: 12.5px;
+  font-weight: 500;
+  margin-top: 16px;
+}
+.land .note.price + .note {
+  margin-top: 4px;
+}
 .land .landbody {
   background: linear-gradient(
     180deg,
