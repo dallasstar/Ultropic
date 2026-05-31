@@ -1402,7 +1402,7 @@
   font-weight: 500;
   margin-top: 16px;
 }
-.land .note.price + .note {
+.land .note + .note {
   margin-top: 4px;
 }
 .land .landbody {
