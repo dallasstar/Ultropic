@@ -136,6 +136,70 @@ export async function deleteFutureUltropicWorkoutsFromIntervals(values: {
   return typeof payload === "number" ? payload : workouts.length;
 }
 
+const RUNNING_TYPES = new Set([
+  "easy",
+  "recovery",
+  "long",
+  "tempo",
+  "threshold",
+  "intervals",
+  "interval",
+  "repeats",
+  "fartlek",
+  "hills",
+  "hill",
+  "race",
+]);
+
+function formatPace(seconds: number): string {
+  const m = Math.floor(seconds / 60);
+  const s = Math.round(seconds % 60);
+  return `${m}:${s.toString().padStart(2, "0")}`;
+}
+
+function paceTarget(
+  minS?: number | null,
+  maxS?: number | null,
+): string | null {
+  if (minS == null && maxS == null) {
+    return null;
+  }
+  if (minS != null && maxS != null && Math.abs(minS - maxS) >= 1) {
+    const [lo, hi] = minS <= maxS ? [minS, maxS] : [maxS, minS];
+    return `${formatPace(lo)}-${formatPace(hi)}/km Pace`;
+  }
+  return `${formatPace((minS ?? maxS) as number)}/km Pace`;
+}
+
+/**
+ * Build an Intervals.icu workout-builder description from the segment
+ * structure, so the planned event becomes a STRUCTURED workout that can sync
+ * to the runner's watch (time-based steps with pace targets). Falls back to the
+ * plain coach description when there's no usable running structure (rest,
+ * mobility, or legacy workouts without per-step paces).
+ */
+function buildStructuredDescription(
+  workout: StoredTrainingPlanWorkout,
+): string {
+  const segments = (workout.structure ?? []).filter(
+    (s) => Number.isFinite(s.durationMin) && s.durationMin > 0,
+  );
+  const isRunning = RUNNING_TYPES.has((workout.workoutType ?? "").toLowerCase());
+  if (!isRunning || segments.length === 0) {
+    return workout.description;
+  }
+
+  const lines = segments.map((s) => {
+    const minutes = Math.max(1, Math.round(s.durationMin));
+    const cue = s.label?.trim().replace(/\s+/g, " ") ?? "";
+    const pace = paceTarget(s.targetPaceMinSPerKm, s.targetPaceMaxSPerKm);
+    // "- <cue> <duration>m <pace>" — cue + pace optional (Intervals syntax).
+    return `- ${cue ? `${cue} ` : ""}${minutes}m${pace ? ` ${pace}` : ""}`;
+  });
+
+  return lines.join("\n");
+}
+
 export async function pushTrainingPlanWorkoutsToIntervals(values: {
   userId: string;
   workouts: StoredTrainingPlanWorkout[];
@@ -158,7 +222,7 @@ export async function pushTrainingPlanWorkoutsToIntervals(values: {
           type: "Run",
           name: buildWorkoutName(workout.description),
           start_date_local: `${workout.date}T00:00:00`,
-          description: workout.description,
+          description: buildStructuredDescription(workout),
           external_id: workout.intervalsExternalId,
         })),
       ),

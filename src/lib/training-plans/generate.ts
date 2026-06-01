@@ -18,7 +18,13 @@ const WORKOUT_TYPES = [
   "cross",
 ] as const;
 
-type RawSegment = { label: string; detail: string; duration_min: number };
+type RawSegment = {
+  label: string;
+  detail: string;
+  duration_min: number;
+  target_pace_min_per_km: string | null;
+  target_pace_max_per_km: string | null;
+};
 
 type RawWorkout = {
   date: string;
@@ -64,8 +70,16 @@ const PLAN_SCHEMA = {
                 label: { type: "string" },
                 detail: { type: "string" },
                 duration_min: { type: "number" },
+                target_pace_min_per_km: { type: ["string", "null"] },
+                target_pace_max_per_km: { type: ["string", "null"] },
               },
-              required: ["label", "detail", "duration_min"],
+              required: [
+                "label",
+                "detail",
+                "duration_min",
+                "target_pace_min_per_km",
+                "target_pace_max_per_km",
+              ],
             },
           },
           coach_rationale: { type: "string" },
@@ -171,6 +185,8 @@ function parseTrainingPlanResponse(
             durationMin: Number.isFinite(segment.duration_min)
               ? segment.duration_min
               : 0,
+            targetPaceMinSPerKm: paceToSeconds(segment.target_pace_min_per_km),
+            targetPaceMaxSPerKm: paceToSeconds(segment.target_pace_max_per_km),
           }))
         : [],
       coachRationale:
@@ -226,7 +242,9 @@ export async function generateWindowWorkouts(values: {
       "Create one calendar item for each date in the requested range. Include rest days as short recovery or mobility guidance.",
       "Keep descriptions concise but specific enough to execute. Prefer running-specific prescriptions, effort cues, terrain notes, and recovery instructions.",
       "For every workout also fill the structured fields: type, planned_distance_km, planned_duration_min, target pace range, target HR zone, a segment breakdown, and a one-sentence coach_rationale.",
-      "Express paces as min/km strings like \"6:15\" (M:SS). For rest days use type \"rest\", planned_distance_km 0, null paces, null HR zone, and an empty or minimal structure.",
+      "Prescribe by TIME, not distance. planned_duration_min and each segment's duration_min are the primary prescription; planned_distance_km is an informational estimate derived from duration and pace.",
+      "Break every running workout into a precise segment-by-segment structure (e.g. warm-up, work reps, recoveries, cool-down). Each segment MUST have a duration_min and, for running segments, a target_pace_min_per_km and target_pace_max_per_km (a tight range, e.g. min \"4:30\" max \"4:40\"). These per-segment paces drive a structured workout that downloads to the runner's watch, so make them specific and followable. Use easy/recovery paces for warm-up, recovery, and cool-down segments.",
+      "Express all paces as min/km strings like \"6:15\" (M:SS). For non-running segments (e.g. mobility, rest) set the segment paces to null. For rest days use type \"rest\", planned_distance_km 0, null workout paces, null HR zone, and an empty or minimal structure.",
       "target_hr_zone is 1-5. Account for Singapore/SEA heat and humidity. Do not include markdown citations or footnotes.",
     ].join("\n"),
     input: [

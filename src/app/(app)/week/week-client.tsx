@@ -63,10 +63,19 @@ export default function WeekClient({ view }: { view: WeekView }) {
                 <>
                   <span className={`pill ${intensity}`}>{w.typeLabel}</span>
                   <div className="wn">{w.description.split(/[.;]/)[0]}</div>
-                  {w.distanceKm ? (
-                    <div className="wd">{w.distanceKm} km</div>
+                  {w.durationMin ? (
+                    <div className="wd">{w.durationMin} min</div>
                   ) : null}
-                  {w.paceRange ? <div className="pc">{w.paceRange}</div> : null}
+                  {w.paceRange || w.distanceKm ? (
+                    <div className="pc">
+                      {[
+                        w.paceRange,
+                        w.distanceKm ? `~${w.distanceKm} km` : null,
+                      ]
+                        .filter(Boolean)
+                        .join(" · ")}
+                    </div>
+                  ) : null}
                   {w.heatShort && !slot.isPast ? (
                     <div
                       className={w.heatLevel === "high" ? "heat danger" : "heat"}

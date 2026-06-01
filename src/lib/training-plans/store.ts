@@ -6,6 +6,10 @@ export type WorkoutSegment = {
   label: string;
   detail: string;
   durationMin: number;
+  // Per-step pace target (seconds per km) for structured watch workouts.
+  // Optional: older rows + non-running steps may omit these.
+  targetPaceMinSPerKm?: number | null;
+  targetPaceMaxSPerKm?: number | null;
 };
 
 export type WorkoutStatus = "planned" | "completed" | "missed" | "skipped";

@@ -34,8 +34,8 @@ function heroTitle(w: WorkoutView) {
 
 function heroSub(w: WorkoutView) {
   const parts: string[] = [];
-  if (w.distanceKm) parts.push(`${w.distanceKm} km`);
-  if (w.durationMin) parts.push(`~${w.durationMin} min`);
+  if (w.durationMin) parts.push(`${w.durationMin} min`);
+  if (w.distanceKm) parts.push(`~${w.distanceKm} km`);
   if (w.hrZone) parts.push(`Zone ${w.hrZone}`);
   return parts.join(" · ") || w.description;
 }
