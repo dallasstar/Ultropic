@@ -36,11 +36,11 @@ if (mode === "reset") {
   await pool.query(
     `UPDATE user_billing
      SET subscription_status = 'none', stripe_subscription_id = NULL,
-         current_period_end = NULL, updated_at = now()
+         stripe_customer_id = NULL, current_period_end = NULL, updated_at = now()
      WHERE user_id = $1`,
     [userId],
   );
-  console.log(`[billing-status] reset subscription fields for ${email}`);
+  console.log(`[billing-status] reset all Stripe fields for ${email}`);
 }
 
 const row = await pool.query(
