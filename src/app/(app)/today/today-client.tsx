@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import type { TodayView, WorkoutView } from "@/lib/training-plans/views";
 
@@ -43,10 +43,32 @@ function heroSub(w: WorkoutView) {
 export default function TodayClient({ view }: { view: TodayView }) {
   const router = useRouter();
   const [saving, setSaving] = useState(false);
+  const [retrying, setRetrying] = useState(false);
   const focus = view.today ?? view.upcoming[0] ?? null;
   const rest = view.today ? view.upcoming : view.upcoming.slice(1);
   const building =
     view.planStatus === "queued" || view.planStatus === "generating";
+  const failed =
+    view.planStatus === "generation_failed" ||
+    view.planStatus === "push_failed";
+
+  // While generating, poll so the plan appears (or flips to a failed state)
+  // without the user having to refresh manually.
+  useEffect(() => {
+    if (!building) return;
+    const id = setInterval(() => router.refresh(), 4000);
+    return () => clearInterval(id);
+  }, [building, router]);
+
+  async function retryGeneration() {
+    setRetrying(true);
+    try {
+      await fetch("/api/dashboard/training/plan/regenerate", { method: "POST" });
+      router.refresh();
+    } finally {
+      setRetrying(false);
+    }
+  }
 
   async function mark(status: "completed" | "planned") {
     if (!focus) return;
@@ -67,17 +89,41 @@ export default function TodayClient({ view }: { view: TodayView }) {
     return (
       <div className="today-view">
         <div className="empty">
-          <h2>{building ? "Building your plan…" : "No plan yet"}</h2>
-          <p>
-            {building
-              ? "Your two-week plan is generating. It will appear here shortly."
-              : "Set up your training configuration and Ultropic will build your plan."}
-          </p>
-          {!building ? (
-            <Link className="cta" href="/dashboard">
-              Set up training
-            </Link>
-          ) : null}
+          {building ? (
+            <>
+              <h2>Building your plan…</h2>
+              <p>
+                Your two-week plan is generating. It will appear here shortly.
+              </p>
+            </>
+          ) : failed ? (
+            <>
+              <h2>We hit a snag building your plan</h2>
+              <p>
+                Something went wrong while generating your plan. Your training
+                details are saved — you can try again.
+              </p>
+              <button
+                className="cta"
+                disabled={retrying}
+                onClick={() => void retryGeneration()}
+                type="button"
+              >
+                {retrying ? "Retrying…" : "Try again"}
+              </button>
+            </>
+          ) : (
+            <>
+              <h2>No plan yet</h2>
+              <p>
+                Set up your training configuration and Ultropic will build your
+                plan.
+              </p>
+              <Link className="cta" href="/dashboard">
+                Set up training
+              </Link>
+            </>
+          )}
         </div>
       </div>
     );
