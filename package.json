@@ -11,7 +11,9 @@
   },
   "dependencies": {
     "better-auth": "^1.6.11",
+    "gray-matter": "^4.0.3",
     "next": "^16.2.6",
+    "next-mdx-remote": "^6.0.0",
     "openai": "^6.39.0",
     "pg": "^8.21.0",
     "react": "^19.2.6",

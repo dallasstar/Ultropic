@@ -1,0 +1,50 @@
+import { readFileSync, readdirSync } from "node:fs";
+import { join } from "node:path";
+
+import matter from "gray-matter";
+
+// Editable marketing copy lives as .mdx files in /content/marketing.
+// Add a file there (with frontmatter) and it shows up as a page + nav link.
+const DIR = join(process.cwd(), "content", "marketing");
+
+export type MarketingMeta = {
+  slug: string;
+  title: string;
+  nav: string;
+  description: string;
+  order: number;
+};
+
+export function listMarketingPages(): MarketingMeta[] {
+  let files: string[] = [];
+  try {
+    files = readdirSync(DIR).filter((f) => f.endsWith(".mdx"));
+  } catch {
+    return [];
+  }
+  return files
+    .map((file) => {
+      const slug = file.replace(/\.mdx$/, "");
+      const { data } = matter(readFileSync(join(DIR, file), "utf8"));
+      return {
+        slug,
+        title: (data.title as string) ?? slug,
+        nav: (data.nav as string) ?? (data.title as string) ?? slug,
+        description: (data.description as string) ?? "",
+        order: typeof data.order === "number" ? data.order : 99,
+      };
+    })
+    .sort((a, b) => a.order - b.order || a.slug.localeCompare(b.slug));
+}
+
+export function getMarketingSource(slug: string): string | null {
+  // Guard against path traversal — only simple slugs.
+  if (!/^[a-z0-9-]+$/i.test(slug)) {
+    return null;
+  }
+  try {
+    return readFileSync(join(DIR, `${slug}.mdx`), "utf8");
+  } catch {
+    return null;
+  }
+}

@@ -231,7 +231,12 @@ export default function Home() {
 
       <footer className="foot">
         <span>© 2026 Ultropic</span>
-        <a href="/privacy.html">Privacy Policy</a>
+        <span className="footlinks">
+          <a href="/faq">FAQ</a>
+          <a href="/testimonials">Testimonials</a>
+          <a href="/about">About</a>
+          <a href="/privacy.html">Privacy</a>
+        </span>
       </footer>
       </div>
 
