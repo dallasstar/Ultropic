@@ -39,10 +39,11 @@ export default function MarketingLayout({
               {p.nav}
             </Link>
           ))}
-          {/* Phase 1: sign-in still lives on the home. Points to /login once
-              the auth screen is split out. */}
-          <Link className="mkt-cta" href="/">
+          <Link className="mkt-signin" href="/login">
             Sign in
+          </Link>
+          <Link className="mkt-cta" href="/login?mode=signup">
+            Start free
           </Link>
         </nav>
       </header>

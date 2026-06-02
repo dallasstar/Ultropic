@@ -23,6 +23,7 @@ export function listMarketingPages(): MarketingMeta[] {
     return [];
   }
   return files
+    .filter((file) => file !== "home.mdx") // home is the / route, not a nav page
     .map((file) => {
       const slug = file.replace(/\.mdx$/, "");
       const { data } = matter(readFileSync(join(DIR, file), "utf8"));
@@ -35,6 +36,33 @@ export function listMarketingPages(): MarketingMeta[] {
       };
     })
     .sort((a, b) => a.order - b.order || a.slug.localeCompare(b.slug));
+}
+
+export type HomeContent = {
+  hero: {
+    eyebrow: string;
+    headline: string;
+    emphasis?: string;
+    sub: string;
+    bullets: string[];
+    primaryCta: string;
+    secondaryCta: string;
+  };
+  features: { heading: string; items: { title: string; body: string }[] };
+  testimonials: { heading: string; quotes: { quote: string; who: string }[] };
+  pricing: {
+    heading: string;
+    price: string;
+    period: string;
+    note: string;
+    bullets: string[];
+  };
+  finalCta: { heading: string; sub: string; cta: string };
+};
+
+export function getHomeContent(): HomeContent {
+  const { data } = matter(readFileSync(join(DIR, "home.mdx"), "utf8"));
+  return data as HomeContent;
 }
 
 export function getMarketingSource(slug: string): string | null {
