@@ -2952,6 +2952,7 @@
   box-shadow: 0 24px 60px rgba(23, 23, 40, 0.14);
   display: block;
   height: auto;
+  margin: 0 auto;
   width: 100%;
 }
 .home-showcase-visual {
