@@ -48,8 +48,9 @@ export type HomeContent = {
     primaryCta: string;
     secondaryCta: string;
   };
+  trust: { integrations: string; note: string };
   features: { heading: string; items: { title: string; body: string }[] };
-  testimonials: { heading: string; quotes: { quote: string; who: string }[] };
+  showcase: { heading: string; sub: string };
   pricing: {
     heading: string;
     price: string;

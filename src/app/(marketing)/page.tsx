@@ -2,7 +2,6 @@ import Link from "next/link";
 
 import { getHomeContent } from "@/lib/marketing/content";
 
-// Render a headline with one emphasized word in the dawn accent.
 function Headline({ text, emphasis }: { text: string; emphasis?: string }) {
   if (!emphasis || !text.includes(emphasis)) {
     return <>{text}</>;
@@ -17,12 +16,56 @@ function Headline({ text, emphasis }: { text: string; emphasis?: string }) {
   );
 }
 
+// Product mockup: the in-app "Today" session card (rendered, not a screenshot).
+function TodayCardMock() {
+  return (
+    <div className="pm-today" aria-hidden="true">
+      <div className="pm-today-tag">TODAY · TEMPO</div>
+      <div className="pm-today-title">5 km tempo + strides</div>
+      <div className="pm-today-sub">Out before the heat — 5:10–5:20/km on the tempo block</div>
+      <div className="pm-today-badges">
+        <span className="pm-badge heat">🌡 31°C · run before 8am</span>
+        <span className="pm-badge zone">Zone 3</span>
+      </div>
+      <div className="pm-today-btn">Mark complete</div>
+    </div>
+  );
+}
+
+// Product mockup: a structured workout with per-step pace targets that syncs
+// to the watch — the differentiator made visible.
+function StructuredWorkoutMock() {
+  const steps = [
+    { cue: "Warm-up", dur: "10 min", pace: "5:45–6:00/km" },
+    { cue: "Threshold", dur: "3 min", pace: "4:15–4:20/km", hard: true },
+    { cue: "Recovery", dur: "2 min", pace: "6:00–6:15/km" },
+    { cue: "Threshold", dur: "3 min", pace: "4:15–4:20/km", hard: true },
+    { cue: "Recovery", dur: "2 min", pace: "6:00–6:15/km" },
+    { cue: "Cool-down", dur: "10 min", pace: "5:45–6:00/km" },
+  ];
+  return (
+    <div className="pm-steps" aria-hidden="true">
+      <div className="pm-steps-head">Threshold intervals</div>
+      <ul className="pm-steps-list">
+        {steps.map((s, i) => (
+          <li className={s.hard ? "pm-step hard" : "pm-step"} key={i}>
+            <span className="pm-step-cue">{s.cue}</span>
+            <span className="pm-step-dur">{s.dur}</span>
+            <span className="pm-step-pace">{s.pace}</span>
+          </li>
+        ))}
+      </ul>
+      <div className="pm-steps-foot">↓ Syncs to your Garmin · COROS · Wahoo</div>
+    </div>
+  );
+}
+
 export default function MarketingHome() {
   const c = getHomeContent();
 
   return (
     <div className="home">
-      {/* Hero */}
+      {/* Hero — copy + live product card */}
       <section className="home-hero">
         <span className="hero-glow" aria-hidden="true" />
         <svg
@@ -37,26 +80,38 @@ export default function MarketingHome() {
           />
         </svg>
         <div className="home-hero-inner">
-          <div className="eyebrow">{c.hero.eyebrow}</div>
-          <h1>
-            <Headline text={c.hero.headline} emphasis={c.hero.emphasis} />
-          </h1>
-          <p className="home-sub">{c.hero.sub}</p>
-          <ul className="herobullets">
-            {c.hero.bullets.map((b) => (
-              <li key={b}>{b}</li>
-            ))}
-          </ul>
-          <div className="home-cta">
-            <Link className="home-btn primary" href="/login?mode=signup">
-              {c.hero.primaryCta}
-            </Link>
-            <Link className="home-btn ghost" href="/login">
-              {c.hero.secondaryCta}
-            </Link>
+          <div className="home-hero-copy">
+            <div className="eyebrow">{c.hero.eyebrow}</div>
+            <h1>
+              <Headline text={c.hero.headline} emphasis={c.hero.emphasis} />
+            </h1>
+            <p className="home-sub">{c.hero.sub}</p>
+            <ul className="herobullets">
+              {c.hero.bullets.map((b) => (
+                <li key={b}>{b}</li>
+              ))}
+            </ul>
+            <div className="home-cta">
+              <Link className="home-btn primary" href="/login?mode=signup">
+                {c.hero.primaryCta}
+              </Link>
+              <Link className="home-btn ghost" href="/login">
+                {c.hero.secondaryCta}
+              </Link>
+            </div>
           </div>
+          <TodayCardMock />
         </div>
       </section>
+
+      {/* Trust bar */}
+      <div className="home-trust">
+        <span>{c.trust.integrations}</span>
+        <span className="home-trust-dot" aria-hidden="true">
+          •
+        </span>
+        <span>{c.trust.note}</span>
+      </div>
 
       {/* Features */}
       <section className="home-section">
@@ -71,20 +126,15 @@ export default function MarketingHome() {
         </div>
       </section>
 
-      {/* Testimonials teaser */}
+      {/* See it in action — product proof (replaces testimonials) */}
       <section className="home-section alt">
-        <h2 className="home-h2">{c.testimonials.heading}</h2>
-        <div className="home-quotes">
-          {c.testimonials.quotes.map((q) => (
-            <figure className="home-quote" key={q.quote}>
-              <blockquote>“{q.quote}”</blockquote>
-              <figcaption>— {q.who}</figcaption>
-            </figure>
-          ))}
+        <div className="home-showcase">
+          <div className="home-showcase-copy">
+            <h2 className="home-h2 left">{c.showcase.heading}</h2>
+            <p className="home-showcase-sub">{c.showcase.sub}</p>
+          </div>
+          <StructuredWorkoutMock />
         </div>
-        <Link className="home-link" href="/testimonials">
-          Read more stories →
-        </Link>
       </section>
 
       {/* Pricing */}
