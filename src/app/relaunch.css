@@ -2944,9 +2944,36 @@
 
 /* Responsive overrides — kept at END so they win over equal-specificity
    base rules defined later in the file (source order matters). */
+/* Editable marketing images (home.mdx) + showcase side control. */
+.home-hero-img,
+.home-showcase-img {
+  border: 1px solid var(--u-border);
+  border-radius: 16px;
+  box-shadow: 0 24px 60px rgba(23, 23, 40, 0.14);
+  display: block;
+  height: auto;
+  width: 100%;
+}
+.home-showcase-visual {
+  min-width: 0;
+}
+.home-showcase.reverse {
+  grid-template-columns: 1.1fr 0.9fr;
+}
+.home-showcase.reverse .home-showcase-copy {
+  order: 2;
+}
+.home-showcase.reverse .home-showcase-visual {
+  order: 1;
+}
 @media (max-width: 820px) {
-  .home-showcase {
+  .home-showcase,
+  .home-showcase.reverse {
     grid-template-columns: 1fr;
     gap: 24px;
+  }
+  .home-showcase.reverse .home-showcase-copy,
+  .home-showcase.reverse .home-showcase-visual {
+    order: 0;
   }
 }

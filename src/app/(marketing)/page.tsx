@@ -1,6 +1,32 @@
 import Link from "next/link";
 
-import { getHomeContent } from "@/lib/marketing/content";
+import { getHomeContent, type MarketingImage } from "@/lib/marketing/content";
+
+// Render an editable image when one is set in home.mdx, else the fallback
+// mockup. Image src/alt/width are controlled from the MDX frontmatter.
+function ImageOr({
+  image,
+  className,
+  fallback,
+}: {
+  image: MarketingImage | undefined;
+  className: string;
+  fallback: React.ReactNode;
+}) {
+  if (!image?.src) {
+    return <>{fallback}</>;
+  }
+  return (
+    // eslint-disable-next-line @next/next/no-img-element
+    <img
+      className={className}
+      src={image.src}
+      alt={image.alt ?? ""}
+      style={image.width ? { maxWidth: image.width } : undefined}
+      loading="lazy"
+    />
+  );
+}
 
 function Headline({ text, emphasis }: { text: string; emphasis?: string }) {
   if (!emphasis || !text.includes(emphasis)) {
@@ -100,7 +126,11 @@ export default function MarketingHome() {
               </Link>
             </div>
           </div>
-          <TodayCardMock />
+          <ImageOr
+            image={c.hero.image}
+            className="home-hero-img"
+            fallback={<TodayCardMock />}
+          />
         </div>
       </section>
 
@@ -128,12 +158,24 @@ export default function MarketingHome() {
 
       {/* See it in action — product proof (replaces testimonials) */}
       <section className="home-section alt">
-        <div className="home-showcase">
+        <div
+          className={
+            c.showcase.side === "left"
+              ? "home-showcase reverse"
+              : "home-showcase"
+          }
+        >
           <div className="home-showcase-copy">
             <h2 className="home-h2 left">{c.showcase.heading}</h2>
             <p className="home-showcase-sub">{c.showcase.sub}</p>
           </div>
-          <StructuredWorkoutMock />
+          <div className="home-showcase-visual">
+            <ImageOr
+              image={c.showcase.image}
+              className="home-showcase-img"
+              fallback={<StructuredWorkoutMock />}
+            />
+          </div>
         </div>
       </section>
 

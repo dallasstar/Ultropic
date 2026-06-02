@@ -38,6 +38,8 @@ export function listMarketingPages(): MarketingMeta[] {
     .sort((a, b) => a.order - b.order || a.slug.localeCompare(b.slug));
 }
 
+export type MarketingImage = { src?: string; alt?: string; width?: string };
+
 export type HomeContent = {
   hero: {
     eyebrow: string;
@@ -47,10 +49,16 @@ export type HomeContent = {
     bullets: string[];
     primaryCta: string;
     secondaryCta: string;
+    image?: MarketingImage;
   };
   trust: { integrations: string; note: string };
   features: { heading: string; items: { title: string; body: string }[] };
-  showcase: { heading: string; sub: string };
+  showcase: {
+    heading: string;
+    sub: string;
+    side?: "left" | "right";
+    image?: MarketingImage;
+  };
   pricing: {
     heading: string;
     price: string;
