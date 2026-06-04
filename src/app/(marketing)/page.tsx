@@ -2,29 +2,49 @@ import Link from "next/link";
 
 import { getHomeContent, type MarketingImage } from "@/lib/marketing/content";
 
-// Render an editable image when one is set in home.mdx, else the fallback
-// mockup. Image src/alt/width are controlled from the MDX frontmatter.
-function ImageOr({
+// Render an editable product shot when an image is set in home.mdx, else the
+// fallback mockup. Supports a phone frame, a crop ratio (to hide browser
+// chrome), and small callout chips — all from the MDX frontmatter.
+function ProductShot({
   image,
-  className,
   fallback,
 }: {
   image: MarketingImage | undefined;
-  className: string;
   fallback: React.ReactNode;
 }) {
   if (!image?.src) {
     return <>{fallback}</>;
   }
-  return (
+  const img = (
     // eslint-disable-next-line @next/next/no-img-element
-    <img
-      className={className}
-      src={image.src}
-      alt={image.alt ?? ""}
+    <img src={image.src} alt={image.alt ?? ""} loading="lazy" />
+  );
+  const framed = image.frame ? (
+    <div className="pm-frame">
+      <div
+        className="pm-screen"
+        style={
+          image.frameAspect ? { aspectRatio: image.frameAspect } : undefined
+        }
+      >
+        {img}
+      </div>
+    </div>
+  ) : (
+    img
+  );
+  return (
+    <div
+      className="pm-shot"
       style={image.width ? { maxWidth: image.width } : undefined}
-      loading="lazy"
-    />
+    >
+      {framed}
+      {(image.callouts ?? []).map((c, i) => (
+        <span className={`pm-callout c${i}`} key={c}>
+          {c}
+        </span>
+      ))}
+    </div>
   );
 }
 
@@ -126,21 +146,13 @@ export default function MarketingHome() {
               </Link>
             </div>
           </div>
-          <ImageOr
-            image={c.hero.image}
-            className="home-hero-img"
-            fallback={<TodayCardMock />}
-          />
+          <ProductShot image={c.hero.image} fallback={<TodayCardMock />} />
         </div>
       </section>
 
-      {/* Trust bar */}
+      {/* Integrations strip (commercial reassurance moved down to pricing) */}
       <div className="home-trust">
         <span>{c.trust.integrations}</span>
-        <span className="home-trust-dot" aria-hidden="true">
-          •
-        </span>
-        <span>{c.trust.note}</span>
       </div>
 
       {/* Built here, not imported — regional proof (founder story) */}
@@ -157,14 +169,17 @@ export default function MarketingHome() {
         </div>
       </section>
 
-      {/* Features */}
+      {/* How it works */}
       <section className="home-section">
-        <h2 className="home-h2">{c.features.heading}</h2>
-        <div className="home-feats">
-          {c.features.items.map((f) => (
-            <div className="home-feat" key={f.title}>
-              <h3>{f.title}</h3>
-              <p>{f.body}</p>
+        <h2 className="home-h2">{c.howItWorks.heading}</h2>
+        <div className="home-how">
+          {c.howItWorks.steps.map((s, i) => (
+            <div className="home-step" key={s.title}>
+              <span className="home-step-n">{i + 1}</span>
+              <div className="home-step-body">
+                <h3>{s.title}</h3>
+                <p>{s.body}</p>
+              </div>
             </div>
           ))}
         </div>
@@ -184,9 +199,8 @@ export default function MarketingHome() {
             <p className="home-showcase-sub">{c.showcase.sub}</p>
           </div>
           <div className="home-showcase-visual">
-            <ImageOr
+            <ProductShot
               image={c.showcase.image}
-              className="home-showcase-img"
               fallback={<StructuredWorkoutMock />}
             />
           </div>
@@ -235,6 +249,7 @@ export default function MarketingHome() {
           </Link>
           <p className="home-price-note">{c.pricing.note}</p>
         </div>
+        <p className="home-reassure">{c.trust.note}</p>
       </section>
 
       {/* From the founder */}
