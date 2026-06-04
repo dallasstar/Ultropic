@@ -78,12 +78,6 @@ export type HomeContent = {
     usLabel: string;
     rows: { label: string; them: string; us: string }[];
   };
-  founder: {
-    quote: string;
-    name: string;
-    linkLabel: string;
-    linkHref: string;
-  };
   pricing: {
     heading: string;
     price: string;
@@ -91,7 +85,6 @@ export type HomeContent = {
     note: string;
     bullets: string[];
   };
-  finalCta: { heading: string; sub: string; cta: string };
 };
 
 export function getHomeContent(): HomeContent {

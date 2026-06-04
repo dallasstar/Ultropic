@@ -101,7 +101,7 @@ function StructuredWorkoutMock() {
           </li>
         ))}
       </ul>
-      <div className="pm-steps-foot">↓ Syncs to your Garmin · COROS · Wahoo</div>
+      <div className="pm-steps-foot">↓ Syncs to your watch</div>
     </div>
   );
 }
@@ -250,28 +250,6 @@ export default function MarketingHome() {
           <p className="home-price-note">{c.pricing.note}</p>
         </div>
         <p className="home-reassure">{c.trust.note}</p>
-      </section>
-
-      {/* From the founder */}
-      <section className="home-section alt">
-        <figure className="home-founder">
-          <blockquote>“{c.founder.quote}”</blockquote>
-          <figcaption>
-            <span className="home-founder-name">{c.founder.name}</span>
-            <Link className="home-link" href={c.founder.linkHref}>
-              {c.founder.linkLabel} →
-            </Link>
-          </figcaption>
-        </figure>
-      </section>
-
-      {/* Final CTA */}
-      <section className="home-final">
-        <h2>{c.finalCta.heading}</h2>
-        <p>{c.finalCta.sub}</p>
-        <Link className="home-btn primary" href="/login?mode=signup">
-          {c.finalCta.cta}
-        </Link>
       </section>
     </div>
   );
