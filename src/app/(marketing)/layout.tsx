@@ -2,6 +2,11 @@ import Link from "next/link";
 
 import { listMarketingPages } from "@/lib/marketing/content";
 
+// Marketing pages are static, but advertise a short shared-cache lifetime so a
+// CDN/edge cache self-heals within minutes of a deploy instead of holding a
+// stale homepage. Without this, Next 16 emits s-maxage=31536000 (one year).
+export const revalidate = 300;
+
 function Mark({ size = 28 }: { size?: number }) {
   return (
     <svg width={size} height={size} viewBox="0 0 48 48" aria-hidden="true">
