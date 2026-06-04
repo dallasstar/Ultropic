@@ -2978,3 +2978,132 @@
     order: 0;
   }
 }
+
+/* ===== "Built here, not imported" — regional-proof band ===== */
+.home-built {
+  background: linear-gradient(135deg, #14152b, #241c34 55%, #2a2552);
+  color: #fff;
+  padding: 72px max(20px, calc((100vw - 820px) / 2));
+}
+.home-built-inner {
+  text-align: center;
+}
+.home-built-eyebrow {
+  color: var(--u-dawn);
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.home-built-h {
+  color: #fff;
+  font-size: 30px;
+  font-weight: 500;
+  letter-spacing: -0.01em;
+  margin: 10px 0 18px;
+}
+.home-built-body {
+  color: #e7eaf0;
+  font-size: 20px;
+  line-height: 1.55;
+  margin: 0 auto;
+  max-width: 48ch;
+}
+.home-built-attr {
+  color: #a9adbd;
+  font-size: 14px;
+  margin-top: 20px;
+}
+
+/* ===== Comparison table ===== */
+.home-compare {
+  background: #fff;
+  border: 1px solid var(--u-border);
+  border-radius: 16px;
+  box-shadow: 0 18px 50px rgba(23, 23, 40, 0.06);
+  margin: 0 auto;
+  max-width: 760px;
+  overflow: hidden;
+}
+.home-compare-row {
+  align-items: center;
+  display: grid;
+  gap: 12px;
+  grid-template-columns: 1.2fr 1fr 1fr;
+  padding: 14px 20px;
+}
+.home-compare-row + .home-compare-row {
+  border-top: 1px solid var(--u-surface);
+}
+.home-compare-row.head {
+  background: var(--u-surface);
+}
+.home-compare-row.head .home-compare-them,
+.home-compare-row.head .home-compare-us {
+  font-size: 13px;
+  font-weight: 600;
+}
+.home-compare-row.head .home-compare-us {
+  color: var(--u-teal);
+}
+.home-compare-label {
+  color: var(--u-t1);
+  font-size: 14px;
+  font-weight: 500;
+}
+.home-compare-them {
+  color: var(--u-t3);
+  font-size: 13.5px;
+}
+.home-compare-us {
+  color: var(--u-t1);
+  font-size: 13.5px;
+  font-weight: 500;
+}
+.home-compare-tick {
+  color: var(--u-teal);
+  font-weight: 700;
+}
+
+/* ===== From the founder ===== */
+.home-founder {
+  margin: 0 auto;
+  max-width: 680px;
+  text-align: center;
+}
+.home-founder blockquote {
+  color: var(--u-t1);
+  font-size: 21px;
+  font-style: italic;
+  line-height: 1.5;
+  margin: 0 0 16px;
+}
+.home-founder figcaption {
+  align-items: center;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.home-founder-name {
+  color: var(--u-t2);
+  font-size: 14px;
+  font-weight: 500;
+}
+
+@media (max-width: 640px) {
+  .home-built-body {
+    font-size: 17px;
+  }
+  .home-compare-row {
+    grid-template-columns: 1fr 1fr;
+  }
+  .home-compare-label {
+    grid-column: 1 / -1;
+  }
+  .home-compare-row.head > span:first-child {
+    display: none;
+  }
+  .home-founder blockquote {
+    font-size: 18px;
+  }
+}

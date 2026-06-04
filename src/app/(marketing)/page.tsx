@@ -143,6 +143,20 @@ export default function MarketingHome() {
         <span>{c.trust.note}</span>
       </div>
 
+      {/* Built here, not imported — regional proof (founder story) */}
+      <section className="home-built">
+        <div className="home-built-inner">
+          {c.builtHere.eyebrow ? (
+            <div className="home-built-eyebrow">{c.builtHere.eyebrow}</div>
+          ) : null}
+          <h2 className="home-built-h">{c.builtHere.heading}</h2>
+          <p className="home-built-body">{c.builtHere.body}</p>
+          {c.builtHere.attribution ? (
+            <div className="home-built-attr">— {c.builtHere.attribution}</div>
+          ) : null}
+        </div>
+      </section>
+
       {/* Features */}
       <section className="home-section">
         <h2 className="home-h2">{c.features.heading}</h2>
@@ -179,6 +193,30 @@ export default function MarketingHome() {
         </div>
       </section>
 
+      {/* Ultropic vs a typical online coach */}
+      <section className="home-section">
+        <h2 className="home-h2">{c.comparison.heading}</h2>
+        <div className="home-compare">
+          <div className="home-compare-row head">
+            <span />
+            <span className="home-compare-them">{c.comparison.themLabel}</span>
+            <span className="home-compare-us">{c.comparison.usLabel}</span>
+          </div>
+          {c.comparison.rows.map((r) => (
+            <div className="home-compare-row" key={r.label}>
+              <span className="home-compare-label">{r.label}</span>
+              <span className="home-compare-them">{r.them}</span>
+              <span className="home-compare-us">
+                <span className="home-compare-tick" aria-hidden="true">
+                  ✓
+                </span>{" "}
+                {r.us}
+              </span>
+            </div>
+          ))}
+        </div>
+      </section>
+
       {/* Pricing */}
       <section className="home-section">
         <h2 className="home-h2">{c.pricing.heading}</h2>
@@ -197,6 +235,19 @@ export default function MarketingHome() {
           </Link>
           <p className="home-price-note">{c.pricing.note}</p>
         </div>
+      </section>
+
+      {/* From the founder */}
+      <section className="home-section alt">
+        <figure className="home-founder">
+          <blockquote>“{c.founder.quote}”</blockquote>
+          <figcaption>
+            <span className="home-founder-name">{c.founder.name}</span>
+            <Link className="home-link" href={c.founder.linkHref}>
+              {c.founder.linkLabel} →
+            </Link>
+          </figcaption>
+        </figure>
       </section>
 
       {/* Final CTA */}

@@ -59,6 +59,24 @@ export type HomeContent = {
     side?: "left" | "right";
     image?: MarketingImage;
   };
+  builtHere: {
+    eyebrow?: string;
+    heading: string;
+    body: string;
+    attribution?: string;
+  };
+  comparison: {
+    heading: string;
+    themLabel: string;
+    usLabel: string;
+    rows: { label: string; them: string; us: string }[];
+  };
+  founder: {
+    quote: string;
+    name: string;
+    linkLabel: string;
+    linkHref: string;
+  };
   pricing: {
     heading: string;
     price: string;
