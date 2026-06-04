@@ -80,6 +80,7 @@ export default async function DashboardPage({
     name: profile?.name ?? session.user.name ?? "",
     email: profile?.email ?? session.user.email ?? "",
     postalCode: profile?.postalCode ?? "",
+    timezone: profile?.timezone ?? "Asia/Singapore",
   };
 
   const initialTraining: TrainingForm = {

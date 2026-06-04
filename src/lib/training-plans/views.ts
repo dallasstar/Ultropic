@@ -2,7 +2,9 @@ import { pool } from "@/lib/db";
 import {
   getTrainingConfigurationByUserId,
   getUserProfileByUserId,
+  getUserTimezone,
 } from "@/lib/dashboard/user-settings";
+import { todayInTimeZone } from "@/lib/time";
 import { getPlanWeeks, type PlanWeek } from "@/lib/training-plans/macro-store";
 import {
   getLatestTrainingPlanByUserId,
@@ -68,10 +70,6 @@ const RUNNING_TYPES = new Set([
   "threshold",
   "intervals",
 ]);
-
-function todayString() {
-  return new Date().toISOString().slice(0, 10);
-}
 
 function parseUTC(date: string) {
   return new Date(`${date}T00:00:00.000Z`);
@@ -225,12 +223,11 @@ function buildWorkoutView(
   };
 }
 
-async function buildRaceInfo(userId: string): Promise<RaceInfo> {
+async function buildRaceInfo(userId: string, today: string): Promise<RaceInfo> {
   const config = await getTrainingConfigurationByUserId(userId);
   if (!config?.raceDate) {
     return { label: null, raceDate: null, weeksToRace: null, progressPct: 0 };
   }
-  const today = todayString();
   const days = Math.round(
     (parseUTC(config.raceDate).getTime() - parseUTC(today).getTime()) /
       86_400_000,
@@ -249,7 +246,8 @@ async function buildRaceInfo(userId: string): Promise<RaceInfo> {
 }
 
 export async function getRaceInfo(userId: string) {
-  return buildRaceInfo(userId);
+  const today = todayInTimeZone(await getUserTimezone(userId));
+  return buildRaceInfo(userId, today);
 }
 
 export type MacroSummary = {
@@ -285,15 +283,16 @@ export async function getTodayView(userId: string): Promise<TodayView> {
   if (!plan) {
     return { planStatus: null, today: null, upcoming: [], macro: null };
   }
-  const today = todayString();
   const ids = plan.workouts
     .map((w) => w.completedActivityId)
     .filter((id): id is string => Boolean(id));
-  const [completed, heatMap, weeks] = await Promise.all([
+  const [completed, heatMap, weeks, tz] = await Promise.all([
     fetchActivityStats(ids),
     loadUserHeat(userId),
     getPlanWeeks(userId),
+    getUserTimezone(userId),
   ]);
+  const today = todayInTimeZone(tz);
   const views = plan.workouts.map((w) =>
     buildWorkoutView(w, today, completed, heatFor(heatMap, w.date, w.workoutType)),
   );
@@ -342,8 +341,11 @@ export async function getWeekView(
   userId: string,
   weekOffset = 0,
 ): Promise<WeekView> {
-  const plan = await getLatestTrainingPlanByUserId(userId);
-  const today = todayString();
+  const [plan, tz] = await Promise.all([
+    getLatestTrainingPlanByUserId(userId),
+    getUserTimezone(userId),
+  ]);
+  const today = todayInTimeZone(tz);
   const weekStart = addDays(mondayOf(today), weekOffset * 7);
   const weekEnd = addDays(weekStart, 6);
 
@@ -423,7 +425,7 @@ export async function getWeekView(
         w.workoutType ?? "",
       ),
   );
-  const race = await buildRaceInfo(userId);
+  const race = await buildRaceInfo(userId, today);
 
   const todayWorkout = slots.find((s) => s.isToday)?.workout ?? null;
   const coachInsight = hasMissed

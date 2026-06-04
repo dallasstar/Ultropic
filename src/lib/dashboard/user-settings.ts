@@ -1,10 +1,12 @@
 import { pool } from "@/lib/db";
+import { DEFAULT_TIMEZONE } from "@/lib/time";
 
 export type UserProfile = {
   userId: string;
   name: string | null;
   email: string | null;
   postalCode: string | null;
+  timezone: string;
   onboardingCompleted: boolean;
   createdAt: Date;
   updatedAt: Date;
@@ -29,6 +31,7 @@ type UserProfileRow = {
   name: string | null;
   email: string | null;
   postal_code: string | null;
+  timezone: string | null;
   onboarding_completed: boolean;
   created_at: Date;
   updated_at: Date;
@@ -54,6 +57,7 @@ function mapUserProfile(row: UserProfileRow): UserProfile {
     name: row.name,
     email: row.email,
     postalCode: row.postal_code,
+    timezone: row.timezone ?? DEFAULT_TIMEZONE,
     onboardingCompleted: row.onboarding_completed,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
@@ -87,7 +91,7 @@ function mapTrainingConfiguration(
 
 export async function getUserProfileByUserId(userId: string) {
   const result = await pool.query<UserProfileRow>(
-    `SELECT user_id, name, email, postal_code, onboarding_completed, created_at, updated_at
+    `SELECT user_id, name, email, postal_code, timezone, onboarding_completed, created_at, updated_at
      FROM user_profiles
      WHERE user_id = $1`,
     [userId],
@@ -106,21 +110,31 @@ export async function upsertUserProfile(
     name: string | null;
     email: string | null;
     postalCode: string | null;
+    timezone?: string | null;
   },
 ) {
   const result = await pool.query<UserProfileRow>(
-    `INSERT INTO user_profiles (user_id, name, email, postal_code)
-     VALUES ($1, $2, $3, $4)
+    `INSERT INTO user_profiles (user_id, name, email, postal_code, timezone)
+     VALUES ($1, $2, $3, $4, COALESCE($5, 'Asia/Singapore'))
      ON CONFLICT (user_id) DO UPDATE SET
        name = EXCLUDED.name,
        email = EXCLUDED.email,
        postal_code = EXCLUDED.postal_code,
+       timezone = COALESCE($5, user_profiles.timezone),
        updated_at = NOW()
-     RETURNING user_id, name, email, postal_code, onboarding_completed, created_at, updated_at`,
-    [userId, values.name, values.email, values.postalCode],
+     RETURNING user_id, name, email, postal_code, timezone, onboarding_completed, created_at, updated_at`,
+    [userId, values.name, values.email, values.postalCode, values.timezone ?? null],
   );
 
   return mapUserProfile(result.rows[0]);
+}
+
+export async function getUserTimezone(userId: string): Promise<string> {
+  const result = await pool.query<{ timezone: string | null }>(
+    `SELECT timezone FROM user_profiles WHERE user_id = $1`,
+    [userId],
+  );
+  return result.rows[0]?.timezone || DEFAULT_TIMEZONE;
 }
 
 export async function markOnboardingCompleted(userId: string) {

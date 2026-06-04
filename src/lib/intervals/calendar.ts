@@ -1,8 +1,10 @@
+import { getUserTimezone } from "@/lib/dashboard/user-settings";
 import { requireIntervalsConfig } from "@/lib/intervals/config";
 import {
   getConnectionByUserId,
   getValidAccessToken,
 } from "@/lib/intervals/connections";
+import { todayInTimeZone } from "@/lib/time";
 import type { StoredTrainingPlanWorkout } from "@/lib/training-plans/store";
 
 type IntervalsEventResponse = {
@@ -79,15 +81,12 @@ async function getCalendarContext(userId: string) {
   return { accessToken, athleteId: connection.athleteId, config };
 }
 
-function todayString() {
-  return new Date().toISOString().slice(0, 10);
-}
-
 export async function deleteFutureUltropicWorkoutsFromIntervals(values: {
   userId: string;
   workouts: StoredTrainingPlanWorkout[];
 }) {
-  const workouts = values.workouts.filter((workout) => workout.date >= todayString());
+  const cutoff = todayInTimeZone(await getUserTimezone(values.userId));
+  const workouts = values.workouts.filter((workout) => workout.date >= cutoff);
   if (workouts.length === 0) {
     return 0;
   }

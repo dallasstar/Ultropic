@@ -1,10 +1,14 @@
-import { getTrainingConfigurationByUserId } from "@/lib/dashboard/user-settings";
+import {
+  getTrainingConfigurationByUserId,
+  getUserTimezone,
+} from "@/lib/dashboard/user-settings";
 import {
   deleteFutureUltropicWorkoutsFromIntervals,
   pushTrainingPlanWorkoutsToIntervals,
 } from "@/lib/intervals/calendar";
 import { getConnectionByUserId } from "@/lib/intervals/connections";
 import { withUserLock } from "@/lib/locks";
+import { todayInTimeZone } from "@/lib/time";
 import { generateWindowWorkouts } from "@/lib/training-plans/generate";
 import { buildAthleteHistorySummary } from "@/lib/training-plans/history-summary";
 import {
@@ -21,10 +25,6 @@ import {
 } from "@/lib/training-plans/store";
 
 export const WINDOW_DAYS = 14;
-
-function todayString() {
-  return new Date().toISOString().slice(0, 10);
-}
 
 function parseUTC(date: string) {
   return new Date(`${date}T00:00:00.000Z`);
@@ -80,7 +80,7 @@ export async function detailWindow(userId: string, planId: string) {
     throw new Error("Training configuration is missing.");
   }
 
-  const start = todayString();
+  const start = todayInTimeZone(await getUserTimezone(userId));
   const end = addDays(start, WINDOW_DAYS - 1);
   const [weeks, history] = await Promise.all([
     getPlanWeeks(userId),
@@ -114,7 +114,7 @@ export async function detailWindow(userId: string, planId: string) {
  * the athlete's past calendar.
  */
 export async function publishWindow(userId: string, planId: string) {
-  const start = todayString();
+  const start = todayInTimeZone(await getUserTimezone(userId));
   const end = addDays(start, WINDOW_DAYS - 1);
 
   const windowWorkouts = await getWorkoutsInRange(userId, start, end);
@@ -148,7 +148,7 @@ export async function maybeRollForward(userId: string) {
   // Only maintain plans already on the rolling-window system.
   if (!state.publishedThrough) return;
 
-  const today = todayString();
+  const today = todayInTimeZone(await getUserTimezone(userId));
   const threshold = addDays(today, ROLL_BUFFER_DAYS);
   if (state.publishedThrough >= threshold) return; // still enough buffer
 

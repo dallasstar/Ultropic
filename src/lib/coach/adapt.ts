@@ -1,5 +1,7 @@
 import type { CoachAdaptation } from "@/lib/coach/store";
+import { getUserTimezone } from "@/lib/dashboard/user-settings";
 import { withUserLock } from "@/lib/locks";
+import { todayInTimeZone } from "@/lib/time";
 import { getPlanRollState } from "@/lib/training-plans/macro-store";
 import {
   getWorkoutByDate,
@@ -14,10 +16,6 @@ export type ProposedChange = {
   planned_distance_km: number | null;
   planned_duration_min: number | null;
 };
-
-function todayString() {
-  return new Date().toISOString().slice(0, 10);
-}
 
 function addDays(date: string, days: number) {
   const d = new Date(`${date}T00:00:00.000Z`);
@@ -47,10 +45,10 @@ export async function applyPlanAdjustments(
   userId: string,
   changes: ProposedChange[],
 ): Promise<CoachAdaptation[]> {
+  const today = todayInTimeZone(await getUserTimezone(userId));
   // Hold the per-user lock so the edits + republish are atomic with respect to
   // background generation / roll-forward (the coach's explicit edits win).
   const result = await withUserLock(userId, { blocking: true }, async () => {
-    const today = todayString();
     const windowEnd = addDays(today, WINDOW_DAYS - 1);
     const applied: CoachAdaptation[] = [];
 

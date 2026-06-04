@@ -3,6 +3,7 @@ import {
   getTrainingConfigurationByUserId,
   getUserProfileByUserId,
 } from "@/lib/dashboard/user-settings";
+import { todayInTimeZone } from "@/lib/time";
 import { getPlanWeeks } from "@/lib/training-plans/macro-store";
 import { buildAthleteHistorySummary } from "@/lib/training-plans/history-summary";
 import { getLatestTrainingPlanByUserId } from "@/lib/training-plans/store";
@@ -26,8 +27,6 @@ function formatRaceTime(totalMinutes: number | null) {
  * current fitness/recovery.
  */
 export async function buildCoachContext(userId: string): Promise<string> {
-  const today = new Date().toISOString().slice(0, 10);
-
   const [profile, config, plan, history, wellness, weeks] = await Promise.all([
     getUserProfileByUserId(userId),
     getTrainingConfigurationByUserId(userId),
@@ -47,6 +46,8 @@ export async function buildCoachContext(userId: string): Promise<string> {
     ),
     getPlanWeeks(userId),
   ]);
+
+  const today = todayInTimeZone(profile?.timezone);
 
   const lines: string[] = [];
 

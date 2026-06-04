@@ -1,4 +1,6 @@
 import { pool } from "@/lib/db";
+import { getUserTimezone } from "@/lib/dashboard/user-settings";
+import { todayInTimeZone } from "@/lib/time";
 import { getRaceInfo } from "@/lib/training-plans/views";
 
 export type FitnessPoint = {
@@ -55,7 +57,7 @@ function shortLabel(date: string) {
 }
 
 export async function getProgressView(userId: string): Promise<ProgressView> {
-  const today = new Date().toISOString().slice(0, 10);
+  const today = todayInTimeZone(await getUserTimezone(userId));
 
   const [wellnessRes, activityRes, race] = await Promise.all([
     pool.query<{

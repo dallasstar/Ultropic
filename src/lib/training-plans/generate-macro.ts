@@ -1,8 +1,12 @@
 import { createHash } from "node:crypto";
 
-import { getTrainingConfigurationByUserId } from "@/lib/dashboard/user-settings";
+import {
+  getTrainingConfigurationByUserId,
+  getUserTimezone,
+} from "@/lib/dashboard/user-settings";
 import { createOpenAIClient } from "@/lib/openai/client";
 import { getOpenAIConfig } from "@/lib/openai/config";
+import { todayInTimeZone } from "@/lib/time";
 import { buildAthleteHistorySummary } from "@/lib/training-plans/history-summary";
 import {
   getOrCreatePlanId,
@@ -102,7 +106,7 @@ export async function buildMacroPlan(userId: string): Promise<MacroResult> {
     return { ok: false, reason: "No race date set." };
   }
 
-  const today = new Date().toISOString().slice(0, 10);
+  const today = todayInTimeZone(await getUserTimezone(userId));
   const startDate = mondayOf(today);
   const raceMonday = mondayOf(training.raceDate);
   const span = Math.round(

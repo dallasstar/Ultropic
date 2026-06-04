@@ -25,7 +25,49 @@ type IntervalsStatus =
       updatedAt: string;
     };
 
-export type ProfileForm = { name: string; email: string; postalCode: string };
+export type ProfileForm = {
+  name: string;
+  email: string;
+  postalCode: string;
+  timezone: string;
+};
+
+// Zone options for the Settings → time-zone picker. Use the runtime's full IANA
+// list when available (modern browsers), else a curated SEA-first fallback.
+const FALLBACK_TIME_ZONES = [
+  "Asia/Singapore",
+  "Asia/Kuala_Lumpur",
+  "Asia/Jakarta",
+  "Asia/Bangkok",
+  "Asia/Manila",
+  "Asia/Ho_Chi_Minh",
+  "Asia/Hong_Kong",
+  "Asia/Tokyo",
+  "Asia/Seoul",
+  "Asia/Kolkata",
+  "Asia/Dubai",
+  "Australia/Perth",
+  "Australia/Sydney",
+  "Europe/London",
+  "America/New_York",
+  "America/Los_Angeles",
+  "UTC",
+];
+
+const TIME_ZONES: string[] = (() => {
+  const supported = (
+    Intl as unknown as { supportedValuesOf?: (key: string) => string[] }
+  ).supportedValuesOf;
+  try {
+    const all = supported?.("timeZone");
+    if (Array.isArray(all) && all.length > 0) {
+      return all;
+    }
+  } catch {
+    // Older runtime — fall back to the curated list.
+  }
+  return FALLBACK_TIME_ZONES;
+})();
 
 export type TrainingForm = {
   goalsDescription: string;
@@ -531,6 +573,24 @@ export default function DashboardClient({
               type="text"
               value={profile.postalCode}
             />
+          </label>
+          <label>
+            Time zone
+            <select
+              onChange={(e) =>
+                setProfile((c) => ({ ...c, timezone: e.target.value }))
+              }
+              value={profile.timezone}
+            >
+              {(TIME_ZONES.includes(profile.timezone)
+                ? TIME_ZONES
+                : [profile.timezone, ...TIME_ZONES]
+              ).map((tz) => (
+                <option key={tz} value={tz}>
+                  {tz.replace(/_/g, " ")}
+                </option>
+              ))}
+            </select>
           </label>
           {profileMsg ? <p className="note full">{profileMsg}</p> : null}
           <div className="full">
