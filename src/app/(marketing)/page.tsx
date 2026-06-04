@@ -247,9 +247,11 @@ export default function MarketingHome() {
           <Link className="home-btn primary" href="/login?mode=signup">
             {c.hero.primaryCta}
           </Link>
-          <p className="home-price-note">{c.pricing.note}</p>
+          <p className="home-price-note">
+            <strong className="home-price-note-lead">{c.pricing.note}</strong>
+            <span className="home-price-note-sub">{c.trust.note}</span>
+          </p>
         </div>
-        <p className="home-reassure">{c.trust.note}</p>
       </section>
     </div>
   );

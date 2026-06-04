@@ -2718,9 +2718,21 @@
   position: absolute;
 }
 .home-price-note {
+  margin: 16px 0 0;
+  text-align: center;
+}
+.home-price-note-lead {
+  color: var(--u-t1);
+  display: block;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+.home-price-note-sub {
   color: var(--u-t3);
+  display: block;
   font-size: 12.5px;
-  margin: 14px 0 0;
+  margin-top: 6px;
 }
 .home-final {
   background: linear-gradient(135deg, #14152b, #2a2552);
