@@ -1,0 +1,84 @@
+import { addCoachMessage } from "@/lib/coach/store";
+import { getUserTimezone } from "@/lib/dashboard/user-settings";
+import { todayInTimeZone } from "@/lib/time";
+import { getPlanWeeks, type PlanWeek } from "@/lib/training-plans/macro-store";
+import {
+  getWorkoutsInRange,
+  type StoredTrainingPlanWorkout,
+} from "@/lib/training-plans/store";
+
+const WINDOW_DAYS = 14;
+const KEY_TYPES = new Set(["long", "tempo", "threshold", "intervals"]);
+
+function addDays(date: string, days: number): string {
+  const d = new Date(`${date}T00:00:00.000Z`);
+  d.setUTCDate(d.getUTCDate() + days);
+  return d.toISOString().slice(0, 10);
+}
+
+function weekday(date: string): string {
+  return new Intl.DateTimeFormat("en", {
+    weekday: "short",
+    timeZone: "UTC",
+  }).format(new Date(`${date}T00:00:00.000Z`));
+}
+
+function cap(s: string): string {
+  return s.charAt(0).toUpperCase() + s.slice(1);
+}
+
+function sessionLine(w: StoredTrainingPlanWorkout): string {
+  const amount =
+    w.plannedDistanceKm != null
+      ? `${w.plannedDistanceKm} km`
+      : w.plannedDurationMin != null
+        ? `${w.plannedDurationMin} min`
+        : "";
+  const type = w.workoutType ? cap(w.workoutType) : "Session";
+  return `- ${weekday(w.date)}: ${type}${amount ? ` ${amount}` : ""}`;
+}
+
+/**
+ * Post a single "milestone" message into the coach thread when the plan is
+ * (re)generated or rolled forward — a plain-text summary woven from the macro
+ * week's rationale + the window's key sessions. No LLM call. Best-effort:
+ * callers wrap this so a failure never breaks generation/roll-forward.
+ */
+export async function postPlanMilestone(
+  userId: string,
+  kind: "generated" | "rolled",
+): Promise<void> {
+  const today = todayInTimeZone(await getUserTimezone(userId));
+  const end = addDays(today, WINDOW_DAYS - 1);
+  const [weeks, workouts] = await Promise.all([
+    getPlanWeeks(userId),
+    getWorkoutsInRange(userId, today, end),
+  ]);
+  if (workouts.length === 0) {
+    return;
+  }
+
+  const lines: string[] = [
+    kind === "rolled"
+      ? "I've rolled your plan forward — your next two weeks are set."
+      : "Here's your plan for the next two weeks.",
+  ];
+
+  const current: PlanWeek | undefined = weeks.find(
+    (w) => today >= w.startDate && today <= addDays(w.startDate, 6),
+  );
+  if (current) {
+    const phase = current.phase ? ` — ${cap(current.phase)} phase` : "";
+    const wk = `You're in week ${current.weekNumber} of ${weeks.length}${phase}.`;
+    lines.push(current.coachNote ? `${wk} ${current.coachNote}` : wk);
+  }
+
+  const keySessions = workouts
+    .filter((w) => w.workoutType && KEY_TYPES.has(w.workoutType))
+    .slice(0, 3);
+  if (keySessions.length > 0) {
+    lines.push("", "Key sessions ahead:", ...keySessions.map(sessionLine));
+  }
+
+  await addCoachMessage(userId, "coach", lines.join("\n"), null, null);
+}

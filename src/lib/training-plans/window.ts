@@ -1,3 +1,4 @@
+import { postPlanMilestone } from "@/lib/coach/plan-milestone";
 import {
   getTrainingConfigurationByUserId,
   getUserTimezone,
@@ -173,6 +174,7 @@ export async function maybeRollForward(userId: string) {
       }
       await detailWindow(userId, fresh.planId);
       await publishWindow(userId, fresh.planId);
+      await postPlanMilestone(userId, "rolled");
     } catch {
       // Opportunistic background maintenance — ignore failures; retry next load.
     }

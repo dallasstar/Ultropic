@@ -1,3 +1,4 @@
+import { postPlanMilestone } from "@/lib/coach/plan-milestone";
 import { getTrainingConfigurationByUserId } from "@/lib/dashboard/user-settings";
 import { syncIntervalsData } from "@/lib/intervals/sync";
 import { withUserLock } from "@/lib/locks";
@@ -48,6 +49,14 @@ export async function runPlanGeneration(userId: string, planId: string) {
           : "Failed to generate the training plan.";
       await markTrainingPlanGenerationFailed(planId, message);
       return;
+    }
+
+    // The plan content is ready — surface a milestone in the coach thread
+    // (best-effort; never fail generation on a message error).
+    try {
+      await postPlanMilestone(userId, "generated");
+    } catch {
+      // ignore — a missing milestone message must not fail generation
     }
 
     // Publishing is a separate failure mode (e.g. Intervals not linked): the
