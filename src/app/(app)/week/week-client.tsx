@@ -4,8 +4,11 @@ import Link from "next/link";
 
 import type { WeekView } from "@/lib/training-plans/views";
 
+import { useCoachPanel } from "../coach-panel-context";
+
 export default function WeekClient({ view }: { view: WeekView }) {
   const { weekOffset } = view;
+  const { openCoachPanel } = useCoachPanel();
 
   return (
     <div className="week-view">
@@ -84,6 +87,20 @@ export default function WeekClient({ view }: { view: WeekView }) {
                     </div>
                   ) : null}
                   <span className={`load ${intensity}`} />
+                  {w.status === "completed" ? (
+                    <button
+                      className="day-ask"
+                      type="button"
+                      onClick={() =>
+                        openCoachPanel({
+                          workoutId: w.id,
+                          label: `${slot.weekday} · ${w.typeLabel}`,
+                        })
+                      }
+                    >
+                      Ask coach
+                    </button>
+                  ) : null}
                 </>
               ) : (
                 <div className="rest">Rest</div>

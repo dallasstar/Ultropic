@@ -3,6 +3,7 @@ import { after } from "next/server";
 
 import { sendWelcomeIfNeeded } from "@/lib/billing/emails";
 import { getEntitlement } from "@/lib/billing/entitlement";
+import { getCoachMessages } from "@/lib/coach/store";
 import { getUserProfileByUserId } from "@/lib/dashboard/user-settings";
 import { syncIntervalsData } from "@/lib/intervals/sync";
 import { requireSession } from "@/lib/session";
@@ -33,7 +34,10 @@ export default async function AppLayout({
     redirect("/subscribe");
   }
 
-  const raceInfo = await getRaceInfo(session.user.id);
+  const [raceInfo, initialMessages] = await Promise.all([
+    getRaceInfo(session.user.id),
+    getCoachMessages(session.user.id),
+  ]);
 
   // Background refresh across the whole app: pull Intervals history (throttled),
   // reconcile completed/missed workouts, then fill any missing coach feedback.
@@ -52,6 +56,7 @@ export default async function AppLayout({
       weekLabel="In training"
       trialStatus={entitlement.status}
       trialDaysLeft={entitlement.daysLeftInTrial}
+      initialMessages={initialMessages}
     >
       {children}
     </AppShell>

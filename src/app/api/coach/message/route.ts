@@ -7,6 +7,7 @@ import {
   type CoachAdaptation,
 } from "@/lib/coach/store";
 import { buildCoachContext } from "@/lib/coach/context";
+import { buildWorkoutContext } from "@/lib/coach/workout-context";
 import { createOpenAIClient } from "@/lib/openai/client";
 import { getOpenAIConfig } from "@/lib/openai/config";
 import { requireSession } from "@/lib/session";
@@ -75,9 +76,11 @@ export async function POST(request: Request) {
   const userId = session.user.id;
 
   const body = (await request.json().catch(() => null)) as
-    | { message?: string }
+    | { message?: string; workoutId?: string }
     | null;
   const message = body?.message?.trim();
+  const workoutId =
+    typeof body?.workoutId === "string" && body.workoutId ? body.workoutId : null;
   if (!message) {
     return NextResponse.json({ error: "Message is required." }, { status: 400 });
   }
@@ -95,9 +98,10 @@ export async function POST(request: Request) {
 
   // Don't persist the user turn yet — only save it once we have a reply, so a
   // failed request never leaves an orphaned question with no answer.
-  const [context, history] = await Promise.all([
+  const [context, history, workoutContext] = await Promise.all([
     buildCoachContext(userId),
     getCoachMessages(userId, 20),
+    workoutId ? buildWorkoutContext(userId, workoutId) : Promise.resolve(null),
   ]);
 
   const input = [
@@ -119,7 +123,9 @@ export async function POST(request: Request) {
       ]
     : [];
   const tools = [...fileSearch, ADJUST_TOOL];
-  const instructions = `${COACH_INSTRUCTIONS}\n\nAthlete context:\n${context}`;
+  const instructions = workoutContext
+    ? `${COACH_INSTRUCTIONS}\n\nAthlete context:\n${context}\n\n${workoutContext}`
+    : `${COACH_INSTRUCTIONS}\n\nAthlete context:\n${context}`;
   const model = config.trainingPlanModel;
 
   const encoder = new TextEncoder();
@@ -208,12 +214,13 @@ export async function POST(request: Request) {
       const text = full.trim();
       if (text || adaptations.length) {
         // Persist the user turn + the coach reply together, only on success.
-        await addCoachMessage(userId, "user", message);
+        await addCoachMessage(userId, "user", message, null, workoutId);
         await addCoachMessage(
           userId,
           "coach",
           text || "Updated your plan.",
           adaptations.length ? adaptations : null,
+          workoutId,
         );
       }
       controller.close();

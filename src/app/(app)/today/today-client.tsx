@@ -6,6 +6,8 @@ import { useEffect, useState } from "react";
 
 import type { TodayView, WorkoutView } from "@/lib/training-plans/views";
 
+import { useCoachPanel } from "../coach-panel-context";
+
 function longDate(date: string) {
   return new Intl.DateTimeFormat("en", {
     weekday: "long",
@@ -42,6 +44,7 @@ function heroSub(w: WorkoutView) {
 
 export default function TodayClient({ view }: { view: TodayView }) {
   const router = useRouter();
+  const { openCoachPanel } = useCoachPanel();
   const [saving, setSaving] = useState(false);
   const [retrying, setRetrying] = useState(false);
   const focus = view.today ?? view.upcoming[0] ?? null;
@@ -154,6 +157,18 @@ export default function TodayClient({ view }: { view: TodayView }) {
           <div>
             {showFeedback ? <span className="clabel">Post-run feedback</span> : null}
             <p>{insight}</p>
+            <button
+              className="coach-ask"
+              type="button"
+              onClick={() =>
+                openCoachPanel({
+                  workoutId: focus.id,
+                  label: `${focus.weekday} · ${focus.typeLabel}`,
+                })
+              }
+            >
+              Ask about this run
+            </button>
           </div>
         </div>
       ) : null}

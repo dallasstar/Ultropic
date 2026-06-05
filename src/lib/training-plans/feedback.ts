@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 
+import { addCoachMessage } from "@/lib/coach/store";
 import { pool } from "@/lib/db";
 import { createOpenAIClient } from "@/lib/openai/client";
 import { getOpenAIConfig } from "@/lib/openai/config";
@@ -152,6 +153,10 @@ export async function generatePendingFeedback(
          WHERE id = $2 AND user_id = $3`,
         [text, row.id, userId],
       );
+      // Surface the feedback in the single coach thread too, linked to the
+      // workout. Once-only: this loop only selects rows with NULL feedback,
+      // and the UPDATE above clears that condition for subsequent passes.
+      await addCoachMessage(userId, "coach", text, null, row.id);
       generated += 1;
     } catch {
       // Skip this workout on error; a later pass retries it.

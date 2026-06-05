@@ -684,6 +684,20 @@ export async function getWorkoutByDate(
   return result.rowCount ? mapWorkout(result.rows[0]) : null;
 }
 
+export async function getWorkoutById(
+  userId: string,
+  id: string,
+): Promise<StoredTrainingPlanWorkout | null> {
+  const result = await pool.query<TrainingPlanWorkoutRow>(
+    `SELECT ${WORKOUT_COLUMNS}
+     FROM training_plan_workouts
+     WHERE id = $1 AND user_id = $2
+     LIMIT 1`,
+    [id, userId],
+  );
+  return result.rowCount ? mapWorkout(result.rows[0]) : null;
+}
+
 /**
  * Update a workout's coaching fields. A null argument leaves that field
  * unchanged (COALESCE), so the coach can change just what it intends to.

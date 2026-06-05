@@ -9,6 +9,10 @@ import { startCheckout } from "@/lib/billing/client";
 import type { EntitlementStatus } from "@/lib/billing/entitlement";
 import type { RaceInfo } from "@/lib/training-plans/views";
 
+import CoachPanel from "./coach-panel";
+import { CoachPanelProvider } from "./coach-panel-context";
+import type { Msg } from "./coach/use-coach-chat";
+
 export function UltropicMark({ size = 30 }: { size?: number }) {
   return (
     <svg width={size} height={size} viewBox="0 0 48 48" aria-hidden="true">
@@ -54,6 +58,7 @@ export default function AppShell({
   weekLabel,
   trialStatus,
   trialDaysLeft,
+  initialMessages,
   children,
 }: {
   userName: string;
@@ -61,6 +66,7 @@ export default function AppShell({
   weekLabel: string;
   trialStatus?: EntitlementStatus;
   trialDaysLeft?: number | null;
+  initialMessages: Msg[];
   children: React.ReactNode;
 }) {
   const pathname = usePathname();
@@ -97,6 +103,7 @@ export default function AppShell({
   const initial = (userName || "U").charAt(0).toUpperCase();
 
   return (
+    <CoachPanelProvider>
     <div className="app-root">
       <aside className="side">
         <Link className="brand" href="/today">
@@ -263,6 +270,9 @@ export default function AppShell({
           </div>
         </div>
       ) : null}
+
+      <CoachPanel initialMessages={initialMessages} />
     </div>
+    </CoachPanelProvider>
   );
 }

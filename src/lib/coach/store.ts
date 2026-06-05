@@ -11,6 +11,7 @@ export type CoachMessage = {
   role: CoachRole;
   content: string;
   adaptations: CoachAdaptation[] | null;
+  workoutId: string | null;
   createdAt: string;
 };
 
@@ -19,6 +20,7 @@ type Row = {
   role: CoachRole;
   content: string;
   adaptations: CoachAdaptation[] | null;
+  workout_id: string | null;
   created_at: Date;
 };
 
@@ -28,6 +30,7 @@ function mapRow(row: Row): CoachMessage {
     role: row.role,
     content: row.content,
     adaptations: Array.isArray(row.adaptations) ? row.adaptations : null,
+    workoutId: row.workout_id ?? null,
     createdAt: row.created_at.toISOString(),
   };
 }
@@ -37,7 +40,7 @@ export async function getCoachMessages(
   limit = 200,
 ): Promise<CoachMessage[]> {
   const result = await pool.query<Row>(
-    `SELECT id, role, content, adaptations, created_at
+    `SELECT id, role, content, adaptations, workout_id, created_at
      FROM coach_messages
      WHERE user_id = $1
      ORDER BY created_at ASC
@@ -52,17 +55,19 @@ export async function addCoachMessage(
   role: CoachRole,
   content: string,
   adaptations?: CoachAdaptation[] | null,
+  workoutId?: string | null,
 ): Promise<CoachMessage> {
   const result = await pool.query<Row>(
-    `INSERT INTO coach_messages (id, user_id, role, content, adaptations)
-     VALUES ($1, $2, $3, $4, $5::jsonb)
-     RETURNING id, role, content, adaptations, created_at`,
+    `INSERT INTO coach_messages (id, user_id, role, content, adaptations, workout_id)
+     VALUES ($1, $2, $3, $4, $5::jsonb, $6)
+     RETURNING id, role, content, adaptations, workout_id, created_at`,
     [
       randomUUID(),
       userId,
       role,
       content,
       adaptations && adaptations.length ? JSON.stringify(adaptations) : null,
+      workoutId ?? null,
     ],
   );
   return mapRow(result.rows[0]);
