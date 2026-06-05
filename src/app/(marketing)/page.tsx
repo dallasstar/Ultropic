@@ -219,12 +219,8 @@ export default function MarketingHome() {
           {c.comparison.rows.map((r) => (
             <div className="home-compare-row" key={r.label}>
               <span className="home-compare-label">{r.label}</span>
-              <span className="home-compare-them">
-                <span className="home-compare-tag">{c.comparison.themLabel}</span>
-                {r.them}
-              </span>
+              <span className="home-compare-them">{r.them}</span>
               <span className="home-compare-us">
-                <span className="home-compare-tag">{c.comparison.usLabel}</span>
                 <span className="home-compare-tick" aria-hidden="true">
                   ✓
                 </span>{" "}
