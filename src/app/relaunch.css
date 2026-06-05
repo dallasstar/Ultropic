@@ -2483,6 +2483,23 @@
   .mkt-title {
     font-size: 27px;
   }
+  .mkt-nav {
+    flex-direction: column;
+    gap: 12px;
+    padding: 14px 20px;
+  }
+  .mkt-links {
+    gap: 12px 16px;
+    justify-content: center;
+  }
+  .mkt-foot {
+    flex-direction: column;
+    gap: 10px;
+    text-align: center;
+  }
+  .mkt-foot-links {
+    justify-content: center;
+  }
 }
 
 /* ===================== Marketing home (long-scroll) ===================== */
@@ -3076,6 +3093,9 @@
   color: var(--u-teal);
   font-weight: 700;
 }
+.home-compare-tag {
+  display: none;
+}
 
 /* ===== From the founder ===== */
 .home-founder {
@@ -3107,13 +3127,33 @@
     font-size: 17px;
   }
   .home-compare-row {
-    grid-template-columns: 1fr 1fr;
+    gap: 6px;
+    grid-template-columns: 1fr;
+    padding: 16px 18px;
+  }
+  .home-compare-row.head {
+    display: none;
   }
   .home-compare-label {
-    grid-column: 1 / -1;
+    font-size: 15px;
+    margin-bottom: 6px;
   }
-  .home-compare-row.head > span:first-child {
-    display: none;
+  .home-compare-them,
+  .home-compare-us {
+    font-size: 14px;
+    line-height: 1.4;
+  }
+  .home-compare-tag {
+    color: var(--u-t3);
+    display: block;
+    font-size: 10.5px;
+    font-weight: 600;
+    letter-spacing: 0.05em;
+    margin-bottom: 1px;
+    text-transform: uppercase;
+  }
+  .home-compare-us .home-compare-tag {
+    color: var(--u-teal);
   }
   .home-founder blockquote {
     font-size: 18px;
