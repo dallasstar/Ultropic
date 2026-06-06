@@ -6,6 +6,7 @@ import { useEffect, useState } from "react";
 
 import type { TodayView, WorkoutView } from "@/lib/training-plans/views";
 
+import CoachChatIcon from "../coach-chat-icon";
 import { useCoachPanel } from "../coach-panel-context";
 import SyncNowButton from "../sync-now-button";
 
@@ -169,6 +170,7 @@ export default function TodayClient({ view }: { view: TodayView }) {
                 })
               }
             >
+              <CoachChatIcon size={15} />
               Ask about this run
             </button>
           </div>

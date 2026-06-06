@@ -4,6 +4,7 @@ import Link from "next/link";
 
 import type { WeekView } from "@/lib/training-plans/views";
 
+import CoachChatIcon from "../coach-chat-icon";
 import { useCoachPanel } from "../coach-panel-context";
 import SyncNowButton from "../sync-now-button";
 
@@ -95,6 +96,16 @@ export default function WeekClient({ view }: { view: WeekView }) {
                     <button
                       className="day-ask"
                       type="button"
+                      title={
+                        w.status === "missed"
+                          ? "Ask the coach about this missed day"
+                          : "Ask the coach about this run"
+                      }
+                      aria-label={
+                        w.status === "missed"
+                          ? "Ask the coach about this missed day"
+                          : "Ask the coach about this run"
+                      }
                       onClick={() =>
                         openCoachPanel({
                           workoutId: w.id,
@@ -102,7 +113,8 @@ export default function WeekClient({ view }: { view: WeekView }) {
                         })
                       }
                     >
-                      {w.status === "missed" ? "Missed it? Ask coach" : "Ask coach"}
+                      <CoachChatIcon size={13} />
+                      Ask
                     </button>
                   ) : null}
                 </>
