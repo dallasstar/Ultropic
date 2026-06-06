@@ -3664,6 +3664,17 @@
 .run-more:hover {
   text-decoration: underline;
 }
+.week-view .day-link {
+  color: inherit;
+  display: block;
+  text-decoration: none;
+}
+.week-view .day.clickable {
+  cursor: pointer;
+}
+.week-view .day.clickable:hover {
+  border-color: var(--u-teal);
+}
 .week-view .runs-list {
   margin-top: 22px;
 }
@@ -3671,6 +3682,11 @@
   color: var(--u-t2);
   font-size: 13px;
   font-weight: 600;
+  margin: 0 0 4px;
+}
+.week-view .runs-sub {
+  color: var(--u-t3);
+  font-size: 12px;
   margin: 0 0 10px;
 }
 .week-view .runs {

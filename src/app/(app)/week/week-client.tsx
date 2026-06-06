@@ -11,6 +11,9 @@ import SyncNowButton from "../sync-now-button";
 export default function WeekClient({ view }: { view: WeekView }) {
   const { weekOffset } = view;
   const { openCoachPanel } = useCoachPanel();
+  // Planned runs are reachable by tapping their calendar tile; this list only
+  // surfaces self-directed runs, which have no tile.
+  const otherRuns = view.runs.filter((r) => !r.matched);
 
   return (
     <div className="week-view">
@@ -52,13 +55,13 @@ export default function WeekClient({ view }: { view: WeekView }) {
         {view.slots.map((slot) => {
           const w = slot.workout;
           const intensity = w?.intensity ?? "rest";
-          return (
-            <div
-              className={`day ${slot.isToday ? "today" : ""} ${
-                w ? "" : "empty"
-              } ${w?.status === "missed" ? "missed" : ""}`}
-              key={slot.date}
-            >
+          const runHref =
+            w?.status === "completed" && w.completedActivityId
+              ? `/run/${w.completedActivityId}`
+              : null;
+
+          const body = (
+            <>
               <div className="dh">
                 <span className="dn">
                   {slot.weekday} {slot.dayNum}
@@ -92,57 +95,72 @@ export default function WeekClient({ view }: { view: WeekView }) {
                     </div>
                   ) : null}
                   <span className={`load ${intensity}`} />
-                  {w.status === "completed" || w.status === "missed" ? (
-                    <button
-                      className="day-ask"
-                      type="button"
-                      title={
-                        w.status === "missed"
-                          ? "Ask the coach about this missed day"
-                          : "Ask the coach about this run"
-                      }
-                      aria-label={
-                        w.status === "missed"
-                          ? "Ask the coach about this missed day"
-                          : "Ask the coach about this run"
-                      }
-                      onClick={() =>
-                        openCoachPanel({
-                          workoutId: w.id,
-                          label: `${slot.weekday} · ${w.typeLabel}`,
-                        })
-                      }
-                    >
-                      <CoachChatIcon size={13} />
-                      Ask
-                    </button>
-                  ) : null}
                 </>
               ) : (
                 <div className="rest">Rest</div>
               )}
+            </>
+          );
+
+          return (
+            <div
+              className={`day ${slot.isToday ? "today" : ""} ${
+                w ? "" : "empty"
+              } ${w?.status === "missed" ? "missed" : ""} ${
+                runHref ? "clickable" : ""
+              }`}
+              key={slot.date}
+            >
+              {runHref ? (
+                <Link className="day-link" href={runHref}>
+                  {body}
+                </Link>
+              ) : (
+                body
+              )}
+              {w && (w.status === "completed" || w.status === "missed") ? (
+                <button
+                  className="day-ask"
+                  type="button"
+                  title={
+                    w.status === "missed"
+                      ? "Ask the coach about this missed day"
+                      : "Ask the coach about this run"
+                  }
+                  aria-label={
+                    w.status === "missed"
+                      ? "Ask the coach about this missed day"
+                      : "Ask the coach about this run"
+                  }
+                  onClick={() =>
+                    openCoachPanel({
+                      workoutId: w.id,
+                      label: `${slot.weekday} · ${w.typeLabel}`,
+                    })
+                  }
+                >
+                  <CoachChatIcon size={13} />
+                  Ask
+                </button>
+              ) : null}
             </div>
           );
         })}
       </div>
 
-      {view.runs.length > 0 ? (
+      {otherRuns.length > 0 ? (
         <section className="runs-list">
-          <h3>Runs this week</h3>
+          <h3>Other runs this week</h3>
+          <p className="runs-sub">Runs you did outside your plan.</p>
           <div className="runs">
-            {view.runs.map((r) => (
+            {otherRuns.map((r) => (
               <Link
                 className="run-row"
                 key={r.activityId}
                 href={`/run/${r.activityId}`}
               >
                 <span className="rr-day">{r.weekday}</span>
-                <span className="rr-label">
-                  {r.label}
-                  {!r.matched ? (
-                    <span className="rr-tag">self-directed</span>
-                  ) : null}
-                </span>
+                <span className="rr-label">{r.label}</span>
                 <span className="rr-stat">
                   {r.distanceKm != null ? `${r.distanceKm.toFixed(1)} km` : ""}
                 </span>
