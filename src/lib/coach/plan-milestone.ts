@@ -80,5 +80,7 @@ export async function postPlanMilestone(
     lines.push("", "Key sessions ahead:", ...keySessions.map(sessionLine));
   }
 
+  lines.push("", "[View your plan →](/plan)");
+
   await addCoachMessage(userId, "coach", lines.join("\n"), null, null);
 }

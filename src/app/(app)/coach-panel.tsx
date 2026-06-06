@@ -153,6 +153,7 @@ export default function CoachPanel({
               showIntro
               variant="panel"
               composerSlot={chip}
+              onNavigate={closeCoachPanel}
             />
           </aside>
         </>

@@ -1572,6 +1572,14 @@
 .coach-thread .dots {
   color: var(--u-t3);
 }
+.coach-thread .coach-link {
+  color: var(--u-teal);
+  font-weight: 500;
+  text-decoration: underline;
+}
+.coach-thread .row.user .coach-link {
+  color: var(--u-teal-hi);
+}
 .coach-thread .err {
   color: var(--u-red);
   font-size: 13px;

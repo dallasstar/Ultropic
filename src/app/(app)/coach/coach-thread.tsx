@@ -1,8 +1,38 @@
 "use client";
 
+import Link from "next/link";
 import { type ReactNode, useEffect, useRef } from "react";
 
 import { type Msg, useCoachChat } from "./use-coach-chat";
+
+// Render coach text with internal markdown links: [label](/path) → <Link>.
+// Only internal paths (a single leading "/") become links; everything else
+// stays plain text, so message content can never inject an external link.
+const LINK_RE = /\[([^\]]+)\]\((\/(?!\/)[^)\s]*)\)/g;
+
+function renderContent(text: string, onNavigate?: () => void): ReactNode {
+  const parts: ReactNode[] = [];
+  let last = 0;
+  let key = 0;
+  for (const m of text.matchAll(LINK_RE)) {
+    const index = m.index ?? 0;
+    if (index > last) parts.push(text.slice(last, index));
+    parts.push(
+      <Link
+        className="coach-link"
+        href={m[2]}
+        key={`l${key++}`}
+        onClick={onNavigate}
+      >
+        {m[1]}
+      </Link>,
+    );
+    last = index + m[0].length;
+  }
+  if (parts.length === 0) return text;
+  if (last < text.length) parts.push(text.slice(last));
+  return parts;
+}
 
 const EXAMPLES = [
   "Should I race the 10km event next weekend?",
@@ -20,12 +50,14 @@ export default function CoachThread({
   showIntro = false,
   composerSlot,
   variant = "page",
+  onNavigate,
 }: {
   initialMessages: Msg[];
   getWorkoutId?: () => string | null;
   showIntro?: boolean;
   composerSlot?: ReactNode;
   variant?: "page" | "panel";
+  onNavigate?: () => void;
 }) {
   const { messages, input, setInput, sending, error, send } = useCoachChat({
     initialMessages,
@@ -62,7 +94,11 @@ export default function CoachThread({
               {m.role === "coach" ? <span className="av">U</span> : null}
               <div className="msg">
                 <div className="bubble">
-                  {m.content || <span className="dots">…</span>}
+                  {m.content ? (
+                    renderContent(m.content, onNavigate)
+                  ) : (
+                    <span className="dots">…</span>
+                  )}
                 </div>
                 {m.role === "coach" && m.adaptations?.length ? (
                   <div className="adapt">
