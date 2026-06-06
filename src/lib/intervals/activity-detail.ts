@@ -200,15 +200,15 @@ export function intervalsNeedFetch(stored: unknown): boolean {
 }
 
 /**
- * Fetch the per-rep / HR-zone breakdown for one activity and store it on the
- * row. Bounded by the caller (feedback runs ≤5/pass). Returns the parsed
- * summary, or null when the detail can't be fetched (caller falls back to
- * aggregates — the feature degrades gracefully, never breaks).
+ * Fetch the raw `?intervals=true` detail payload for one activity. Returns null
+ * when Intervals isn't linked or the request fails (caller degrades to
+ * aggregates). Kept separate from parsing/storage so a debug endpoint can
+ * inspect the raw shape.
  */
-export async function fetchAndStoreActivityIntervals(
+export async function fetchActivityIntervalsRaw(
   userId: string,
   activityId: string,
-): Promise<ActivityIntervals | null> {
+): Promise<Record<string, unknown> | null> {
   const config = requireIntervalsConfig();
   const accessToken = await getValidAccessToken(userId);
   if (!accessToken) {
@@ -240,6 +240,23 @@ export async function fetchAndStoreActivityIntervals(
     | Record<string, unknown>
     | null;
   if (!payload || typeof payload !== "object") {
+    return null;
+  }
+  return payload;
+}
+
+/**
+ * Fetch the per-rep / HR-zone breakdown for one activity and store it on the
+ * row. Bounded by the caller (feedback runs ≤5/pass). Returns the parsed
+ * summary, or null when the detail can't be fetched (caller falls back to
+ * aggregates — the feature degrades gracefully, never breaks).
+ */
+export async function fetchAndStoreActivityIntervals(
+  userId: string,
+  activityId: string,
+): Promise<ActivityIntervals | null> {
+  const payload = await fetchActivityIntervalsRaw(userId, activityId);
+  if (!payload) {
     return null;
   }
 
