@@ -579,7 +579,13 @@
   border: 1px solid var(--u-border);
   border-radius: 11px;
   border-top: 3px solid var(--u-t3);
+  color: inherit;
+  display: block;
   padding: 10px;
+  text-decoration: none;
+}
+.today-view .chip:hover {
+  box-shadow: 0 0 0 1px var(--u-teal);
 }
 .today-view .chip.i-easy {
   border-top-color: var(--u-teal);

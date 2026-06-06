@@ -309,11 +309,15 @@ export default function TodayClient({ view }: { view: TodayView }) {
           <h3>Rest of the plan</h3>
           <div className="strip">
             {rest.map((d) => (
-              <div className={`chip i-${d.intensity}`} key={d.id}>
+              <Link
+                className={`chip i-${d.intensity}`}
+                key={d.id}
+                href={`/workout/${d.id}`}
+              >
                 <div className="cd">{shortDate(d.date)}</div>
                 <div className="ct">{d.typeLabel}</div>
                 <div className="cm">{d.distanceKm ? `${d.distanceKm} km` : "—"}</div>
-              </div>
+              </Link>
             ))}
           </div>
         </section>
