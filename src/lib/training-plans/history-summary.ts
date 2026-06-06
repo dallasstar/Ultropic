@@ -1,4 +1,6 @@
+import { formatPace } from "@/lib/coach/session-format";
 import { pool } from "@/lib/db";
+import type { ActivityIntervals } from "@/lib/intervals/activity-detail";
 
 type ActivityRow = {
   start_date: string | Date;
@@ -7,7 +9,9 @@ type ActivityRow = {
   moving_time_s: number | null;
   total_elevation_gain_m: string | number | null;
   average_heartrate: number | null;
+  max_heartrate: number | null;
   average_pace_s_per_km: string | number | null;
+  intervals: ActivityIntervals | null;
 };
 
 type WellnessRow = {
@@ -32,12 +36,6 @@ function toDateString(value: string | Date) {
   return value instanceof Date ? value.toISOString().slice(0, 10) : value;
 }
 
-function formatPace(secondsPerKm: number) {
-  const minutes = Math.floor(secondsPerKm / 60);
-  const seconds = Math.round(secondsPerKm % 60);
-  return `${minutes}:${seconds.toString().padStart(2, "0")}/km`;
-}
-
 function weekIndex(dateString: string, today: Date) {
   const date = new Date(`${dateString}T00:00:00.000Z`);
   const diffDays = Math.floor(
@@ -56,7 +54,8 @@ export async function buildAthleteHistorySummary(
   const [activitiesResult, fitnessResult, recoveryResult] = await Promise.all([
     pool.query<ActivityRow>(
       `SELECT start_date, type, distance_m, moving_time_s,
-              total_elevation_gain_m, average_heartrate, average_pace_s_per_km
+              total_elevation_gain_m, average_heartrate, max_heartrate,
+              average_pace_s_per_km, intervals
        FROM intervals_activities
        WHERE user_id = $1 AND start_date >= CURRENT_DATE - $2::int
        ORDER BY start_date DESC`,
@@ -89,30 +88,76 @@ export async function buildAthleteHistorySummary(
   }
 
   const today = new Date();
+
+  // Pre-compute per-activity figures + thresholds used to classify intensity.
+  const records = activities.map((row) => ({
+    row,
+    distanceKm: (num(row.distance_m) ?? 0) / 1000,
+    paceSPerKm: num(row.average_pace_s_per_km),
+    maxHr: row.max_heartrate,
+    iv: row.intervals,
+  }));
+
+  // Athlete's observed peak HR (noise-filtered) → relative hard-effort cutoff,
+  // used only when an activity has no parsed interval detail.
+  const plausibleMaxHrs = records
+    .map((r) => r.maxHr)
+    .filter((h): h is number => h != null && h >= 120 && h <= 215);
+  const observedMaxHr = plausibleMaxHrs.length
+    ? Math.max(...plausibleMaxHrs)
+    : null;
+  // Long run = clearly longer than this athlete's typical session.
+  const distances = records
+    .map((r) => r.distanceKm)
+    .filter((d) => d > 0)
+    .sort((a, b) => a - b);
+  const medianDistance = distances.length
+    ? distances[Math.floor(distances.length / 2)]
+    : 0;
+  const longThresholdKm = Math.max(12, medianDistance * 1.5);
+
   const weeklyKm = new Map<number, number>();
   let longestRunKm = 0;
-  let paceSum = 0;
-  let paceCount = 0;
-  let hrSum = 0;
-  let hrCount = 0;
+  let easyCount = 0;
+  let qualityCount = 0;
+  let longCount = 0;
+  let easyPaceSum = 0;
+  let easyPaceCount = 0;
+  let easyHrSum = 0;
+  let easyHrCount = 0;
 
-  for (const row of activities) {
-    const distanceKm = (num(row.distance_m) ?? 0) / 1000;
-    const week = weekIndex(toDateString(row.start_date), today);
+  for (const r of records) {
+    const week = weekIndex(toDateString(r.row.start_date), today);
     if (week >= 0 && week < 8) {
-      weeklyKm.set(week, (weeklyKm.get(week) ?? 0) + distanceKm);
+      weeklyKm.set(week, (weeklyKm.get(week) ?? 0) + r.distanceKm);
     }
-    if (distanceKm > longestRunKm) {
-      longestRunKm = distanceKm;
+    if (r.distanceKm > longestRunKm) {
+      longestRunKm = r.distanceKm;
     }
-    const pace = num(row.average_pace_s_per_km);
-    if (pace && pace > 0) {
-      paceSum += pace;
-      paceCount += 1;
-    }
-    if (row.average_heartrate) {
-      hrSum += row.average_heartrate;
-      hrCount += 1;
+
+    // Prefer the parsed interval detail (reliable); otherwise fall back to a
+    // relative max-HR cutoff. Pace alone is too noisy to call "hard".
+    const isQuality = r.iv
+      ? r.iv.repCount >= 2 || (r.iv.hardZoneSecs ?? 0) >= 300
+      : r.maxHr != null &&
+        observedMaxHr != null &&
+        r.maxHr >= 0.9 * observedMaxHr;
+    const isLong = !isQuality && r.distanceKm >= longThresholdKm;
+
+    if (isQuality) {
+      qualityCount += 1;
+    } else if (isLong) {
+      longCount += 1;
+    } else {
+      easyCount += 1;
+      if (r.paceSPerKm && r.paceSPerKm > 0) {
+        easyPaceSum += r.paceSPerKm;
+        easyPaceCount += 1;
+      }
+      if (r.row.average_heartrate) {
+        easyHrSum += r.row.average_heartrate;
+        easyHrCount += 1;
+      }
     }
   }
 
@@ -134,11 +179,23 @@ export async function buildAthleteHistorySummary(
   if (longestRunKm > 0) {
     lines.push(`Longest recent run: ${longestRunKm.toFixed(1)}km.`);
   }
-  if (paceCount > 0) {
-    lines.push(`Typical pace across sessions: ${formatPace(paceSum / paceCount)}.`);
+
+  lines.push(
+    `Session mix: ${easyCount} easy, ${qualityCount} quality/interval, ${longCount} long.`,
+  );
+  if (easyPaceCount > 0) {
+    const easyPace = formatPace(easyPaceSum / easyPaceCount);
+    if (easyPace) {
+      lines.push(`Easy-run pace averages ${easyPace}.`);
+    }
   }
-  if (hrCount > 0) {
-    lines.push(`Average heart rate across sessions: ${Math.round(hrSum / hrCount)} bpm.`);
+  if (easyHrCount > 0) {
+    lines.push(`Easy-run average HR ${Math.round(easyHrSum / easyHrCount)} bpm.`);
+  }
+  if (qualityCount > 0) {
+    lines.push(
+      "The athlete is doing structured/quality work — plan and adjust for real intensity, not just weekly volume.",
+    );
   }
 
   if (fitness) {
