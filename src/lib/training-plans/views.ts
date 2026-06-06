@@ -4,6 +4,7 @@ import {
   getUserProfileByUserId,
   getUserTimezone,
 } from "@/lib/dashboard/user-settings";
+import { buildRunDetail, type RunDetailView } from "@/lib/runs/detail";
 import { todayInTimeZone } from "@/lib/time";
 import { getPlanWeeks, type PlanWeek } from "@/lib/training-plans/macro-store";
 import {
@@ -53,6 +54,7 @@ export type WorkoutView = {
   heatPaceAdjustSecPerKm: number | null;
   coachFeedback: string | null;
   completed: CompletedStats | null;
+  completedActivityId: string | null;
 };
 
 export type RaceInfo = {
@@ -220,6 +222,7 @@ function buildWorkoutView(
     completed: workout.completedActivityId
       ? (completed.get(workout.completedActivityId) ?? null)
       : null,
+    completedActivityId: workout.completedActivityId ?? null,
   };
 }
 
@@ -276,12 +279,19 @@ export type TodayView = {
   today: WorkoutView | null;
   upcoming: WorkoutView[];
   macro: MacroSummary | null;
+  todayRunDetail: RunDetailView | null;
 };
 
 export async function getTodayView(userId: string): Promise<TodayView> {
   const plan = await getLatestTrainingPlanByUserId(userId);
   if (!plan) {
-    return { planStatus: null, today: null, upcoming: [], macro: null };
+    return {
+      planStatus: null,
+      today: null,
+      upcoming: [],
+      macro: null,
+      todayRunDetail: null,
+    };
   }
   const ids = plan.workouts
     .map((w) => w.completedActivityId)
@@ -297,11 +307,20 @@ export async function getTodayView(userId: string): Promise<TodayView> {
     buildWorkoutView(w, today, completed, heatFor(heatMap, w.date, w.workoutType)),
   );
 
+  const todayView = views.find((v) => v.isToday) ?? null;
+  const todayRunDetail =
+    todayView?.status === "completed" && todayView.completedActivityId
+      ? await buildRunDetail(userId, todayView.completedActivityId, {
+          fetchIfMissing: true,
+        })
+      : null;
+
   return {
     planStatus: plan.plan.status,
-    today: views.find((v) => v.isToday) ?? null,
+    today: todayView,
     upcoming: views.filter((v) => v.date > today).slice(0, 6),
     macro: buildMacroSummary(weeks, today),
+    todayRunDetail,
   };
 }
 
@@ -316,6 +335,16 @@ export type WeekSlot = {
   workout: WorkoutView | null;
 };
 
+export type RunListItem = {
+  activityId: string;
+  date: string;
+  weekday: string;
+  label: string;
+  distanceKm: number | null;
+  pace: string | null;
+  matched: boolean;
+};
+
 export type WeekView = {
   planStatus: TrainingPlanStatus | null;
   weekOffset: number;
@@ -325,7 +354,50 @@ export type WeekView = {
   coachInsight: { tone: "teal" | "amber"; text: string } | null;
   stats: WeekStat[];
   macro: MacroSummary | null;
+  runs: RunListItem[];
 };
+
+async function fetchWeekRuns(
+  userId: string,
+  weekStart: string,
+  weekEnd: string,
+  matchedIds: Set<string>,
+): Promise<RunListItem[]> {
+  const result = await pool.query<{
+    id: string;
+    start_date: string | Date;
+    type: string | null;
+    name: string | null;
+    distance_m: string | null;
+    average_pace_s_per_km: string | null;
+  }>(
+    `SELECT id, start_date, type, name, distance_m, average_pace_s_per_km
+     FROM intervals_activities
+     WHERE user_id = $1
+       AND start_date >= $2 AND start_date <= $3
+       AND (type IS NULL OR type ILIKE '%run%')
+     ORDER BY start_date DESC, distance_m DESC NULLS LAST`,
+    [userId, weekStart, weekEnd],
+  );
+  return result.rows.map((r) => {
+    const date = r.start_date instanceof Date
+      ? r.start_date.toISOString().slice(0, 10)
+      : r.start_date;
+    const distM = r.distance_m === null ? null : Number(r.distance_m);
+    return {
+      activityId: r.id,
+      date,
+      weekday: weekdayLabel(date),
+      label: r.name?.trim() || typeLabel(r.type) || "Run",
+      distanceKm: distM === null ? null : distM / 1000,
+      pace:
+        r.average_pace_s_per_km === null
+          ? null
+          : `${formatPaceValue(Number(r.average_pace_s_per_km))}/km`,
+      matched: matchedIds.has(r.id),
+    };
+  });
+}
 
 function formatRange(start: string, end: string) {
   const fmt = (d: string) =>
@@ -384,6 +456,7 @@ export async function getWeekView(
       coachInsight: null,
       stats: [],
       macro: null,
+      runs: await fetchWeekRuns(userId, weekStart, weekEnd, new Set()),
     };
   }
 
@@ -397,6 +470,13 @@ export async function getWeekView(
   ]);
   const byDate = new Map(plan.workouts.map((w) => [w.date, w]));
   const slots = buildSlots(completed, byDate, heatMap);
+
+  const matchedIds = new Set(
+    plan.workouts
+      .map((w) => w.completedActivityId)
+      .filter((id): id is string => Boolean(id)),
+  );
+  const runs = await fetchWeekRuns(userId, weekStart, weekEnd, matchedIds);
 
   const plannedKm = slots.reduce(
     (sum, s) => sum + (s.workout?.distanceKm ?? 0),
@@ -473,5 +553,6 @@ export async function getWeekView(
     coachInsight,
     stats,
     macro: buildMacroSummary(weeks, today),
+    runs,
   };
 }

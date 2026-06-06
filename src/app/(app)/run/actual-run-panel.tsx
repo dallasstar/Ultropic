@@ -1,0 +1,86 @@
+import { formatPace } from "@/lib/coach/session-format";
+import type { RunDetailActual } from "@/lib/runs/detail";
+
+// Presentational: the actual recorded run — summary stats + lap-by-lap table.
+// No client/server-only deps, so it renders inline on Today and on /run/[id].
+
+function dur(seconds: number | null): string {
+  if (!seconds || seconds <= 0) return "—";
+  const m = Math.floor(seconds / 60);
+  const s = Math.round(seconds % 60);
+  if (m === 0) return `${s}s`;
+  return s === 0 ? `${m}:00` : `${m}:${s.toString().padStart(2, "0")}`;
+}
+
+function dist(meters: number | null): string {
+  if (!meters || meters <= 0) return "—";
+  return meters >= 1000 ? `${(meters / 1000).toFixed(2)} km` : `${Math.round(meters)} m`;
+}
+
+export default function ActualRunPanel({
+  actual,
+  heading = "What you actually did",
+  showStats = true,
+}: {
+  actual: RunDetailActual;
+  heading?: string;
+  showStats?: boolean;
+}) {
+  const stats: { k: string; v: string }[] = [];
+  if (actual.distanceKm != null)
+    stats.push({ k: "Distance", v: `${actual.distanceKm.toFixed(2)} km` });
+  if (actual.durationMin != null)
+    stats.push({ k: "Time", v: `${actual.durationMin} min` });
+  if (actual.avgPace) stats.push({ k: "Avg pace", v: actual.avgPace });
+  if (actual.avgHr != null) stats.push({ k: "Avg HR", v: `${actual.avgHr} bpm` });
+  if (actual.maxHr != null) stats.push({ k: "Max HR", v: `${actual.maxHr} bpm` });
+  if (actual.hardZoneSecs)
+    stats.push({ k: "Hard HR zones", v: dur(actual.hardZoneSecs) });
+  if (actual.load != null) stats.push({ k: "Load", v: String(actual.load) });
+
+  return (
+    <div className="run-panel actual">
+      <div className="run-panel-h">{heading}</div>
+      {showStats && stats.length > 0 ? (
+        <div className="run-stats">
+          {stats.map((s) => (
+            <div className="run-stat" key={s.k}>
+              <span className="rv">{s.v}</span>
+              <span className="rk">{s.k}</span>
+            </div>
+          ))}
+        </div>
+      ) : null}
+      {actual.laps.length > 0 ? (
+        <table className="run-laps">
+          <thead>
+            <tr>
+              <th>#</th>
+              <th>Dist</th>
+              <th>Time</th>
+              <th>Pace</th>
+              <th>HR</th>
+              <th>Max</th>
+            </tr>
+          </thead>
+          <tbody>
+            {actual.laps.map((l, i) => (
+              <tr key={i}>
+                <td className="lx">{l.label || i + 1}</td>
+                <td>{dist(l.distanceM)}</td>
+                <td>{dur(l.movingTimeS)}</td>
+                <td>{formatPace(l.paceSPerKm) ?? "—"}</td>
+                <td>{l.avgHr ?? "—"}</td>
+                <td>{l.maxHr ?? "—"}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      ) : (
+        <p className="run-empty">
+          Lap-by-lap detail isn’t available for this run yet.
+        </p>
+      )}
+    </div>
+  );
+}

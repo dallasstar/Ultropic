@@ -8,6 +8,7 @@ import type { TodayView, WorkoutView } from "@/lib/training-plans/views";
 
 import CoachChatIcon from "../coach-chat-icon";
 import { useCoachPanel } from "../coach-panel-context";
+import ActualRunPanel from "../run/actual-run-panel";
 import SyncNowButton from "../sync-now-button";
 
 function longDate(date: string) {
@@ -288,6 +289,19 @@ export default function TodayClient({ view }: { view: TodayView }) {
           ) : null}
         </div>
       </div>
+
+      {view.todayRunDetail && view.todayRunDetail.actual.laps.length > 0 ? (
+        <section className="run-inline">
+          <ActualRunPanel
+            actual={view.todayRunDetail.actual}
+            heading="Your run, segment by segment"
+            showStats={false}
+          />
+          <Link className="run-more" href={`/run/${view.todayRunDetail.activityId}`}>
+            View full run details →
+          </Link>
+        </section>
+      ) : null}
 
       {rest.length > 0 ? (
         <section className="rest">

@@ -126,6 +126,36 @@ export default function WeekClient({ view }: { view: WeekView }) {
         })}
       </div>
 
+      {view.runs.length > 0 ? (
+        <section className="runs-list">
+          <h3>Runs this week</h3>
+          <div className="runs">
+            {view.runs.map((r) => (
+              <Link
+                className="run-row"
+                key={r.activityId}
+                href={`/run/${r.activityId}`}
+              >
+                <span className="rr-day">{r.weekday}</span>
+                <span className="rr-label">
+                  {r.label}
+                  {!r.matched ? (
+                    <span className="rr-tag">self-directed</span>
+                  ) : null}
+                </span>
+                <span className="rr-stat">
+                  {r.distanceKm != null ? `${r.distanceKm.toFixed(1)} km` : ""}
+                </span>
+                <span className="rr-stat">{r.pace ?? ""}</span>
+                <span className="rr-go" aria-hidden="true">
+                  →
+                </span>
+              </Link>
+            ))}
+          </div>
+        </section>
+      ) : null}
+
       {view.stats.length > 0 ? (
         <div className="stats">
           {view.stats.map((s) => (
