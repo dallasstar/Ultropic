@@ -2,10 +2,10 @@ import type { ActivityIntervals } from "@/lib/intervals/activity-detail";
 import type { WorkoutSegment } from "@/lib/training-plans/store";
 
 // Shared renderers for the planned structure (what we prescribed) and the actual
-// per-rep breakdown (what the watch recorded), used by both post-run feedback
+// lap-by-lap breakdown (what the watch recorded), used by both post-run feedback
 // and the focused coach chat so they describe a session the same way.
 
-const MAX_REP_LINES = 10;
+const MAX_SPLIT_LINES = 16;
 
 export function formatPace(seconds: number | null | undefined): string | null {
   if (!seconds || !Number.isFinite(seconds) || seconds <= 0) {
@@ -67,9 +67,10 @@ export function renderPlannedStructure(
 }
 
 /**
- * Render the actual per-rep breakdown from the watch: detected work reps with
- * pace + HR, max HR, and time in the hardest HR zones. Returns [] when there is
- * no usable interval detail (caller then falls back to session averages).
+ * Render the actual lap-by-lap splits from the watch plus intensity signals (max
+ * HR, time in hard HR zones), so the coach can read the structure from the
+ * pace+HR pattern itself rather than trusting an unreliable work/recovery tag.
+ * Returns [] when there is no usable detail (caller falls back to averages).
  */
 export function renderActualIntervals(
   iv: ActivityIntervals | null | undefined,
@@ -79,26 +80,16 @@ export function renderActualIntervals(
   }
 
   const out: string[] = [];
+  const laps = Array.isArray(iv.laps) ? iv.laps : [];
 
-  // Per-rep breakdown — only when there is genuine detected structure, so we
-  // never dump plain 1km auto-splits of a steady run as if they were reps.
-  if (iv.repCount > 0) {
-    const workLaps = iv.laps.filter((l) => l.work);
-    const recoveryCount = iv.laps.length - workLaps.length;
-    const range =
-      iv.workPaceMinSPerKm && iv.workPaceMaxSPerKm
-        ? ` at ${formatPace(iv.workPaceMinSPerKm)}–${formatPace(iv.workPaceMaxSPerKm)}`
-        : "";
-    out.push("Actual interval breakdown (recorded by the watch):");
+  // Show splits only when there is more than one — a single lap is just a
+  // steady run, where the splits add nothing over the session averages.
+  if (laps.length > 1) {
     out.push(
-      `- ${iv.repCount} work rep${iv.repCount === 1 ? "" : "s"}${range}` +
-        (recoveryCount > 0
-          ? `, ${recoveryCount} recovery/easy segment${recoveryCount === 1 ? "" : "s"}.`
-          : "."),
+      "Lap-by-lap splits recorded by the watch (warm-up, reps and recoveries — read the structure from the pace + HR pattern; do not judge the session by its overall average pace):",
     );
-
-    const repsToShow = workLaps.slice(0, MAX_REP_LINES);
-    repsToShow.forEach((lap, i) => {
+    const shown = laps.slice(0, MAX_SPLIT_LINES);
+    shown.forEach((lap, i) => {
       const bits = [
         formatDistance(lap.distanceM),
         formatDuration(lap.movingTimeS),
@@ -108,11 +99,10 @@ export function renderActualIntervals(
         lap.avgHr != null
           ? ` (HR ${lap.avgHr}${lap.maxHr != null ? `/${lap.maxHr} max` : ""})`
           : "";
-      const label = lap.label || `Rep ${i + 1}`;
-      out.push(`- ${label}: ${bits.join(", ") || "—"}${hr}`);
+      out.push(`- Split ${i + 1}: ${bits.join(", ") || "—"}${hr}`);
     });
-    if (workLaps.length > repsToShow.length) {
-      out.push(`- (+${workLaps.length - repsToShow.length} more reps)`);
+    if (laps.length > shown.length) {
+      out.push(`- (+${laps.length - shown.length} more splits)`);
     }
   }
 

@@ -138,7 +138,7 @@ export async function buildAthleteHistorySummary(
     // Prefer the parsed interval detail (reliable); otherwise fall back to a
     // relative max-HR cutoff. Pace alone is too noisy to call "hard".
     const isQuality = r.iv
-      ? r.iv.repCount >= 2 || (r.iv.hardZoneSecs ?? 0) >= 300
+      ? (r.iv.hardZoneSecs ?? 0) >= 300 || r.iv.hardLapCount >= 2
       : r.maxHr != null &&
         observedMaxHr != null &&
         r.maxHr >= 0.9 * observedMaxHr;
