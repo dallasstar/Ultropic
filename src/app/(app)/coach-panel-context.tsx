@@ -28,11 +28,19 @@ function coachCount(msgs: Msg[]): number {
 
 // Panel/UI state — changes rarely, so consumers like Today/Week (which only
 // need openCoachPanel) don't re-render while a reply streams.
+export type CoachFocus = {
+  workoutId?: string | null;
+  activityId?: string | null;
+};
+
 type PanelValue = {
   open: boolean;
   workoutId: string | null;
+  activityId: string | null;
   label: string | null;
-  openCoachPanel: (target?: { workoutId?: string; label?: string }) => void;
+  openCoachPanel: (
+    target?: { workoutId?: string; activityId?: string; label?: string },
+  ) => void;
   closeCoachPanel: () => void;
   clearFocus: () => void;
 };
@@ -43,7 +51,7 @@ type ThreadValue = {
   messages: Msg[];
   sending: boolean;
   error: string;
-  send: (text: string, workoutId?: string | null) => Promise<void>;
+  send: (text: string, focus?: CoachFocus) => Promise<void>;
 };
 
 const PanelContext = createContext<PanelValue | null>(null);
@@ -58,6 +66,7 @@ export function CoachPanelProvider({
 }) {
   const [open, setOpen] = useState(false);
   const [workoutId, setWorkoutId] = useState<string | null>(null);
+  const [activityId, setActivityId] = useState<string | null>(null);
   const [label, setLabel] = useState<string | null>(null);
   const [messages, setMessages] = useState<Msg[]>(initialMessages);
   const [sending, setSending] = useState(false);
@@ -74,8 +83,9 @@ export function CoachPanelProvider({
   const sendingRef = useRef(false);
 
   const openCoachPanel = useCallback(
-    (target?: { workoutId?: string; label?: string }) => {
+    (target?: { workoutId?: string; activityId?: string; label?: string }) => {
       setWorkoutId(target?.workoutId ?? null);
+      setActivityId(target?.activityId ?? null);
       setLabel(target?.label ?? null);
       setOpen(true);
     },
@@ -84,11 +94,12 @@ export function CoachPanelProvider({
   const closeCoachPanel = useCallback(() => setOpen(false), []);
   const clearFocus = useCallback(() => {
     setWorkoutId(null);
+    setActivityId(null);
     setLabel(null);
   }, []);
 
   const send = useCallback(
-    async (text: string, focusWorkoutId?: string | null) => {
+    async (text: string, focus?: CoachFocus) => {
       const message = text.trim();
       if (!message || sendingRef.current) return;
       sendingRef.current = true;
@@ -106,9 +117,11 @@ export function CoachPanelProvider({
         const res = await fetch("/api/coach/message", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(
-            focusWorkoutId ? { message, workoutId: focusWorkoutId } : { message },
-          ),
+          body: JSON.stringify({
+            message,
+            ...(focus?.workoutId ? { workoutId: focus.workoutId } : {}),
+            ...(focus?.activityId ? { activityId: focus.activityId } : {}),
+          }),
         });
         if (!res.ok || !res.body) {
           const payload = (await res.json().catch(() => null)) as
@@ -188,12 +201,21 @@ export function CoachPanelProvider({
     () => ({
       open,
       workoutId,
+      activityId,
       label,
       openCoachPanel,
       closeCoachPanel,
       clearFocus,
     }),
-    [open, workoutId, label, openCoachPanel, closeCoachPanel, clearFocus],
+    [
+      open,
+      workoutId,
+      activityId,
+      label,
+      openCoachPanel,
+      closeCoachPanel,
+      clearFocus,
+    ],
   );
   const threadValue = useMemo(
     () => ({ messages, sending, error, send }),

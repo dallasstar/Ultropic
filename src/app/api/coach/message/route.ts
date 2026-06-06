@@ -7,7 +7,10 @@ import {
   type CoachAdaptation,
 } from "@/lib/coach/store";
 import { buildCoachContext } from "@/lib/coach/context";
-import { buildWorkoutContext } from "@/lib/coach/workout-context";
+import {
+  buildActivityContext,
+  buildWorkoutContext,
+} from "@/lib/coach/workout-context";
 import { syncIntervalsData } from "@/lib/intervals/sync";
 import { createOpenAIClient } from "@/lib/openai/client";
 import { getOpenAIConfig } from "@/lib/openai/config";
@@ -78,11 +81,15 @@ export async function POST(request: Request) {
   const userId = session.user.id;
 
   const body = (await request.json().catch(() => null)) as
-    | { message?: string; workoutId?: string }
+    | { message?: string; workoutId?: string; activityId?: string }
     | null;
   const message = body?.message?.trim();
   const workoutId =
     typeof body?.workoutId === "string" && body.workoutId ? body.workoutId : null;
+  const activityId =
+    typeof body?.activityId === "string" && body.activityId
+      ? body.activityId
+      : null;
   if (!message) {
     return NextResponse.json({ error: "Message is required." }, { status: 400 });
   }
@@ -114,7 +121,11 @@ export async function POST(request: Request) {
   const [context, history, workoutContext] = await Promise.all([
     buildCoachContext(userId),
     getCoachMessages(userId, 20),
-    workoutId ? buildWorkoutContext(userId, workoutId) : Promise.resolve(null),
+    workoutId
+      ? buildWorkoutContext(userId, workoutId)
+      : activityId
+        ? buildActivityContext(userId, activityId)
+        : Promise.resolve(null),
   ]);
 
   const input = [

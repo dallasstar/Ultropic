@@ -6,11 +6,12 @@ import {
   type ActivityIntervals,
   type ActivityLap,
 } from "@/lib/intervals/activity-detail";
-import type { WorkoutSegment } from "@/lib/training-plans/store";
+import type { WorkoutSegment, WorkoutStatus } from "@/lib/training-plans/store";
 
-// Planned-vs-actual detail for ONE run, keyed by the Intervals.icu activity so
-// it works for both plan workouts and self-directed runs. `planned` is present
-// only when the activity is matched to a plan day.
+// Day/session detail: the prescription (when it's a plan day) alongside the
+// actual recorded run (when there is one). Reachable two ways — by plan workout
+// (future/missed/completed days) and by activity (self-directed runs) — both of
+// which assemble into this one shape and render with the same component.
 
 export type RunDetailActual = {
   date: string;
@@ -33,20 +34,38 @@ export type RunDetailPlanned = {
   targetPace: string | null;
   hrZone: number | null;
   structure: WorkoutSegment[];
+  coachRationale: string | null;
   coachFeedback: string | null;
 };
 
 export type RunDetailView = {
-  activityId: string;
-  actual: RunDetailActual;
+  date: string;
+  title: string;
+  status: WorkoutStatus | null;
+  workoutId: string | null;
+  activityId: string | null;
   planned: RunDetailPlanned | null;
+  actual: RunDetailActual | null;
 };
 
-type Row = {
-  id: string;
-  start_date: string | Date;
-  type: string | null;
-  name: string | null;
+// Shared row shape for both queries — planned (w_*) and actual (a_*) columns,
+// plus a canonical view_date and the plan status.
+type DetailRow = {
+  view_date: string | Date;
+  status: WorkoutStatus | null;
+  w_id: string | null;
+  workout_type: string | null;
+  description: string | null;
+  target_pace_min_s_per_km: number | null;
+  target_pace_max_s_per_km: number | null;
+  target_hr_zone: number | null;
+  structure: WorkoutSegment[] | null;
+  coach_rationale: string | null;
+  coach_feedback: string | null;
+  a_id: string | null;
+  a_start_date: string | Date | null;
+  a_type: string | null;
+  a_name: string | null;
   distance_m: string | null;
   moving_time_s: number | null;
   average_pace_s_per_km: string | null;
@@ -54,15 +73,14 @@ type Row = {
   max_heartrate: number | null;
   icu_training_load: number | null;
   intervals: ActivityIntervals | null;
-  w_id: string | null;
-  w_type: string | null;
-  w_description: string | null;
-  w_pace_min: number | null;
-  w_pace_max: number | null;
-  w_hr_zone: number | null;
-  w_structure: WorkoutSegment[] | null;
-  w_feedback: string | null;
 };
+
+const PLANNED_COLS = `w.id AS w_id, w.workout_type, w.description,
+  w.target_pace_min_s_per_km, w.target_pace_max_s_per_km, w.target_hr_zone,
+  w.structure, w.coach_rationale, w.coach_feedback, w.status`;
+const ACTUAL_COLS = `a.id AS a_id, a.start_date AS a_start_date, a.type AS a_type,
+  a.name AS a_name, a.distance_m, a.moving_time_s, a.average_pace_s_per_km,
+  a.average_heartrate, a.max_heartrate, a.icu_training_load, a.intervals`;
 
 function num(value: string | number | null): number | null {
   if (value === null) return null;
@@ -79,27 +97,112 @@ function typeLabel(type: string | null): string {
   return type.charAt(0).toUpperCase() + type.slice(1);
 }
 
+function assemble(row: DetailRow, intervals: ActivityIntervals | null): RunDetailView {
+  const planned: RunDetailPlanned | null = row.w_id
+    ? {
+        workoutId: row.w_id,
+        typeLabel: typeLabel(row.workout_type),
+        description: row.description ?? "",
+        targetPace:
+          row.target_pace_min_s_per_km && row.target_pace_max_s_per_km
+            ? `${formatPace(row.target_pace_min_s_per_km)}–${formatPace(row.target_pace_max_s_per_km)}`
+            : formatPace(
+                row.target_pace_min_s_per_km ?? row.target_pace_max_s_per_km,
+              ),
+        hrZone: row.target_hr_zone,
+        structure: Array.isArray(row.structure) ? row.structure : [],
+        coachRationale: row.coach_rationale,
+        coachFeedback: row.coach_feedback,
+      }
+    : null;
+
+  const distanceM = num(row.distance_m);
+  const actual: RunDetailActual | null = row.a_id
+    ? {
+        date: row.a_start_date ? ymd(row.a_start_date) : ymd(row.view_date),
+        type: row.a_type,
+        name: row.a_name,
+        distanceKm: distanceM === null ? null : distanceM / 1000,
+        durationMin:
+          row.moving_time_s === null
+            ? null
+            : Math.round(row.moving_time_s / 60),
+        avgPace: formatPace(num(row.average_pace_s_per_km)),
+        avgHr: row.average_heartrate,
+        maxHr: intervals?.maxHr ?? row.max_heartrate,
+        load: row.icu_training_load,
+        hardZoneSecs: intervals?.hardZoneSecs ?? null,
+        laps: Array.isArray(intervals?.laps) ? intervals.laps : [],
+      }
+    : null;
+
+  return {
+    date: ymd(row.view_date),
+    title: planned ? planned.typeLabel : row.a_name || "Run",
+    status: row.status ?? null,
+    workoutId: row.w_id,
+    activityId: row.a_id,
+    planned,
+    actual,
+  };
+}
+
+async function maybeFetchIntervals(
+  userId: string,
+  row: DetailRow,
+  fetchIfMissing: boolean,
+): Promise<ActivityIntervals | null> {
+  let intervals = row.intervals;
+  if (fetchIfMissing && row.a_id && intervalsNeedFetch(intervals)) {
+    try {
+      intervals = await fetchAndStoreActivityIntervals(userId, row.a_id);
+    } catch {
+      // keep whatever (if anything) was stored; panel falls back to aggregates
+    }
+  }
+  return intervals;
+}
+
 /**
- * Build the planned-vs-actual detail for one run. Ownership-checked; returns
- * null if the activity isn't the user's. When `fetchIfMissing` is set, lazily
- * pulls + stores the per-lap breakdown if it isn't cached yet (use on the
- * dedicated page; skip it on hot render paths to keep them fast).
+ * Detail keyed by a plan workout — works for future, missed and completed days
+ * (the prescription is always present; the actual run only when completed).
+ */
+export async function buildWorkoutDetail(
+  userId: string,
+  workoutId: string,
+  opts?: { fetchIfMissing?: boolean },
+): Promise<RunDetailView | null> {
+  const result = await pool.query<DetailRow>(
+    `SELECT w.workout_date AS view_date, ${PLANNED_COLS}, ${ACTUAL_COLS}
+     FROM training_plan_workouts w
+     LEFT JOIN intervals_activities a ON a.id = w.completed_activity_id
+     WHERE w.id = $1 AND w.user_id = $2
+     LIMIT 1`,
+    [workoutId, userId],
+  );
+  if (result.rowCount === 0) {
+    return null;
+  }
+  const row = result.rows[0];
+  const intervals = await maybeFetchIntervals(
+    userId,
+    row,
+    opts?.fetchIfMissing ?? false,
+  );
+  return assemble(row, intervals);
+}
+
+/**
+ * Detail keyed by an activity — for self-directed runs. The prescription is
+ * filled in only if the activity happens to be matched to a plan day.
  */
 export async function buildRunDetail(
   userId: string,
   activityId: string,
   opts?: { fetchIfMissing?: boolean },
 ): Promise<RunDetailView | null> {
-  const result = await pool.query<Row>(
-    `SELECT a.id, a.start_date, a.type, a.name,
-            a.distance_m, a.moving_time_s, a.average_pace_s_per_km,
-            a.average_heartrate, a.max_heartrate, a.icu_training_load,
-            a.intervals,
-            w.id AS w_id, w.workout_type AS w_type, w.description AS w_description,
-            w.target_pace_min_s_per_km AS w_pace_min,
-            w.target_pace_max_s_per_km AS w_pace_max,
-            w.target_hr_zone AS w_hr_zone, w.structure AS w_structure,
-            w.coach_feedback AS w_feedback
+  const result = await pool.query<DetailRow>(
+    `SELECT a.start_date AS view_date, ${PLANNED_COLS}, ${ACTUAL_COLS}
      FROM intervals_activities a
      LEFT JOIN training_plan_workouts w
        ON w.completed_activity_id = a.id AND w.user_id = a.user_id
@@ -111,46 +214,10 @@ export async function buildRunDetail(
     return null;
   }
   const row = result.rows[0];
-
-  let intervals = row.intervals;
-  if (opts?.fetchIfMissing && intervalsNeedFetch(intervals)) {
-    try {
-      intervals = await fetchAndStoreActivityIntervals(userId, activityId);
-    } catch {
-      // keep whatever (if anything) was stored; panel falls back to aggregates
-    }
-  }
-
-  const distanceM = num(row.distance_m);
-  const actual: RunDetailActual = {
-    date: ymd(row.start_date),
-    type: row.type,
-    name: row.name,
-    distanceKm: distanceM === null ? null : distanceM / 1000,
-    durationMin:
-      row.moving_time_s === null ? null : Math.round(row.moving_time_s / 60),
-    avgPace: formatPace(num(row.average_pace_s_per_km)),
-    avgHr: row.average_heartrate,
-    maxHr: intervals?.maxHr ?? row.max_heartrate,
-    load: row.icu_training_load,
-    hardZoneSecs: intervals?.hardZoneSecs ?? null,
-    laps: Array.isArray(intervals?.laps) ? intervals.laps : [],
-  };
-
-  const planned: RunDetailPlanned | null = row.w_id
-    ? {
-        workoutId: row.w_id,
-        typeLabel: typeLabel(row.w_type),
-        description: row.w_description ?? "",
-        targetPace:
-          row.w_pace_min && row.w_pace_max
-            ? `${formatPace(row.w_pace_min)}–${formatPace(row.w_pace_max)}`
-            : formatPace(row.w_pace_min ?? row.w_pace_max),
-        hrZone: row.w_hr_zone,
-        structure: Array.isArray(row.w_structure) ? row.w_structure : [],
-        coachFeedback: row.w_feedback,
-      }
-    : null;
-
-  return { activityId: row.id, actual, planned };
+  const intervals = await maybeFetchIntervals(
+    userId,
+    row,
+    opts?.fetchIfMissing ?? false,
+  );
+  return assemble(row, intervals);
 }

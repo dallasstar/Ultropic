@@ -138,6 +138,7 @@ export default function TodayClient({ view }: { view: TodayView }) {
   const completed = focus.status === "completed" && focus.completed;
   const showFeedback = focus.status === "completed" && Boolean(focus.coachFeedback);
   const insight = showFeedback ? focus.coachFeedback : focus.coachRationale;
+  const todayActual = view.todayRunDetail?.actual ?? null;
 
   return (
     <div className="today-view">
@@ -290,14 +291,14 @@ export default function TodayClient({ view }: { view: TodayView }) {
         </div>
       </div>
 
-      {view.todayRunDetail && view.todayRunDetail.actual.laps.length > 0 ? (
+      {todayActual && todayActual.laps.length > 0 ? (
         <section className="run-inline">
           <ActualRunPanel
-            actual={view.todayRunDetail.actual}
+            actual={todayActual}
             heading="Your run, segment by segment"
             showStats={false}
           />
-          <Link className="run-more" href={`/run/${view.todayRunDetail.activityId}`}>
+          <Link className="run-more" href={`/workout/${focus.id}`}>
             View full run details →
           </Link>
         </section>

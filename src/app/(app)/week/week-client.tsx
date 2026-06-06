@@ -4,13 +4,10 @@ import Link from "next/link";
 
 import type { WeekView } from "@/lib/training-plans/views";
 
-import CoachChatIcon from "../coach-chat-icon";
-import { useCoachPanel } from "../coach-panel-context";
 import SyncNowButton from "../sync-now-button";
 
 export default function WeekClient({ view }: { view: WeekView }) {
   const { weekOffset } = view;
-  const { openCoachPanel } = useCoachPanel();
   // Planned runs are reachable by tapping their calendar tile; this list only
   // surfaces self-directed runs, which have no tile.
   const otherRuns = view.runs.filter((r) => !r.matched);
@@ -55,10 +52,8 @@ export default function WeekClient({ view }: { view: WeekView }) {
         {view.slots.map((slot) => {
           const w = slot.workout;
           const intensity = w?.intensity ?? "rest";
-          const runHref =
-            w?.status === "completed" && w.completedActivityId
-              ? `/run/${w.completedActivityId}`
-              : null;
+          // Any plan day (future / missed / completed) opens its session detail.
+          const runHref = w ? `/workout/${w.id}` : null;
 
           const body = (
             <>
@@ -118,31 +113,6 @@ export default function WeekClient({ view }: { view: WeekView }) {
               ) : (
                 body
               )}
-              {w && (w.status === "completed" || w.status === "missed") ? (
-                <button
-                  className="day-ask"
-                  type="button"
-                  title={
-                    w.status === "missed"
-                      ? "Ask the coach about this missed day"
-                      : "Ask the coach about this run"
-                  }
-                  aria-label={
-                    w.status === "missed"
-                      ? "Ask the coach about this missed day"
-                      : "Ask the coach about this run"
-                  }
-                  onClick={() =>
-                    openCoachPanel({
-                      workoutId: w.id,
-                      label: `${slot.weekday} · ${w.typeLabel}`,
-                    })
-                  }
-                >
-                  <CoachChatIcon size={13} />
-                  Ask
-                </button>
-              ) : null}
             </div>
           );
         })}

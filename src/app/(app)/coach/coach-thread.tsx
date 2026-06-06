@@ -56,12 +56,13 @@ export default function CoachThread({
   onNavigate?: () => void;
 }) {
   const { messages, sending, error, send } = useCoachThread();
-  const { workoutId } = useCoachPanel();
+  const { workoutId, activityId } = useCoachPanel();
   const [input, setInput] = useState("");
   const endRef = useRef<HTMLDivElement>(null);
 
-  // Only the panel attaches a focused workout; the /coach page is general chat.
-  const focusId = variant === "panel" ? workoutId : null;
+  // Only the panel attaches a focused session; the /coach page is general chat.
+  const focus =
+    variant === "panel" ? { workoutId, activityId } : undefined;
 
   useEffect(() => {
     endRef.current?.scrollIntoView({ behavior: "smooth" });
@@ -79,7 +80,7 @@ export default function CoachThread({
               <button
                 key={ex}
                 className="example"
-                onClick={() => void send(ex, focusId)}
+                onClick={() => void send(ex, focus)}
                 type="button"
               >
                 {ex}
@@ -126,7 +127,7 @@ export default function CoachThread({
           const text = input.trim();
           if (!text) return;
           setInput("");
-          void send(text, focusId);
+          void send(text, focus);
         }}
       >
         <input
