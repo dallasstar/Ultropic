@@ -6,6 +6,7 @@ import {
   renderPlannedStructure,
 } from "@/lib/coach/session-format";
 import { addCoachMessage } from "@/lib/coach/store";
+import { getUserTimezone } from "@/lib/dashboard/user-settings";
 import { pool } from "@/lib/db";
 import {
   fetchAndStoreActivityIntervals,
@@ -14,6 +15,7 @@ import {
 } from "@/lib/intervals/activity-detail";
 import { createOpenAIClient } from "@/lib/openai/client";
 import { getOpenAIConfig } from "@/lib/openai/config";
+import { todayInTimeZone } from "@/lib/time";
 import type { WorkoutSegment } from "@/lib/training-plans/store";
 
 type PendingRow = {
@@ -45,6 +47,31 @@ function num(value: string | number | null): number | null {
   if (value === null) return null;
   const n = typeof value === "number" ? value : Number.parseFloat(value);
   return Number.isFinite(n) ? n : null;
+}
+
+function ymd(value: string | Date): string {
+  return value instanceof Date ? value.toISOString().slice(0, 10) : value;
+}
+
+/**
+ * Human label for the run a feedback message is about, so a session that synced
+ * late (e.g. yesterday's run appearing today) self-identifies in the thread
+ * instead of saying a bare "this run". Computed in the athlete's timezone.
+ */
+function sessionDateLabel(
+  workoutDate: string | Date,
+  tz: string | undefined,
+): string {
+  const date = ymd(workoutDate);
+  const today = todayInTimeZone(tz);
+  if (date === today) return "Today";
+  const prev = new Date(`${today}T00:00:00.000Z`);
+  prev.setUTCDate(prev.getUTCDate() - 1);
+  if (date === prev.toISOString().slice(0, 10)) return "Yesterday";
+  const d = new Date(`${date}T00:00:00.000Z`);
+  const wd = d.toLocaleDateString("en-US", { weekday: "short", timeZone: "UTC" });
+  const mon = d.toLocaleDateString("en-US", { month: "short", timeZone: "UTC" });
+  return `${wd} ${d.getUTCDate()} ${mon}`;
 }
 
 function buildPrompt(row: PendingRow, iv: ActivityIntervals | null): string {
@@ -137,6 +164,7 @@ export async function generatePendingFeedback(
   }
 
   const openai = createOpenAIClient();
+  const tz = await getUserTimezone(userId);
   let generated = 0;
 
   for (const row of pending.rows) {
@@ -185,9 +213,13 @@ export async function generatePendingFeedback(
         [text, row.id, userId],
       );
       // Surface the feedback in the single coach thread too, linked to the
-      // workout. Once-only: this loop only selects rows with NULL feedback,
-      // and the UPDATE above clears that condition for subsequent passes.
-      await addCoachMessage(userId, "coach", text, null, row.id);
+      // workout. Prefix a dated label so a late-synced session self-identifies
+      // (e.g. "Yesterday: …") instead of a bare "this run". The workout card
+      // keeps the plain text — the date is already shown next to it there.
+      // Once-only: this loop only selects rows with NULL feedback, and the
+      // UPDATE above clears that condition for subsequent passes.
+      const dateLabel = sessionDateLabel(row.workout_date, tz);
+      await addCoachMessage(userId, "coach", `${dateLabel}: ${text}`, null, row.id);
       generated += 1;
     } catch {
       // Skip this workout on error; a later pass retries it.

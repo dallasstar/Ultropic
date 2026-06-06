@@ -7,6 +7,7 @@ import { useEffect, useState } from "react";
 import type { TodayView, WorkoutView } from "@/lib/training-plans/views";
 
 import { useCoachPanel } from "../coach-panel-context";
+import SyncNowButton from "../sync-now-button";
 
 function longDate(date: string) {
   return new Intl.DateTimeFormat("en", {
@@ -149,6 +150,7 @@ export default function TodayClient({ view }: { view: TodayView }) {
             </p>
           ) : null}
         </div>
+        <SyncNowButton />
       </header>
 
       {insight ? (

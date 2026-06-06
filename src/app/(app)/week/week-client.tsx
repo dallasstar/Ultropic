@@ -5,6 +5,7 @@ import Link from "next/link";
 import type { WeekView } from "@/lib/training-plans/views";
 
 import { useCoachPanel } from "../coach-panel-context";
+import SyncNowButton from "../sync-now-button";
 
 export default function WeekClient({ view }: { view: WeekView }) {
   const { weekOffset } = view;
@@ -23,17 +24,20 @@ export default function WeekClient({ view }: { view: WeekView }) {
             </p>
           ) : null}
         </div>
-        <nav className="weeknav">
-          <Link className="wbtn" href={`/week?w=${weekOffset - 1}`}>
-            ←
-          </Link>
-          <Link className="wbtn" href="/week">
-            Current week
-          </Link>
-          <Link className="wbtn" href={`/week?w=${weekOffset + 1}`}>
-            →
-          </Link>
-        </nav>
+        <div className="week-actions">
+          <SyncNowButton />
+          <nav className="weeknav">
+            <Link className="wbtn" href={`/week?w=${weekOffset - 1}`}>
+              ←
+            </Link>
+            <Link className="wbtn" href="/week">
+              Current week
+            </Link>
+            <Link className="wbtn" href={`/week?w=${weekOffset + 1}`}>
+              →
+            </Link>
+          </nav>
+        </div>
       </header>
 
       {view.coachInsight ? (
@@ -87,7 +91,7 @@ export default function WeekClient({ view }: { view: WeekView }) {
                     </div>
                   ) : null}
                   <span className={`load ${intensity}`} />
-                  {w.status === "completed" ? (
+                  {w.status === "completed" || w.status === "missed" ? (
                     <button
                       className="day-ask"
                       type="button"
@@ -98,7 +102,7 @@ export default function WeekClient({ view }: { view: WeekView }) {
                         })
                       }
                     >
-                      Ask coach
+                      {w.status === "missed" ? "Missed it? Ask coach" : "Ask coach"}
                     </button>
                   ) : null}
                 </>

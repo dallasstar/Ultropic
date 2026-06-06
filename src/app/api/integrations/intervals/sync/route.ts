@@ -2,10 +2,20 @@ import { NextResponse } from "next/server";
 
 import { requireSession } from "@/lib/session";
 import { getSyncState, syncIntervalsData } from "@/lib/intervals/sync";
+import { matchCompletedActivities } from "@/lib/training-plans/match-activities";
 
 export async function POST() {
   const session = await requireSession();
   const result = await syncIntervalsData(session.user.id, { force: true });
+  // Reconcile planned workouts against the freshly synced activities so a run
+  // that just landed (or was uploaded for a past day) flips to completed right
+  // away. Best-effort — never fail the sync response on it; post-run feedback
+  // then generates via the layout's after() on the page refresh.
+  try {
+    await matchCompletedActivities(session.user.id);
+  } catch {
+    // ignore — the next dashboard load reconciles too
+  }
   const state = await getSyncState(session.user.id);
 
   return NextResponse.json({
