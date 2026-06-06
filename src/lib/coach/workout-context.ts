@@ -4,7 +4,11 @@ import {
   renderPlannedStructure,
 } from "@/lib/coach/session-format";
 import { pool } from "@/lib/db";
-import type { ActivityIntervals } from "@/lib/intervals/activity-detail";
+import {
+  fetchAndStoreActivityIntervals,
+  intervalsNeedFetch,
+  type ActivityIntervals,
+} from "@/lib/intervals/activity-detail";
 import type { WorkoutSegment } from "@/lib/training-plans/store";
 
 // Compact planned-vs-actual snapshot of ONE workout, used to focus the coach
@@ -23,6 +27,7 @@ type Row = {
   target_hr_zone: number | null;
   structure: WorkoutSegment[] | null;
   coach_feedback: string | null;
+  act_id: string | null;
   act_distance_m: string | null;
   act_moving_time_s: number | null;
   act_avg_hr: number | null;
@@ -56,6 +61,7 @@ export async function buildWorkoutContext(
             w.planned_distance_km, w.planned_duration_min,
             w.target_pace_min_s_per_km, w.target_pace_max_s_per_km,
             w.target_hr_zone, w.coach_feedback, w.structure,
+            w.completed_activity_id AS act_id,
             a.distance_m AS act_distance_m,
             a.moving_time_s AS act_moving_time_s,
             a.average_heartrate AS act_avg_hr,
@@ -83,9 +89,22 @@ export async function buildWorkoutContext(
   const actualKm = actualDist === null ? null : actualDist / 1000;
   const actualPace = formatPace(num(row.act_pace_s_per_km));
 
+  // Lazily fetch the per-lap breakdown when the athlete asks about a completed
+  // run that doesn't have it yet (e.g. an older run fed back before we stored
+  // intervals). Best-effort — never let it break the chat; falls back to
+  // averages. Once stored, the version guard skips the re-fetch.
+  let iv = row.act_intervals;
+  if (row.act_id && row.status === "completed" && intervalsNeedFetch(iv)) {
+    try {
+      iv = await fetchAndStoreActivityIntervals(userId, row.act_id);
+    } catch {
+      // keep averages
+    }
+  }
+
   const plannedStructure = renderPlannedStructure(row.structure);
-  const actualIntervals = renderActualIntervals(row.act_intervals);
-  const maxHr = row.act_intervals?.maxHr ?? row.act_max_hr;
+  const actualIntervals = renderActualIntervals(iv);
+  const maxHr = iv?.maxHr ?? row.act_max_hr;
 
   const lines = [
     `The athlete is asking about this specific session (date ${ymd(
