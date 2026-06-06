@@ -41,13 +41,14 @@ export async function getSyncState(userId: string): Promise<SyncState | null> {
 
 /**
  * Pull recent activities + wellness from Intervals.icu. Throttled to once per
- * hour unless `force` is set. Never throws: failures are recorded on the
- * connection row and returned, so callers (page render, plan generation) can
- * degrade gracefully instead of breaking.
+ * hour by default; pass `force` to bypass the throttle, or `maxAgeMs` to use a
+ * shorter freshness window (e.g. the coach chat uses ~60s so a just-uploaded
+ * run shows up). Never throws: failures are recorded on the connection row and
+ * returned, so callers can degrade gracefully instead of breaking.
  */
 export async function syncIntervalsData(
   userId: string,
-  options?: { force?: boolean },
+  options?: { force?: boolean; maxAgeMs?: number },
 ): Promise<SyncResult> {
   const connection = await getConnectionByUserId(userId);
   if (!connection) {
@@ -55,10 +56,11 @@ export async function syncIntervalsData(
   }
 
   if (!options?.force) {
+    const throttleMs = options?.maxAgeMs ?? SYNC_THROTTLE_MS;
     const state = await getSyncState(userId);
     if (
       state?.lastSyncedAt &&
-      Date.now() - state.lastSyncedAt.getTime() < SYNC_THROTTLE_MS
+      Date.now() - state.lastSyncedAt.getTime() < throttleMs
     ) {
       return { ok: true, skipped: true };
     }

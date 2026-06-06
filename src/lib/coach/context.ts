@@ -1,12 +1,36 @@
+import { formatPace } from "@/lib/coach/session-format";
 import { pool } from "@/lib/db";
 import {
   getTrainingConfigurationByUserId,
   getUserProfileByUserId,
 } from "@/lib/dashboard/user-settings";
+import type { ActivityIntervals } from "@/lib/intervals/activity-detail";
 import { todayInTimeZone } from "@/lib/time";
 import { getPlanWeeks } from "@/lib/training-plans/macro-store";
 import { buildAthleteHistorySummary } from "@/lib/training-plans/history-summary";
 import { getLatestTrainingPlanByUserId } from "@/lib/training-plans/store";
+
+type RecentDoneRow = {
+  workout_date: string | Date;
+  workout_type: string | null;
+  coach_feedback: string | null;
+  act_distance_m: string | number | null;
+  act_moving_time_s: number | null;
+  act_avg_hr: number | null;
+  act_max_hr: number | null;
+  act_pace_s_per_km: string | number | null;
+  act_intervals: ActivityIntervals | null;
+};
+
+function numOrNull(value: string | number | null): number | null {
+  if (value === null) return null;
+  const n = typeof value === "number" ? value : Number.parseFloat(value);
+  return Number.isFinite(n) ? n : null;
+}
+
+function ymd(value: string | Date): string {
+  return value instanceof Date ? value.toISOString().slice(0, 10) : value;
+}
 
 function addDaysUTC(date: string, days: number) {
   const d = new Date(`${date}T00:00:00.000Z`);
@@ -27,25 +51,42 @@ function formatRaceTime(totalMinutes: number | null) {
  * current fitness/recovery.
  */
 export async function buildCoachContext(userId: string): Promise<string> {
-  const [profile, config, plan, history, wellness, weeks] = await Promise.all([
-    getUserProfileByUserId(userId),
-    getTrainingConfigurationByUserId(userId),
-    getLatestTrainingPlanByUserId(userId),
-    buildAthleteHistorySummary(userId),
-    pool.query<{
-      ctl: string | null;
-      atl: string | null;
-      form: string | null;
-      resting_hr: number | null;
-    }>(
-      `SELECT ctl, atl, form, resting_hr
-       FROM intervals_wellness
-       WHERE user_id = $1 AND ctl IS NOT NULL
-       ORDER BY date DESC LIMIT 1`,
-      [userId],
-    ),
-    getPlanWeeks(userId),
-  ]);
+  const [profile, config, plan, history, wellness, weeks, recentDone] =
+    await Promise.all([
+      getUserProfileByUserId(userId),
+      getTrainingConfigurationByUserId(userId),
+      getLatestTrainingPlanByUserId(userId),
+      buildAthleteHistorySummary(userId),
+      pool.query<{
+        ctl: string | null;
+        atl: string | null;
+        form: string | null;
+        resting_hr: number | null;
+      }>(
+        `SELECT ctl, atl, form, resting_hr
+         FROM intervals_wellness
+         WHERE user_id = $1 AND ctl IS NOT NULL
+         ORDER BY date DESC LIMIT 1`,
+        [userId],
+      ),
+      getPlanWeeks(userId),
+      pool.query<RecentDoneRow>(
+        `SELECT w.workout_date, w.workout_type, w.coach_feedback,
+                a.distance_m AS act_distance_m,
+                a.moving_time_s AS act_moving_time_s,
+                a.average_heartrate AS act_avg_hr,
+                a.max_heartrate AS act_max_hr,
+                a.average_pace_s_per_km AS act_pace_s_per_km,
+                a.intervals AS act_intervals
+         FROM training_plan_workouts w
+         JOIN intervals_activities a ON a.id = w.completed_activity_id
+         WHERE w.user_id = $1 AND w.status = 'completed'
+           AND w.workout_date >= CURRENT_DATE - 7
+         ORDER BY w.workout_date DESC
+         LIMIT 6`,
+        [userId],
+      ),
+    ]);
 
   const today = todayInTimeZone(profile?.timezone);
 
@@ -104,6 +145,36 @@ export async function buildCoachContext(userId: string): Promise<string> {
 
   if (history) {
     lines.push("Recent training:", history);
+  }
+
+  if (recentDone.rows.length) {
+    lines.push("Recently completed sessions (most recent first, actual data):");
+    for (const r of recentDone.rows) {
+      const km = numOrNull(r.act_distance_m);
+      const pace = formatPace(numOrNull(r.act_pace_s_per_km));
+      const iv = r.act_intervals;
+      const maxHr = iv?.maxHr ?? r.act_max_hr;
+      const quality =
+        iv != null &&
+        ((iv.hardLapCount ?? 0) >= 2 || (iv.hardZoneSecs ?? 0) >= 300);
+      const parts = [
+        km != null ? `${km.toFixed(1)}km` : null,
+        r.act_moving_time_s != null
+          ? `${Math.round(r.act_moving_time_s / 60)}min`
+          : null,
+        pace ? `avg ${pace}` : null,
+        r.act_avg_hr != null ? `HR ${r.act_avg_hr}` : null,
+        maxHr != null ? `max HR ${maxHr}` : null,
+        quality ? "quality/interval session" : null,
+      ].filter(Boolean);
+      let line = `- ${ymd(r.workout_date)} (${r.workout_type ?? "run"}): ${parts.join(
+        ", ",
+      )}.`;
+      if (r.coach_feedback) {
+        line += ` Coach's note: ${r.coach_feedback}`;
+      }
+      lines.push(line);
+    }
   }
 
   const w = wellness.rows[0];

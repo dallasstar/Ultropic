@@ -8,9 +8,11 @@ import {
 } from "@/lib/coach/store";
 import { buildCoachContext } from "@/lib/coach/context";
 import { buildWorkoutContext } from "@/lib/coach/workout-context";
+import { syncIntervalsData } from "@/lib/intervals/sync";
 import { createOpenAIClient } from "@/lib/openai/client";
 import { getOpenAIConfig } from "@/lib/openai/config";
 import { requireSession } from "@/lib/session";
+import { matchCompletedActivities } from "@/lib/training-plans/match-activities";
 
 const COACH_INSTRUCTIONS = [
   "You are Ultropic, the athlete's personal running coach: smart and warm, like a knowledgeable friend who is also a coach.",
@@ -94,6 +96,17 @@ export async function POST(request: Request) {
       { error: "The coach is not configured." },
       { status: 503 },
     );
+  }
+
+  // Best-effort: pull + match any activity the athlete just uploaded (e.g. a run
+  // added to Intervals.icu moments ago) so the coach can talk about it. Short
+  // freshness window so rapid back-and-forth doesn't re-sync each turn; never
+  // blocks the reply if Intervals is slow or down.
+  try {
+    await syncIntervalsData(userId, { maxAgeMs: 60_000 });
+    await matchCompletedActivities(userId);
+  } catch {
+    // proceed with whatever data we already have
   }
 
   // Don't persist the user turn yet — only save it once we have a reply, so a

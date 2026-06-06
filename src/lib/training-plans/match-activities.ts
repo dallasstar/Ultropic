@@ -4,14 +4,15 @@ import { pool } from "@/lib/db";
  * Reconcile planned workouts against synced Intervals.icu activities so the
  * dashboard can show completed-vs-planned adherence:
  *
- * - A planned workout on or before today that has a same-day running activity
- *   is marked `completed` and linked to that activity (the longest run that
- *   day, if there are several).
+ * - A planned (or previously `missed`) workout on or before today that has a
+ *   same-day running activity is marked `completed` and linked to that activity
+ *   (the longest run that day, if there are several). Re-checking `missed` rows
+ *   means a run uploaded late (after the day was marked missed) is rescued.
  * - A planned workout strictly before today with no matching activity, that
  *   isn't a rest day, is marked `missed`.
  *
- * Only `planned` rows are touched, so a manual `skipped` is never overwritten.
- * Idempotent and cheap — safe to run on every dashboard load after a sync.
+ * A manual `skipped` is never overwritten. Idempotent and cheap — safe to run
+ * on every dashboard load (and on coach chat) after a sync.
  */
 export async function matchCompletedActivities(userId: string) {
   await pool.query(
@@ -27,7 +28,7 @@ export async function matchCompletedActivities(userId: string) {
          status = 'completed',
          updated_at = NOW()
      WHERE w.user_id = $1
-       AND w.status = 'planned'
+       AND w.status IN ('planned', 'missed')
        AND w.workout_date <= CURRENT_DATE
        AND EXISTS (
          SELECT 1 FROM intervals_activities a
