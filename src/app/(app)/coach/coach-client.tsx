@@ -1,13 +1,8 @@
 "use client";
 
 import CoachThread from "./coach-thread";
-import type { Msg } from "./use-coach-chat";
 
-export default function CoachClient({
-  initialMessages,
-}: {
-  initialMessages: Msg[];
-}) {
+export default function CoachClient() {
   return (
     <div className="coach-view">
       <header className="top">
@@ -17,7 +12,7 @@ export default function CoachClient({
           knows your training.
         </p>
       </header>
-      <CoachThread initialMessages={initialMessages} showIntro variant="page" />
+      <CoachThread variant="page" showIntro />
     </div>
   );
 }

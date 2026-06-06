@@ -1,9 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import { type ReactNode, useEffect, useRef } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 
-import { type Msg, useCoachChat } from "./use-coach-chat";
+import { useCoachPanel, useCoachThread } from "../coach-panel-context";
 
 // Render coach text with internal markdown links: [label](/path) → <Link>.
 // Only internal paths (a single leading "/") become links; everything else
@@ -41,29 +41,27 @@ const EXAMPLES = [
 ];
 
 // Presentational thread + composer, shared by the /coach page (variant="page")
-// and the omnipresent panel (variant="panel"). It must NOT impose its own
-// height — the parent (.coach-view or .coach-panel) sets that; this flexes to
-// fill it.
+// and the omnipresent panel (variant="panel"). Reads the single thread store
+// from context; keeps only its local input draft. Must NOT impose its own
+// height — the parent (.coach-view or .coach-panel) sets that.
 export default function CoachThread({
-  initialMessages,
-  getWorkoutId,
   showIntro = false,
   composerSlot,
   variant = "page",
   onNavigate,
 }: {
-  initialMessages: Msg[];
-  getWorkoutId?: () => string | null;
   showIntro?: boolean;
   composerSlot?: ReactNode;
   variant?: "page" | "panel";
   onNavigate?: () => void;
 }) {
-  const { messages, input, setInput, sending, error, send } = useCoachChat({
-    initialMessages,
-    getWorkoutId,
-  });
+  const { messages, sending, error, send } = useCoachThread();
+  const { workoutId } = useCoachPanel();
+  const [input, setInput] = useState("");
   const endRef = useRef<HTMLDivElement>(null);
+
+  // Only the panel attaches a focused workout; the /coach page is general chat.
+  const focusId = variant === "panel" ? workoutId : null;
 
   useEffect(() => {
     endRef.current?.scrollIntoView({ behavior: "smooth" });
@@ -81,7 +79,7 @@ export default function CoachThread({
               <button
                 key={ex}
                 className="example"
-                onClick={() => void send(ex)}
+                onClick={() => void send(ex, focusId)}
                 type="button"
               >
                 {ex}
@@ -125,7 +123,10 @@ export default function CoachThread({
         className="composer"
         onSubmit={(e) => {
           e.preventDefault();
-          void send(input);
+          const text = input.trim();
+          if (!text) return;
+          setInput("");
+          void send(text, focusId);
         }}
       >
         <input

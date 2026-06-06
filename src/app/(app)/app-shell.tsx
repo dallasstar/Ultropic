@@ -10,8 +10,7 @@ import type { EntitlementStatus } from "@/lib/billing/entitlement";
 import type { RaceInfo } from "@/lib/training-plans/views";
 
 import CoachPanel from "./coach-panel";
-import { CoachPanelProvider } from "./coach-panel-context";
-import type { Msg } from "./coach/use-coach-chat";
+import { CoachPanelProvider, type Msg } from "./coach-panel-context";
 
 export function UltropicMark({ size = 30 }: { size?: number }) {
   return (
@@ -103,7 +102,7 @@ export default function AppShell({
   const initial = (userName || "U").charAt(0).toUpperCase();
 
   return (
-    <CoachPanelProvider>
+    <CoachPanelProvider initialMessages={initialMessages}>
     <div className="app-root">
       <aside className="side">
         <Link className="brand" href="/today">
@@ -271,7 +270,7 @@ export default function AppShell({
         </div>
       ) : null}
 
-      <CoachPanel initialMessages={initialMessages} />
+      <CoachPanel />
     </div>
     </CoachPanelProvider>
   );

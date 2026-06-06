@@ -5,11 +5,30 @@ import {
   type ReactNode,
   useCallback,
   useContext,
+  useEffect,
   useMemo,
+  useRef,
   useState,
 } from "react";
 
-type CoachPanelValue = {
+export type Adaptation = { date: string; summary: string };
+export type Msg = {
+  id: string;
+  role: "user" | "coach";
+  content: string;
+  adaptations?: Adaptation[] | null;
+};
+
+const ADAPT_SENTINEL = "␞__ULTROPIC_ADAPT__␞";
+const POLL_MS = 15000;
+
+function coachCount(msgs: Msg[]): number {
+  return msgs.filter((m) => m.role === "coach").length;
+}
+
+// Panel/UI state — changes rarely, so consumers like Today/Week (which only
+// need openCoachPanel) don't re-render while a reply streams.
+type PanelValue = {
   open: boolean;
   workoutId: string | null;
   label: string | null;
@@ -18,12 +37,41 @@ type CoachPanelValue = {
   clearFocus: () => void;
 };
 
-const CoachPanelContext = createContext<CoachPanelValue | null>(null);
+// Thread state — the single source of truth for the conversation; changes per
+// streamed token, consumed only by <CoachThread>.
+type ThreadValue = {
+  messages: Msg[];
+  sending: boolean;
+  error: string;
+  send: (text: string, workoutId?: string | null) => Promise<void>;
+};
 
-export function CoachPanelProvider({ children }: { children: ReactNode }) {
+const PanelContext = createContext<PanelValue | null>(null);
+const ThreadContext = createContext<ThreadValue | null>(null);
+
+export function CoachPanelProvider({
+  initialMessages,
+  children,
+}: {
+  initialMessages: Msg[];
+  children: ReactNode;
+}) {
   const [open, setOpen] = useState(false);
   const [workoutId, setWorkoutId] = useState<string | null>(null);
   const [label, setLabel] = useState<string | null>(null);
+  const [messages, setMessages] = useState<Msg[]>(initialMessages);
+  const [sending, setSending] = useState(false);
+  const [error, setError] = useState("");
+
+  const openRef = useRef(open);
+  useEffect(() => {
+    openRef.current = open;
+  }, [open]);
+  const messagesRef = useRef(messages);
+  useEffect(() => {
+    messagesRef.current = messages;
+  }, [messages]);
+  const sendingRef = useRef(false);
 
   const openCoachPanel = useCallback(
     (target?: { workoutId?: string; label?: string }) => {
@@ -39,7 +87,104 @@ export function CoachPanelProvider({ children }: { children: ReactNode }) {
     setLabel(null);
   }, []);
 
-  const value = useMemo(
+  const send = useCallback(
+    async (text: string, focusWorkoutId?: string | null) => {
+      const message = text.trim();
+      if (!message || sendingRef.current) return;
+      sendingRef.current = true;
+      setError("");
+      setSending(true);
+
+      const streamId = `c-${Date.now()}`;
+      setMessages((prev) => [
+        ...prev,
+        { id: `u-${Date.now()}`, role: "user", content: message },
+        { id: streamId, role: "coach", content: "" },
+      ]);
+
+      try {
+        const res = await fetch("/api/coach/message", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(
+            focusWorkoutId ? { message, workoutId: focusWorkoutId } : { message },
+          ),
+        });
+        if (!res.ok || !res.body) {
+          const payload = (await res.json().catch(() => null)) as
+            | { error?: string }
+            | null;
+          throw new Error(payload?.error ?? "The coach could not respond.");
+        }
+        const reader = res.body.getReader();
+        const decoder = new TextDecoder();
+        let acc = "";
+        for (;;) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          acc += decoder.decode(value, { stream: true });
+          const visible = acc.split(ADAPT_SENTINEL)[0];
+          setMessages((prev) =>
+            prev.map((m) => (m.id === streamId ? { ...m, content: visible } : m)),
+          );
+        }
+        const [textPart, jsonPart] = acc.split(ADAPT_SENTINEL);
+        let adaptations: Adaptation[] | null = null;
+        if (jsonPart) {
+          try {
+            adaptations = JSON.parse(jsonPart) as Adaptation[];
+          } catch {
+            adaptations = null;
+          }
+        }
+        if (!textPart.trim() && !adaptations?.length) {
+          throw new Error("The coach did not respond. Try again.");
+        }
+        setMessages((prev) =>
+          prev.map((m) =>
+            m.id === streamId
+              ? { ...m, content: textPart.trim(), adaptations }
+              : m,
+          ),
+        );
+      } catch (e) {
+        setMessages((prev) => prev.filter((m) => m.id !== streamId));
+        setError(e instanceof Error ? e.message : "The coach could not respond.");
+      } finally {
+        sendingRef.current = false;
+        setSending(false);
+      }
+    },
+    [],
+  );
+
+  // Poll for coach-initiated messages (plan milestones, post-run feedback) and
+  // pop the panel open when one arrives while closed. Visible-tab only; skipped
+  // while sending so it never clobbers an in-flight stream. The current store
+  // is the watermark: if the server has more coach messages than we hold, they
+  // are new → sync and (if closed) pop.
+  useEffect(() => {
+    const tick = async () => {
+      if (sendingRef.current) return;
+      if (typeof document !== "undefined" && document.hidden) return;
+      try {
+        const res = await fetch("/api/coach/messages");
+        if (!res.ok) return;
+        const data = (await res.json()) as { messages?: Msg[] };
+        const server = Array.isArray(data.messages) ? data.messages : [];
+        if (coachCount(server) > coachCount(messagesRef.current)) {
+          setMessages(server);
+          if (!openRef.current) openCoachPanel();
+        }
+      } catch {
+        // ignore transient poll failures
+      }
+    };
+    const id = setInterval(tick, POLL_MS);
+    return () => clearInterval(id);
+  }, [openCoachPanel]);
+
+  const panelValue = useMemo(
     () => ({
       open,
       workoutId,
@@ -50,18 +195,32 @@ export function CoachPanelProvider({ children }: { children: ReactNode }) {
     }),
     [open, workoutId, label, openCoachPanel, closeCoachPanel, clearFocus],
   );
+  const threadValue = useMemo(
+    () => ({ messages, sending, error, send }),
+    [messages, sending, error, send],
+  );
 
   return (
-    <CoachPanelContext.Provider value={value}>
-      {children}
-    </CoachPanelContext.Provider>
+    <PanelContext.Provider value={panelValue}>
+      <ThreadContext.Provider value={threadValue}>
+        {children}
+      </ThreadContext.Provider>
+    </PanelContext.Provider>
   );
 }
 
-export function useCoachPanel(): CoachPanelValue {
-  const ctx = useContext(CoachPanelContext);
+export function useCoachPanel(): PanelValue {
+  const ctx = useContext(PanelContext);
   if (!ctx) {
     throw new Error("useCoachPanel must be used within CoachPanelProvider");
+  }
+  return ctx;
+}
+
+export function useCoachThread(): ThreadValue {
+  const ctx = useContext(ThreadContext);
+  if (!ctx) {
+    throw new Error("useCoachThread must be used within CoachPanelProvider");
   }
   return ctx;
 }
