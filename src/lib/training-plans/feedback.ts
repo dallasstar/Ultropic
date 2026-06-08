@@ -6,6 +6,7 @@ import {
   renderPlannedStructure,
 } from "@/lib/coach/session-format";
 import { addCoachMessage } from "@/lib/coach/store";
+import { stripCitations } from "@/lib/coach/strip-citations";
 import { getUserTimezone } from "@/lib/dashboard/user-settings";
 import { pool } from "@/lib/db";
 import {
@@ -201,7 +202,7 @@ export async function generatePendingFeedback(
         safety_identifier: hashUserId(userId),
       });
 
-      const text = response.output_text.trim();
+      const text = stripCitations(response.output_text);
       if (!text) {
         continue;
       }

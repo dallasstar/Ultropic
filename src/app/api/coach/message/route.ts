@@ -7,6 +7,7 @@ import {
   type CoachAdaptation,
 } from "@/lib/coach/store";
 import { buildCoachContext } from "@/lib/coach/context";
+import { stripCitations } from "@/lib/coach/strip-citations";
 import {
   buildActivityContext,
   buildWorkoutContext,
@@ -235,7 +236,7 @@ export async function POST(request: Request) {
       if (adaptations.length) {
         send(`${ADAPT_SENTINEL}${JSON.stringify(adaptations)}`);
       }
-      const text = full.trim();
+      const text = stripCitations(full);
       if (text || adaptations.length) {
         // Persist the user turn + the coach reply together, only on success.
         await addCoachMessage(userId, "user", message, null, workoutId);

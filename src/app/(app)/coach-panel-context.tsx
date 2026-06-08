@@ -11,6 +11,8 @@ import {
   useState,
 } from "react";
 
+import { stripCitations } from "@/lib/coach/strip-citations";
+
 export type Adaptation = { date: string; summary: string };
 export type Msg = {
   id: string;
@@ -136,7 +138,7 @@ export function CoachPanelProvider({
           const { done, value } = await reader.read();
           if (done) break;
           acc += decoder.decode(value, { stream: true });
-          const visible = acc.split(ADAPT_SENTINEL)[0];
+          const visible = stripCitations(acc.split(ADAPT_SENTINEL)[0]);
           setMessages((prev) =>
             prev.map((m) => (m.id === streamId ? { ...m, content: visible } : m)),
           );
@@ -150,14 +152,13 @@ export function CoachPanelProvider({
             adaptations = null;
           }
         }
-        if (!textPart.trim() && !adaptations?.length) {
+        const cleaned = stripCitations(textPart);
+        if (!cleaned && !adaptations?.length) {
           throw new Error("The coach did not respond. Try again.");
         }
         setMessages((prev) =>
           prev.map((m) =>
-            m.id === streamId
-              ? { ...m, content: textPart.trim(), adaptations }
-              : m,
+            m.id === streamId ? { ...m, content: cleaned, adaptations } : m,
           ),
         );
       } catch (e) {
