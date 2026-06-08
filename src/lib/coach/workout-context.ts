@@ -4,16 +4,14 @@ import {
   renderPlannedStructure,
 } from "@/lib/coach/session-format";
 import { pool } from "@/lib/db";
-import {
-  fetchAndStoreActivityIntervals,
-  intervalsNeedFetch,
-  type ActivityIntervals,
-} from "@/lib/intervals/activity-detail";
+import { loadSessionActual } from "@/lib/runs/sessions";
 import type { WorkoutSegment } from "@/lib/training-plans/store";
 
-// Compact planned-vs-actual snapshot of ONE workout, used to focus the coach
-// when the athlete asks about a specific run. Mirrors the shape in
-// training-plans/feedback.ts (shared renderers in coach/session-format.ts).
+// Compact planned-vs-actual snapshot of ONE workout/run, used to focus the coach
+// when the athlete asks about a specific session. The actual side comes from
+// loadSessionActual, so an accidental stop/restart recorded as several
+// activities is presented as one merged session. Shared renderers live in
+// coach/session-format.ts (mirrored in training-plans/feedback.ts).
 
 type Row = {
   workout_date: string | Date;
@@ -29,16 +27,6 @@ type Row = {
   structure: WorkoutSegment[] | null;
   coach_feedback: string | null;
   act_id: string | null;
-  act_distance_m: string | null;
-  act_moving_time_s: number | null;
-  act_avg_hr: number | null;
-  act_max_hr: number | null;
-  act_pace_s_per_km: string | null;
-  act_load: number | null;
-  act_intervals: ActivityIntervals | null;
-  act_source: string | null;
-  act_rpe: number | null;
-  act_notes: string | null;
 };
 
 function num(value: string | number | null): number | null {
@@ -66,17 +54,8 @@ export async function buildWorkoutContext(
             w.target_pace_min_s_per_km, w.target_pace_max_s_per_km,
             w.target_hr_zone, w.target_elevation_gain_m AS planned_elev,
             w.coach_feedback, w.structure,
-            w.completed_activity_id AS act_id,
-            a.distance_m AS act_distance_m,
-            a.moving_time_s AS act_moving_time_s,
-            a.average_heartrate AS act_avg_hr,
-            a.max_heartrate AS act_max_hr,
-            a.average_pace_s_per_km AS act_pace_s_per_km,
-            a.icu_training_load AS act_load,
-            a.intervals AS act_intervals,
-            a.source AS act_source, a.rpe AS act_rpe, a.notes AS act_notes
+            w.completed_activity_id AS act_id
      FROM training_plan_workouts w
-     LEFT JOIN intervals_activities a ON a.id = w.completed_activity_id
      WHERE w.id = $1 AND w.user_id = $2
      LIMIT 1`,
     [workoutId, userId],
@@ -86,36 +65,23 @@ export async function buildWorkoutContext(
   }
   const row = result.rows[0];
 
+  // Merge the whole session (a stop/restart shows as one run); lazily fetches
+  // each fragment's per-lap breakdown. Best-effort — never breaks the chat.
+  const session = row.act_id
+    ? await loadSessionActual(userId, row.act_id, { fetchIfMissing: true })
+    : null;
+
   const plannedDist = num(row.planned_distance_km);
   const targetPace =
     row.target_pace_min_s_per_km && row.target_pace_max_s_per_km
       ? `${formatPace(row.target_pace_min_s_per_km)}–${formatPace(row.target_pace_max_s_per_km)}`
       : formatPace(row.target_pace_min_s_per_km ?? row.target_pace_max_s_per_km);
-  const actualDist = num(row.act_distance_m);
-  const actualKm = actualDist === null ? null : actualDist / 1000;
-  const actualPace = formatPace(num(row.act_pace_s_per_km));
-
-  // Lazily fetch the per-lap breakdown when the athlete asks about a completed
-  // run that doesn't have it yet (e.g. an older run fed back before we stored
-  // intervals). Best-effort — never let it break the chat; falls back to
-  // averages. Once stored, the version guard skips the re-fetch.
-  let iv = row.act_intervals;
-  if (
-    row.act_id &&
-    row.status === "completed" &&
-    row.act_source !== "manual" &&
-    intervalsNeedFetch(iv)
-  ) {
-    try {
-      iv = await fetchAndStoreActivityIntervals(userId, row.act_id);
-    } catch {
-      // keep averages
-    }
-  }
+  const actualKm = session?.distanceM == null ? null : session.distanceM / 1000;
+  const actualPace = formatPace(session?.avgPaceSPerKm ?? null);
 
   const plannedStructure = renderPlannedStructure(row.structure);
-  const actualIntervals = renderActualIntervals(iv);
-  const maxHr = iv?.maxHr ?? row.act_max_hr;
+  const actualIntervals = renderActualIntervals(session?.intervals ?? null);
+  const maxHr = session?.maxHr ?? null;
 
   const lines = [
     `The athlete is asking about this specific session (date ${ymd(
@@ -137,28 +103,30 @@ export async function buildWorkoutContext(
   ];
 
   const hasActual =
-    actualKm != null ||
-    row.act_moving_time_s != null ||
-    actualPace !== null ||
-    row.act_avg_hr != null;
-  if (hasActual) {
+    session != null &&
+    (actualKm != null ||
+      session.movingTimeS != null ||
+      actualPace !== null ||
+      session.avgHr != null);
+  if (hasActual && session) {
     lines.push(
       "What the athlete actually did:",
+      session.fragmentCount > 1
+        ? `- (Recorded in ${session.fragmentCount} parts — a stop/restart; figures below are the combined session.)`
+        : "",
       actualKm != null ? `- Distance: ${actualKm.toFixed(2)} km` : "",
-      row.act_moving_time_s != null
-        ? `- Moving time: ${Math.round(row.act_moving_time_s / 60)} min`
+      session.movingTimeS != null
+        ? `- Moving time: ${Math.round(session.movingTimeS / 60)} min`
         : "",
       actualPace ? `- Average pace (whole session): ${actualPace}` : "",
-      row.act_avg_hr != null ? `- Average HR: ${row.act_avg_hr} bpm` : "",
+      session.avgHr != null ? `- Average HR: ${session.avgHr} bpm` : "",
       maxHr != null && actualIntervals.length === 0
         ? `- Max HR: ${maxHr} bpm`
         : "",
-      row.act_load != null ? `- Training load: ${row.act_load}` : "",
-      row.act_rpe != null
-        ? `- Perceived effort (RPE): ${row.act_rpe}/10`
-        : "",
-      row.act_notes ? `- Athlete's note: ${row.act_notes}` : "",
-      row.act_source === "manual"
+      session.load != null ? `- Training load: ${session.load}` : "",
+      session.rpe != null ? `- Perceived effort (RPE): ${session.rpe}/10` : "",
+      session.note ? `- Athlete's note: ${session.note}` : "",
+      session.isManual
         ? "- (Logged manually — no device data, so treat these as approximate.)"
         : "",
       ...(actualIntervals.length ? actualIntervals : []),
@@ -179,17 +147,6 @@ export async function buildWorkoutContext(
 
 type ActivityRow = {
   start_date: string | Date;
-  name: string | null;
-  act_distance_m: string | null;
-  act_moving_time_s: number | null;
-  act_avg_hr: number | null;
-  act_max_hr: number | null;
-  act_pace_s_per_km: string | null;
-  act_load: number | null;
-  act_intervals: ActivityIntervals | null;
-  act_source: string | null;
-  act_rpe: number | null;
-  act_notes: string | null;
   w_description: string | null;
   w_type: string | null;
   w_pace_min: number | null;
@@ -202,20 +159,16 @@ type ActivityRow = {
 /**
  * Focused context for a self-directed run (keyed by activity). Mirrors
  * buildWorkoutContext but actual-first; includes the prescription only if the
- * run happens to be matched to a plan day. Ownership-checked; lazy-fetches the
- * per-rep breakdown. Returns null if the activity isn't the user's.
+ * run happens to be matched to a plan day. Ownership-checked; the session merge
+ * + lazy per-rep fetch happen in loadSessionActual. Returns null if the activity
+ * isn't the user's.
  */
 export async function buildActivityContext(
   userId: string,
   activityId: string,
 ): Promise<string | null> {
   const result = await pool.query<ActivityRow>(
-    `SELECT a.start_date, a.name,
-            a.distance_m AS act_distance_m, a.moving_time_s AS act_moving_time_s,
-            a.average_heartrate AS act_avg_hr, a.max_heartrate AS act_max_hr,
-            a.average_pace_s_per_km AS act_pace_s_per_km,
-            a.icu_training_load AS act_load, a.intervals AS act_intervals,
-            a.source AS act_source, a.rpe AS act_rpe, a.notes AS act_notes,
+    `SELECT a.start_date,
             w.description AS w_description, w.workout_type AS w_type,
             w.target_pace_min_s_per_km AS w_pace_min,
             w.target_pace_max_s_per_km AS w_pace_max,
@@ -233,20 +186,17 @@ export async function buildActivityContext(
   }
   const row = result.rows[0];
 
-  let iv = row.act_intervals;
-  if (row.act_source !== "manual" && intervalsNeedFetch(iv)) {
-    try {
-      iv = await fetchAndStoreActivityIntervals(userId, activityId);
-    } catch {
-      // keep averages
-    }
+  const session = await loadSessionActual(userId, activityId, {
+    fetchIfMissing: true,
+  });
+  if (!session) {
+    return null;
   }
 
-  const actualDist = num(row.act_distance_m);
-  const actualKm = actualDist === null ? null : actualDist / 1000;
-  const actualPace = formatPace(num(row.act_pace_s_per_km));
-  const maxHr = iv?.maxHr ?? row.act_max_hr;
-  const actualIntervals = renderActualIntervals(iv);
+  const actualKm = session.distanceM == null ? null : session.distanceM / 1000;
+  const actualPace = formatPace(session.avgPaceSPerKm);
+  const maxHr = session.maxHr;
+  const actualIntervals = renderActualIntervals(session.intervals);
   const plannedStructure = renderPlannedStructure(row.w_structure);
 
   const lines: string[] = [
@@ -274,20 +224,23 @@ export async function buildActivityContext(
 
   lines.push(
     "What the athlete actually did:",
-    row.name ? `- Title: ${row.name}` : "",
+    session.fragmentCount > 1
+      ? `- (Recorded in ${session.fragmentCount} parts — a stop/restart; figures below are the combined session.)`
+      : "",
+    session.name ? `- Title: ${session.name}` : "",
     actualKm != null ? `- Distance: ${actualKm.toFixed(2)} km` : "",
-    row.act_moving_time_s != null
-      ? `- Moving time: ${Math.round(row.act_moving_time_s / 60)} min`
+    session.movingTimeS != null
+      ? `- Moving time: ${Math.round(session.movingTimeS / 60)} min`
       : "",
     actualPace ? `- Average pace (whole session): ${actualPace}` : "",
-    row.act_avg_hr != null ? `- Average HR: ${row.act_avg_hr} bpm` : "",
+    session.avgHr != null ? `- Average HR: ${session.avgHr} bpm` : "",
     maxHr != null && actualIntervals.length === 0
       ? `- Max HR: ${maxHr} bpm`
       : "",
-    row.act_load != null ? `- Training load: ${row.act_load}` : "",
-    row.act_rpe != null ? `- Perceived effort (RPE): ${row.act_rpe}/10` : "",
-    row.act_notes ? `- Athlete's note: ${row.act_notes}` : "",
-    row.act_source === "manual"
+    session.load != null ? `- Training load: ${session.load}` : "",
+    session.rpe != null ? `- Perceived effort (RPE): ${session.rpe}/10` : "",
+    session.note ? `- Athlete's note: ${session.note}` : "",
+    session.isManual
       ? "- (Logged manually — no device data, so treat these as approximate.)"
       : "",
     ...(actualIntervals.length ? actualIntervals : []),

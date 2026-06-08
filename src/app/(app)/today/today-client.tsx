@@ -271,12 +271,24 @@ export default function TodayClient({ view }: { view: TodayView }) {
           </div>
           {completed ? (
             <div className="actual">
-              <div className="al">Actual</div>
+              <div className="al">
+                Actual
+                {todayActual && todayActual.parts > 1
+                  ? ` · ${todayActual.parts} parts`
+                  : ""}
+              </div>
               <div className="arow">
-                <span>{focus.completed?.distanceKm?.toFixed(1) ?? "—"} km</span>
-                <span>{focus.completed?.pace ?? "—"}</span>
                 <span>
-                  {focus.completed?.avgHr ? `${focus.completed.avgHr} bpm` : "—"}
+                  {(todayActual?.distanceKm ?? focus.completed?.distanceKm)?.toFixed(
+                    1,
+                  ) ?? "—"}{" "}
+                  km
+                </span>
+                <span>{todayActual?.avgPace ?? focus.completed?.pace ?? "—"}</span>
+                <span>
+                  {(todayActual?.avgHr ?? focus.completed?.avgHr) != null
+                    ? `${todayActual?.avgHr ?? focus.completed?.avgHr} bpm`
+                    : "—"}
                 </span>
               </div>
             </div>

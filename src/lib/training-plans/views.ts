@@ -6,6 +6,7 @@ import {
 } from "@/lib/dashboard/user-settings";
 import { stripCitations } from "@/lib/coach/strip-citations";
 import { buildRunDetail, type RunDetailView } from "@/lib/runs/detail";
+import { groupFragments, toStartMs } from "@/lib/runs/sessions";
 import { todayInTimeZone } from "@/lib/time";
 import { getPlanWeeks, type PlanWeek } from "@/lib/training-plans/macro-store";
 import {
@@ -351,6 +352,8 @@ export type RunListItem = {
   distanceKm: number | null;
   pace: string | null;
   matched: boolean;
+  /** Fragments in this session (>1 = an accidental stop/restart, merged). */
+  parts: number;
 };
 
 export type WeekView = {
@@ -365,46 +368,95 @@ export type WeekView = {
   runs: RunListItem[];
 };
 
+type WeekRunRow = {
+  id: string;
+  start_date: string | Date;
+  start_time: Date | string | null;
+  elapsed_time_s: number | null;
+  moving_time_s: number | null;
+  type: string | null;
+  name: string | null;
+  distance_m: string | null;
+};
+
+// One list item per SESSION, not per activity: an accidental stop/restart is
+// folded into a single merged run (summed distance, recomputed pace), so a split
+// doesn't masquerade as a self-directed extra. A genuine double stays two items.
 async function fetchWeekRuns(
   userId: string,
   weekStart: string,
   weekEnd: string,
   matchedIds: Set<string>,
 ): Promise<RunListItem[]> {
-  const result = await pool.query<{
-    id: string;
-    start_date: string | Date;
-    type: string | null;
-    name: string | null;
-    distance_m: string | null;
-    average_pace_s_per_km: string | null;
-  }>(
-    `SELECT id, start_date, type, name, distance_m, average_pace_s_per_km
+  const result = await pool.query<WeekRunRow>(
+    `SELECT id, start_date, start_time, elapsed_time_s, moving_time_s,
+            type, name, distance_m
      FROM intervals_activities
      WHERE user_id = $1
        AND start_date >= $2 AND start_date <= $3
-       AND (type IS NULL OR type ILIKE '%run%')
-     ORDER BY start_date DESC, distance_m DESC NULLS LAST`,
+       AND (type IS NULL OR type ILIKE '%run%')`,
     [userId, weekStart, weekEnd],
   );
-  return result.rows.map((r) => {
-    const date = r.start_date instanceof Date
-      ? r.start_date.toISOString().slice(0, 10)
-      : r.start_date;
-    const distM = r.distance_m === null ? null : Number(r.distance_m);
-    return {
-      activityId: r.id,
-      date,
-      weekday: weekdayLabel(date),
-      label: r.name?.trim() || typeLabel(r.type) || "Run",
-      distanceKm: distM === null ? null : distM / 1000,
-      pace:
-        r.average_pace_s_per_km === null
-          ? null
-          : `${formatPaceValue(Number(r.average_pace_s_per_km))}/km`,
-      matched: matchedIds.has(r.id),
-    };
-  });
+
+  const ymd = (v: string | Date) =>
+    v instanceof Date ? v.toISOString().slice(0, 10) : v;
+  const byDate = new Map<string, WeekRunRow[]>();
+  for (const r of result.rows) {
+    const date = ymd(r.start_date);
+    const list = byDate.get(date);
+    if (list) list.push(r);
+    else byDate.set(date, [r]);
+  }
+
+  const items: RunListItem[] = [];
+  for (const [date, rows] of byDate) {
+    const sessions = groupFragments(
+      rows,
+      (r) => toStartMs(r.start_time),
+      (r) => r.elapsed_time_s ?? r.moving_time_s,
+    );
+    for (const session of sessions) {
+      const primary = [...session].sort(
+        (a, b) =>
+          (Number(b.distance_m) || 0) - (Number(a.distance_m) || 0) ||
+          (b.moving_time_s ?? 0) - (a.moving_time_s ?? 0),
+      )[0];
+      let distM = 0;
+      let movingS = 0;
+      let hasDist = false;
+      let hasMoving = false;
+      for (const r of session) {
+        const d = r.distance_m === null ? null : Number(r.distance_m);
+        if (d !== null && Number.isFinite(d)) {
+          distM += d;
+          hasDist = true;
+        }
+        if (r.moving_time_s !== null) {
+          movingS += r.moving_time_s;
+          hasMoving = true;
+        }
+      }
+      const paceSecPerKm =
+        hasDist && distM > 0 && hasMoving ? movingS / (distM / 1000) : null;
+      items.push({
+        activityId: primary.id,
+        date,
+        weekday: weekdayLabel(date),
+        label: primary.name?.trim() || typeLabel(primary.type) || "Run",
+        distanceKm: hasDist ? distM / 1000 : null,
+        pace: paceSecPerKm === null ? null : `${formatPaceValue(paceSecPerKm)}/km`,
+        matched: session.some((r) => matchedIds.has(r.id)),
+        parts: session.length,
+      });
+    }
+  }
+
+  items.sort(
+    (a, b) =>
+      (a.date < b.date ? 1 : a.date > b.date ? -1 : 0) ||
+      (b.distanceKm ?? 0) - (a.distanceKm ?? 0),
+  );
+  return items;
 }
 
 function formatRange(start: string, end: string) {

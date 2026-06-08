@@ -102,6 +102,12 @@ export default function ActualRunPanel({
         </p>
       )}
       {actual.note ? <p className="run-note">“{actual.note}”</p> : null}
+      {actual.parts > 1 ? (
+        <p className="run-manual-tag">
+          Recorded in {actual.parts} parts (a stop/restart) — shown here as one
+          session.
+        </p>
+      ) : null}
       {actual.isManual ? (
         <p className="run-manual-tag">Logged manually</p>
       ) : null}

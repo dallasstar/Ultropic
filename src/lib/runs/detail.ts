@@ -1,18 +1,16 @@
 import { formatPace } from "@/lib/coach/session-format";
 import { stripCitations } from "@/lib/coach/strip-citations";
 import { pool } from "@/lib/db";
-import {
-  fetchAndStoreActivityIntervals,
-  intervalsNeedFetch,
-  type ActivityIntervals,
-  type ActivityLap,
-} from "@/lib/intervals/activity-detail";
+import type { ActivityLap } from "@/lib/intervals/activity-detail";
+import { loadSessionActual, type SessionActual } from "@/lib/runs/sessions";
 import type { WorkoutSegment, WorkoutStatus } from "@/lib/training-plans/store";
 
 // Day/session detail: the prescription (when it's a plan day) alongside the
 // actual recorded run (when there is one). Reachable two ways — by plan workout
 // (future/missed/completed days) and by activity (self-directed runs) — both of
-// which assemble into this one shape and render with the same component.
+// which assemble into this one shape and render with the same component. The
+// actual side is built from loadSessionActual, so an accidental stop/restart
+// recorded as several activities shows as one merged session (`parts` > 1).
 
 export type RunDetailActual = {
   date: string;
@@ -30,6 +28,8 @@ export type RunDetailActual = {
   isManual: boolean;
   rpe: number | null;
   note: string | null;
+  /** How many activities make up this session (>1 = a stop/restart, merged). */
+  parts: number;
   laps: ActivityLap[];
 };
 
@@ -55,11 +55,12 @@ export type RunDetailView = {
   actual: RunDetailActual | null;
 };
 
-// Shared row shape for both queries — planned (w_*) and actual (a_*) columns,
-// plus a canonical view_date and the plan status.
+// Planned (w_*) columns + the anchor activity id, plus a canonical view_date and
+// the plan status. The actual run is loaded separately (session-aware).
 type DetailRow = {
   view_date: string | Date;
   status: WorkoutStatus | null;
+  a_id: string | null;
   w_id: string | null;
   workout_type: string | null;
   description: string | null;
@@ -70,39 +71,12 @@ type DetailRow = {
   structure: WorkoutSegment[] | null;
   coach_rationale: string | null;
   coach_feedback: string | null;
-  a_id: string | null;
-  a_start_date: string | Date | null;
-  a_type: string | null;
-  a_name: string | null;
-  distance_m: string | null;
-  moving_time_s: number | null;
-  average_pace_s_per_km: string | null;
-  average_heartrate: number | null;
-  max_heartrate: number | null;
-  total_elevation_gain_m: string | null;
-  decoupling: string | null;
-  icu_training_load: number | null;
-  intervals: ActivityIntervals | null;
-  a_source: string | null;
-  rpe: number | null;
-  notes: string | null;
 };
 
 const PLANNED_COLS = `w.id AS w_id, w.workout_type, w.description,
   w.target_pace_min_s_per_km, w.target_pace_max_s_per_km, w.target_hr_zone,
   w.target_elevation_gain_m, w.structure, w.coach_rationale,
   w.coach_feedback, w.status`;
-const ACTUAL_COLS = `a.id AS a_id, a.start_date AS a_start_date, a.type AS a_type,
-  a.name AS a_name, a.distance_m, a.moving_time_s, a.average_pace_s_per_km,
-  a.average_heartrate, a.max_heartrate, a.total_elevation_gain_m,
-  a.decoupling, a.icu_training_load, a.intervals,
-  a.source AS a_source, a.rpe, a.notes`;
-
-function num(value: string | number | null): number | null {
-  if (value === null) return null;
-  const n = typeof value === "number" ? value : Number.parseFloat(value);
-  return Number.isFinite(n) ? n : null;
-}
 
 function ymd(value: string | Date): string {
   return value instanceof Date ? value.toISOString().slice(0, 10) : value;
@@ -113,7 +87,30 @@ function typeLabel(type: string | null): string {
   return type.charAt(0).toUpperCase() + type.slice(1);
 }
 
-function assemble(row: DetailRow, intervals: ActivityIntervals | null): RunDetailView {
+function toActual(s: SessionActual | null): RunDetailActual | null {
+  if (!s) return null;
+  return {
+    date: s.date,
+    type: s.type,
+    name: s.name,
+    distanceKm: s.distanceM === null ? null : s.distanceM / 1000,
+    durationMin: s.movingTimeS === null ? null : Math.round(s.movingTimeS / 60),
+    avgPace: formatPace(s.avgPaceSPerKm),
+    avgHr: s.avgHr,
+    maxHr: s.maxHr,
+    load: s.load,
+    elevationGainM: s.elevationGainM,
+    decoupling: s.decoupling,
+    hardZoneSecs: s.hardZoneSecs,
+    isManual: s.isManual,
+    rpe: s.rpe,
+    note: s.note,
+    parts: s.fragmentCount,
+    laps: Array.isArray(s.intervals?.laps) ? s.intervals.laps : [],
+  };
+}
+
+function assemble(row: DetailRow, actual: RunDetailActual | null): RunDetailView {
   const planned: RunDetailPlanned | null = row.w_id
     ? {
         workoutId: row.w_id,
@@ -137,61 +134,15 @@ function assemble(row: DetailRow, intervals: ActivityIntervals | null): RunDetai
       }
     : null;
 
-  const distanceM = num(row.distance_m);
-  const actual: RunDetailActual | null = row.a_id
-    ? {
-        date: row.a_start_date ? ymd(row.a_start_date) : ymd(row.view_date),
-        type: row.a_type,
-        name: row.a_name,
-        distanceKm: distanceM === null ? null : distanceM / 1000,
-        durationMin:
-          row.moving_time_s === null
-            ? null
-            : Math.round(row.moving_time_s / 60),
-        avgPace: formatPace(num(row.average_pace_s_per_km)),
-        avgHr: row.average_heartrate,
-        maxHr: intervals?.maxHr ?? row.max_heartrate,
-        load: row.icu_training_load,
-        elevationGainM: num(row.total_elevation_gain_m),
-        decoupling: num(row.decoupling) ?? intervals?.decoupling ?? null,
-        hardZoneSecs: intervals?.hardZoneSecs ?? null,
-        isManual: row.a_source === "manual",
-        rpe: row.rpe,
-        note: row.notes,
-        laps: Array.isArray(intervals?.laps) ? intervals.laps : [],
-      }
-    : null;
-
   return {
     date: ymd(row.view_date),
-    title: planned ? planned.typeLabel : row.a_name || "Run",
+    title: planned ? planned.typeLabel : actual?.name || "Run",
     status: row.status ?? null,
     workoutId: row.w_id,
     activityId: row.a_id,
     planned,
     actual,
   };
-}
-
-async function maybeFetchIntervals(
-  userId: string,
-  row: DetailRow,
-  fetchIfMissing: boolean,
-): Promise<ActivityIntervals | null> {
-  let intervals = row.intervals;
-  if (
-    fetchIfMissing &&
-    row.a_id &&
-    row.a_source !== "manual" &&
-    intervalsNeedFetch(intervals)
-  ) {
-    try {
-      intervals = await fetchAndStoreActivityIntervals(userId, row.a_id);
-    } catch {
-      // keep whatever (if anything) was stored; panel falls back to aggregates
-    }
-  }
-  return intervals;
 }
 
 /**
@@ -204,9 +155,8 @@ export async function buildWorkoutDetail(
   opts?: { fetchIfMissing?: boolean },
 ): Promise<RunDetailView | null> {
   const result = await pool.query<DetailRow>(
-    `SELECT w.workout_date AS view_date, ${PLANNED_COLS}, ${ACTUAL_COLS}
+    `SELECT w.workout_date AS view_date, w.completed_activity_id AS a_id, ${PLANNED_COLS}
      FROM training_plan_workouts w
-     LEFT JOIN intervals_activities a ON a.id = w.completed_activity_id
      WHERE w.id = $1 AND w.user_id = $2
      LIMIT 1`,
     [workoutId, userId],
@@ -215,12 +165,10 @@ export async function buildWorkoutDetail(
     return null;
   }
   const row = result.rows[0];
-  const intervals = await maybeFetchIntervals(
-    userId,
-    row,
-    opts?.fetchIfMissing ?? false,
-  );
-  return assemble(row, intervals);
+  const actual = row.a_id
+    ? toActual(await loadSessionActual(userId, row.a_id, opts))
+    : null;
+  return assemble(row, actual);
 }
 
 /**
@@ -233,7 +181,7 @@ export async function buildRunDetail(
   opts?: { fetchIfMissing?: boolean },
 ): Promise<RunDetailView | null> {
   const result = await pool.query<DetailRow>(
-    `SELECT a.start_date AS view_date, ${PLANNED_COLS}, ${ACTUAL_COLS}
+    `SELECT a.start_date AS view_date, a.id AS a_id, ${PLANNED_COLS}
      FROM intervals_activities a
      LEFT JOIN training_plan_workouts w
        ON w.completed_activity_id = a.id AND w.user_id = a.user_id
@@ -245,10 +193,6 @@ export async function buildRunDetail(
     return null;
   }
   const row = result.rows[0];
-  const intervals = await maybeFetchIntervals(
-    userId,
-    row,
-    opts?.fetchIfMissing ?? false,
-  );
-  return assemble(row, intervals);
+  const actual = toActual(await loadSessionActual(userId, activityId, opts));
+  return assemble(row, actual);
 }
