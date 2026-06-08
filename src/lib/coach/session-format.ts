@@ -32,10 +32,12 @@ function formatDistance(meters: number | null): string | null {
   if (!meters || meters <= 0) {
     return null;
   }
-  if (meters >= 1000) {
+  // km from ~1km up (2 decimals collapses GPS noise so 999m reads 1.00km);
+  // shorter laps in metres rounded to 10m so we never print "1000m".
+  if (meters >= 950) {
     return `${(meters / 1000).toFixed(2)}km`;
   }
-  return `${Math.round(meters)}m`;
+  return `${Math.round(meters / 10) * 10}m`;
 }
 
 /**

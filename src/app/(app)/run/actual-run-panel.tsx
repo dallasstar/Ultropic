@@ -12,9 +12,14 @@ function dur(seconds: number | null): string {
   return s === 0 ? `${m}:00` : `${m}:${s.toString().padStart(2, "0")}`;
 }
 
-function dist(meters: number | null): string {
+// Format one lap's distance in a unit chosen for the whole column, so a table
+// of ~1km auto-splits doesn't flip between "999 m", "1000 m" and "1.00 km".
+// In km, 2 decimals collapses GPS noise (995–1004 m all read "1.00 km").
+function dist(meters: number | null, useKm: boolean): string {
   if (!meters || meters <= 0) return "—";
-  return meters >= 1000 ? `${(meters / 1000).toFixed(2)} km` : `${Math.round(meters)} m`;
+  return useKm
+    ? `${(meters / 1000).toFixed(2)} km`
+    : `${Math.round(meters / 10) * 10} m`;
 }
 
 export default function ActualRunPanel({
@@ -37,6 +42,9 @@ export default function ActualRunPanel({
   if (actual.hardZoneSecs)
     stats.push({ k: "Hard HR zones", v: dur(actual.hardZoneSecs) });
   if (actual.load != null) stats.push({ k: "Load", v: String(actual.load) });
+
+  // One unit for the whole Dist column: km once any lap is ~1km or longer.
+  const useKm = actual.laps.some((l) => (l.distanceM ?? 0) >= 950);
 
   return (
     <div className="run-panel actual">
@@ -67,7 +75,7 @@ export default function ActualRunPanel({
             {actual.laps.map((l, i) => (
               <tr key={i}>
                 <td className="lx">{l.label || i + 1}</td>
-                <td>{dist(l.distanceM)}</td>
+                <td>{dist(l.distanceM, useKm)}</td>
                 <td>{dur(l.movingTimeS)}</td>
                 <td>{formatPace(l.paceSPerKm) ?? "—"}</td>
                 <td>{l.avgHr ?? "—"}</td>
