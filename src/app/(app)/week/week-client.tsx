@@ -63,7 +63,10 @@ export default function WeekClient({ view }: { view: WeekView }) {
                 </span>
                 {slot.isToday ? <span className="tb">TODAY</span> : null}
                 {slot.runCount > 1 ? (
-                  <span className="multi" title="Two runs logged this day">
+                  <span
+                    className="multi"
+                    title={`${slot.runCount} runs logged this day`}
+                  >
                     {slot.runCount} runs
                   </span>
                 ) : null}
