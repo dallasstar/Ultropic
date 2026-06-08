@@ -3,6 +3,8 @@
 import Link from "next/link";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 
+import { stripCitations } from "@/lib/coach/strip-citations";
+
 import { useCoachPanel, useCoachThread } from "../coach-panel-context";
 
 // Render coach text with internal markdown links: [label](/path) → <Link>.
@@ -10,7 +12,9 @@ import { useCoachPanel, useCoachThread } from "../coach-panel-context";
 // stays plain text, so message content can never inject an external link.
 const LINK_RE = /\[([^\]]+)\]\((\/(?!\/)[^)\s]*)\)/g;
 
-function renderContent(text: string, onNavigate?: () => void): ReactNode {
+function renderContent(raw: string, onNavigate?: () => void): ReactNode {
+  // Strip at render so even messages stored before the fix display clean.
+  const text = stripCitations(raw);
   const parts: ReactNode[] = [];
   let last = 0;
   let key = 0;

@@ -4,6 +4,7 @@ import {
   getUserProfileByUserId,
   getUserTimezone,
 } from "@/lib/dashboard/user-settings";
+import { stripCitations } from "@/lib/coach/strip-citations";
 import { buildRunDetail, type RunDetailView } from "@/lib/runs/detail";
 import { todayInTimeZone } from "@/lib/time";
 import { getPlanWeeks, type PlanWeek } from "@/lib/training-plans/macro-store";
@@ -207,7 +208,9 @@ function buildWorkoutView(
     paceRange: paceRange(workout.targetPaceMinSPerKm, workout.targetPaceMaxSPerKm),
     hrZone: workout.targetHrZone,
     structure: workout.structure,
-    coachRationale: workout.coachRationale,
+    coachRationale: workout.coachRationale
+      ? stripCitations(workout.coachRationale)
+      : null,
     status: workout.status,
     heatNote: heat?.note ?? heatNoteFor(workout.workoutType),
     heatLevel:
@@ -218,7 +221,9 @@ function buildWorkoutView(
           : null,
     heatShort: heat?.short ?? null,
     heatPaceAdjustSecPerKm: heat?.paceAdjustSecPerKm ?? null,
-    coachFeedback: workout.coachFeedback,
+    coachFeedback: workout.coachFeedback
+      ? stripCitations(workout.coachFeedback)
+      : null,
     completed: workout.completedActivityId
       ? (completed.get(workout.completedActivityId) ?? null)
       : null,

@@ -1,4 +1,5 @@
 import { formatPace } from "@/lib/coach/session-format";
+import { stripCitations } from "@/lib/coach/strip-citations";
 import { pool } from "@/lib/db";
 import {
   fetchAndStoreActivityIntervals,
@@ -111,8 +112,12 @@ function assemble(row: DetailRow, intervals: ActivityIntervals | null): RunDetai
               ),
         hrZone: row.target_hr_zone,
         structure: Array.isArray(row.structure) ? row.structure : [],
-        coachRationale: row.coach_rationale,
-        coachFeedback: row.coach_feedback,
+        coachRationale: row.coach_rationale
+          ? stripCitations(row.coach_rationale)
+          : null,
+        coachFeedback: row.coach_feedback
+          ? stripCitations(row.coach_feedback)
+          : null,
       }
     : null;
 
