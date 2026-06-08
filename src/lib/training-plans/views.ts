@@ -340,6 +340,7 @@ export type WeekSlot = {
   isToday: boolean;
   isPast: boolean;
   workout: WorkoutView | null;
+  runCount: number;
 };
 
 export type RunListItem = {
@@ -428,10 +429,17 @@ export async function getWeekView(
   const weekStart = addDays(mondayOf(today), weekOffset * 7);
   const weekEnd = addDays(weekStart, 6);
 
+  const countRunsByDate = (rs: RunListItem[]) => {
+    const m = new Map<string, number>();
+    for (const r of rs) m.set(r.date, (m.get(r.date) ?? 0) + 1);
+    return m;
+  };
+
   const buildSlots = (
     completed: Map<string, CompletedStats>,
     byDate: Map<string, StoredTrainingPlanWorkout>,
     heatMap: Map<string, DayHeat>,
+    runCountByDate: Map<string, number>,
   ): WeekSlot[] =>
     Array.from({ length: 7 }, (_, i) => {
       const date = addDays(weekStart, i);
@@ -442,6 +450,7 @@ export async function getWeekView(
         dayNum: parseUTC(date).getUTCDate(),
         isToday: date === today,
         isPast: date < today,
+        runCount: runCountByDate.get(date) ?? 0,
         workout: workout
           ? buildWorkoutView(
               workout,
@@ -454,16 +463,17 @@ export async function getWeekView(
     });
 
   if (!plan) {
+    const runs = await fetchWeekRuns(userId, weekStart, weekEnd, new Set());
     return {
       planStatus: null,
       weekOffset,
       rangeLabel: formatRange(weekStart, weekEnd),
-      slots: buildSlots(new Map(), new Map(), new Map()),
+      slots: buildSlots(new Map(), new Map(), new Map(), countRunsByDate(runs)),
       hasMissed: false,
       coachInsight: null,
       stats: [],
       macro: null,
-      runs: await fetchWeekRuns(userId, weekStart, weekEnd, new Set()),
+      runs,
     };
   }
 
@@ -476,7 +486,6 @@ export async function getWeekView(
     getPlanWeeks(userId),
   ]);
   const byDate = new Map(plan.workouts.map((w) => [w.date, w]));
-  const slots = buildSlots(completed, byDate, heatMap);
 
   const matchedIds = new Set(
     plan.workouts
@@ -484,15 +493,15 @@ export async function getWeekView(
       .filter((id): id is string => Boolean(id)),
   );
   const runs = await fetchWeekRuns(userId, weekStart, weekEnd, matchedIds);
+  const slots = buildSlots(completed, byDate, heatMap, countRunsByDate(runs));
 
   const plannedKm = slots.reduce(
     (sum, s) => sum + (s.workout?.distanceKm ?? 0),
     0,
   );
-  const completedKm = slots.reduce(
-    (sum, s) => sum + (s.workout?.completed?.distanceKm ?? 0),
-    0,
-  );
+  // Completed volume counts every run that week — including the second leg of a
+  // double and self-directed runs — not just the one matched to each plan day.
+  const completedKm = runs.reduce((sum, r) => sum + (r.distanceKm ?? 0), 0);
   const hasMissed = slots.some((s) => s.workout?.status === "missed");
 
   // Average HR across the last 7 days of real activities.

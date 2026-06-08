@@ -27,6 +27,9 @@ export type RunDetailActual = {
   elevationGainM: number | null;
   decoupling: number | null;
   hardZoneSecs: number | null;
+  isManual: boolean;
+  rpe: number | null;
+  note: string | null;
   laps: ActivityLap[];
 };
 
@@ -80,6 +83,9 @@ type DetailRow = {
   decoupling: string | null;
   icu_training_load: number | null;
   intervals: ActivityIntervals | null;
+  a_source: string | null;
+  rpe: number | null;
+  notes: string | null;
 };
 
 const PLANNED_COLS = `w.id AS w_id, w.workout_type, w.description,
@@ -89,7 +95,8 @@ const PLANNED_COLS = `w.id AS w_id, w.workout_type, w.description,
 const ACTUAL_COLS = `a.id AS a_id, a.start_date AS a_start_date, a.type AS a_type,
   a.name AS a_name, a.distance_m, a.moving_time_s, a.average_pace_s_per_km,
   a.average_heartrate, a.max_heartrate, a.total_elevation_gain_m,
-  a.decoupling, a.icu_training_load, a.intervals`;
+  a.decoupling, a.icu_training_load, a.intervals,
+  a.source AS a_source, a.rpe, a.notes`;
 
 function num(value: string | number | null): number | null {
   if (value === null) return null;
@@ -148,6 +155,9 @@ function assemble(row: DetailRow, intervals: ActivityIntervals | null): RunDetai
         elevationGainM: num(row.total_elevation_gain_m),
         decoupling: num(row.decoupling) ?? intervals?.decoupling ?? null,
         hardZoneSecs: intervals?.hardZoneSecs ?? null,
+        isManual: row.a_source === "manual",
+        rpe: row.rpe,
+        note: row.notes,
         laps: Array.isArray(intervals?.laps) ? intervals.laps : [],
       }
     : null;
@@ -169,7 +179,12 @@ async function maybeFetchIntervals(
   fetchIfMissing: boolean,
 ): Promise<ActivityIntervals | null> {
   let intervals = row.intervals;
-  if (fetchIfMissing && row.a_id && intervalsNeedFetch(intervals)) {
+  if (
+    fetchIfMissing &&
+    row.a_id &&
+    row.a_source !== "manual" &&
+    intervalsNeedFetch(intervals)
+  ) {
     try {
       intervals = await fetchAndStoreActivityIntervals(userId, row.a_id);
     } catch {

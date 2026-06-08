@@ -51,6 +51,7 @@ export default function ActualRunPanel({
   if (actual.load != null) stats.push({ k: "Load", v: String(actual.load) });
   if (actual.decoupling != null)
     stats.push({ k: "Decoupling", v: `${actual.decoupling.toFixed(1)}%` });
+  if (actual.rpe != null) stats.push({ k: "Effort (RPE)", v: `${actual.rpe}/10` });
 
   // One unit for the whole Dist column: km once any lap is ~1km or longer.
   const useKm = actual.laps.some((l) => (l.distanceM ?? 0) >= 950);
@@ -95,11 +96,15 @@ export default function ActualRunPanel({
             ))}
           </tbody>
         </table>
-      ) : (
+      ) : actual.isManual ? null : (
         <p className="run-empty">
           Lap-by-lap detail isn’t available for this run yet.
         </p>
       )}
+      {actual.note ? <p className="run-note">“{actual.note}”</p> : null}
+      {actual.isManual ? (
+        <p className="run-manual-tag">Logged manually</p>
+      ) : null}
     </div>
   );
 }

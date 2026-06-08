@@ -1,7 +1,9 @@
 import { notFound } from "next/navigation";
 
+import { getUserTimezone } from "@/lib/dashboard/user-settings";
 import { buildWorkoutDetail } from "@/lib/runs/detail";
 import { requireUserId } from "@/lib/session";
+import { todayInTimeZone } from "@/lib/time";
 
 import SessionDetail from "../../run/session-detail";
 
@@ -17,5 +19,6 @@ export default async function WorkoutDetailPage({
   if (!detail) {
     notFound();
   }
-  return <SessionDetail detail={detail} />;
+  const today = todayInTimeZone(await getUserTimezone(userId));
+  return <SessionDetail detail={detail} today={today} />;
 }

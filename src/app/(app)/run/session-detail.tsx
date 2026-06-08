@@ -5,6 +5,7 @@ import type { RunDetailView } from "@/lib/runs/detail";
 
 import ActualRunPanel from "./actual-run-panel";
 import AskRunButton from "./ask-run-button";
+import LogRunControl from "./log-run-form";
 
 function longDate(date: string) {
   return new Intl.DateTimeFormat("en", {
@@ -16,10 +17,35 @@ function longDate(date: string) {
 }
 
 // Shared day/session detail view — rendered by both /workout/[id] (plan days)
-// and /run/[id] (self-directed runs).
-export default function SessionDetail({ detail }: { detail: RunDetailView }) {
+// and /run/[id] (self-directed runs). `today` (the athlete's local date) is
+// passed for plan days so a missed / past / today session can be logged.
+export default function SessionDetail({
+  detail,
+  today,
+}: {
+  detail: RunDetailView;
+  today?: string;
+}) {
   const { planned, actual, status } = detail;
   const askText = actual ? "Ask about this run" : "Ask about this session";
+  // Manual logging: a plan day that's today or in the past. A real device run
+  // is authoritative (not editable here); a manual or adherence-only completion
+  // can be edited. Future days can't have been run, so no control.
+  const canEditLog = !actual || actual.isManual;
+  const canLog =
+    today != null &&
+    detail.date <= today &&
+    (status !== "completed" || canEditLog);
+  const logInitial = actual
+    ? {
+        distanceKm: actual.distanceKm,
+        durationMin: actual.durationMin,
+        elevationGainM: actual.elevationGainM,
+        avgHr: actual.avgHr,
+        rpe: actual.rpe,
+        notes: actual.note,
+      }
+    : null;
   const statusLabel =
     status === "completed"
       ? "Completed"
@@ -107,6 +133,24 @@ export default function SessionDetail({ detail }: { detail: RunDetailView }) {
           </div>
         )}
       </div>
+
+      {planned && canLog ? (
+        <div className="run-log">
+          <div className="run-log-h">
+            {status === "completed"
+              ? "Update this run"
+              : actual
+                ? "Log this run"
+                : "Did you run this session?"}
+          </div>
+          <LogRunControl
+            workoutId={planned.workoutId}
+            status={status ?? "planned"}
+            canEdit={canEditLog}
+            initial={logInitial}
+          />
+        </div>
+      ) : null}
 
       {planned?.coachFeedback ? (
         <div className="coach">

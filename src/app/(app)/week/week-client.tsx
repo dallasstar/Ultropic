@@ -62,6 +62,11 @@ export default function WeekClient({ view }: { view: WeekView }) {
                   {slot.weekday} {slot.dayNum}
                 </span>
                 {slot.isToday ? <span className="tb">TODAY</span> : null}
+                {slot.runCount > 1 ? (
+                  <span className="multi" title="Two runs logged this day">
+                    {slot.runCount} runs
+                  </span>
+                ) : null}
                 {w?.status === "completed" ? <span className="tk">✓</span> : null}
               </div>
 

@@ -52,9 +52,18 @@ function normalizeActivity(raw: RawActivity) {
       ? movingTimeS / (distanceM / 1000)
       : null;
 
+  // Full start datetime + wall-clock elapsed → a run's true end (start +
+  // elapsed). The end→start gap to the next run distinguishes an accidental
+  // stop/restart (one session) from a genuine double. Elapsed (not moving)
+  // includes pauses, so it reflects real wall-clock time off the watch.
+  const startTime = new Date(startLocal);
+  const elapsedTimeS = toInt(raw.elapsed_time) ?? movingTimeS;
+
   return {
     id,
     startDate: startLocal.slice(0, 10),
+    startTime: Number.isNaN(startTime.getTime()) ? null : startTime.toISOString(),
+    elapsedTimeS,
     type: typeof raw.type === "string" ? raw.type : null,
     name: typeof raw.name === "string" ? raw.name : null,
     distanceM,
@@ -133,16 +142,19 @@ export async function syncActivities(
 
     await pool.query(
       `INSERT INTO intervals_activities (
-         id, user_id, athlete_id, start_date, type, name,
-         distance_m, moving_time_s, total_elevation_gain_m,
+         id, user_id, athlete_id, start_date, start_time, elapsed_time_s,
+         type, name, distance_m, moving_time_s, total_elevation_gain_m,
          average_heartrate, max_heartrate, average_pace_s_per_km,
-         icu_training_load, decoupling, raw, updated_at
+         icu_training_load, decoupling, source, raw, updated_at
        ) VALUES (
-         $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15::jsonb, NOW()
+         $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16,
+         'intervals', $17::jsonb, NOW()
        )
        ON CONFLICT (id) DO UPDATE SET
          athlete_id = EXCLUDED.athlete_id,
          start_date = EXCLUDED.start_date,
+         start_time = EXCLUDED.start_time,
+         elapsed_time_s = EXCLUDED.elapsed_time_s,
          type = EXCLUDED.type,
          name = EXCLUDED.name,
          distance_m = EXCLUDED.distance_m,
@@ -153,6 +165,7 @@ export async function syncActivities(
          average_pace_s_per_km = EXCLUDED.average_pace_s_per_km,
          icu_training_load = EXCLUDED.icu_training_load,
          decoupling = COALESCE(EXCLUDED.decoupling, intervals_activities.decoupling),
+         source = 'intervals',
          raw = EXCLUDED.raw,
          updated_at = NOW()`,
       [
@@ -160,6 +173,8 @@ export async function syncActivities(
         userId,
         athleteId,
         activity.startDate,
+        activity.startTime,
+        activity.elapsedTimeS,
         activity.type,
         activity.name,
         activity.distanceM,

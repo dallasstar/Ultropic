@@ -36,6 +36,9 @@ type Row = {
   act_pace_s_per_km: string | null;
   act_load: number | null;
   act_intervals: ActivityIntervals | null;
+  act_source: string | null;
+  act_rpe: number | null;
+  act_notes: string | null;
 };
 
 function num(value: string | number | null): number | null {
@@ -70,7 +73,8 @@ export async function buildWorkoutContext(
             a.max_heartrate AS act_max_hr,
             a.average_pace_s_per_km AS act_pace_s_per_km,
             a.icu_training_load AS act_load,
-            a.intervals AS act_intervals
+            a.intervals AS act_intervals,
+            a.source AS act_source, a.rpe AS act_rpe, a.notes AS act_notes
      FROM training_plan_workouts w
      LEFT JOIN intervals_activities a ON a.id = w.completed_activity_id
      WHERE w.id = $1 AND w.user_id = $2
@@ -96,7 +100,12 @@ export async function buildWorkoutContext(
   // intervals). Best-effort — never let it break the chat; falls back to
   // averages. Once stored, the version guard skips the re-fetch.
   let iv = row.act_intervals;
-  if (row.act_id && row.status === "completed" && intervalsNeedFetch(iv)) {
+  if (
+    row.act_id &&
+    row.status === "completed" &&
+    row.act_source !== "manual" &&
+    intervalsNeedFetch(iv)
+  ) {
     try {
       iv = await fetchAndStoreActivityIntervals(userId, row.act_id);
     } catch {
@@ -145,6 +154,13 @@ export async function buildWorkoutContext(
         ? `- Max HR: ${maxHr} bpm`
         : "",
       row.act_load != null ? `- Training load: ${row.act_load}` : "",
+      row.act_rpe != null
+        ? `- Perceived effort (RPE): ${row.act_rpe}/10`
+        : "",
+      row.act_notes ? `- Athlete's note: ${row.act_notes}` : "",
+      row.act_source === "manual"
+        ? "- (Logged manually — no device data, so treat these as approximate.)"
+        : "",
       ...(actualIntervals.length ? actualIntervals : []),
     );
   } else {
@@ -171,6 +187,9 @@ type ActivityRow = {
   act_pace_s_per_km: string | null;
   act_load: number | null;
   act_intervals: ActivityIntervals | null;
+  act_source: string | null;
+  act_rpe: number | null;
+  act_notes: string | null;
   w_description: string | null;
   w_type: string | null;
   w_pace_min: number | null;
@@ -196,6 +215,7 @@ export async function buildActivityContext(
             a.average_heartrate AS act_avg_hr, a.max_heartrate AS act_max_hr,
             a.average_pace_s_per_km AS act_pace_s_per_km,
             a.icu_training_load AS act_load, a.intervals AS act_intervals,
+            a.source AS act_source, a.rpe AS act_rpe, a.notes AS act_notes,
             w.description AS w_description, w.workout_type AS w_type,
             w.target_pace_min_s_per_km AS w_pace_min,
             w.target_pace_max_s_per_km AS w_pace_max,
@@ -214,7 +234,7 @@ export async function buildActivityContext(
   const row = result.rows[0];
 
   let iv = row.act_intervals;
-  if (intervalsNeedFetch(iv)) {
+  if (row.act_source !== "manual" && intervalsNeedFetch(iv)) {
     try {
       iv = await fetchAndStoreActivityIntervals(userId, activityId);
     } catch {
@@ -265,6 +285,11 @@ export async function buildActivityContext(
       ? `- Max HR: ${maxHr} bpm`
       : "",
     row.act_load != null ? `- Training load: ${row.act_load}` : "",
+    row.act_rpe != null ? `- Perceived effort (RPE): ${row.act_rpe}/10` : "",
+    row.act_notes ? `- Athlete's note: ${row.act_notes}` : "",
+    row.act_source === "manual"
+      ? "- (Logged manually — no device data, so treat these as approximate.)"
+      : "",
     ...(actualIntervals.length ? actualIntervals : []),
   );
 

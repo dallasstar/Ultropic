@@ -11,6 +11,7 @@ import { terrainLabel } from "@/lib/coach/session-format";
 import CoachChatIcon from "../coach-chat-icon";
 import { useCoachPanel } from "../coach-panel-context";
 import ActualRunPanel from "../run/actual-run-panel";
+import LogRunControl from "../run/log-run-form";
 import SyncNowButton from "../sync-now-button";
 
 function longDate(date: string) {
@@ -50,7 +51,6 @@ function heroSub(w: WorkoutView) {
 export default function TodayClient({ view }: { view: TodayView }) {
   const router = useRouter();
   const { openCoachPanel } = useCoachPanel();
-  const [saving, setSaving] = useState(false);
   const [retrying, setRetrying] = useState(false);
   const focus = view.today ?? view.upcoming[0] ?? null;
   const rest = view.today ? view.upcoming : view.upcoming.slice(1);
@@ -75,21 +75,6 @@ export default function TodayClient({ view }: { view: TodayView }) {
       router.refresh();
     } finally {
       setRetrying(false);
-    }
-  }
-
-  async function mark(status: "completed" | "planned") {
-    if (!focus) return;
-    setSaving(true);
-    try {
-      await fetch(`/api/dashboard/workouts/${focus.id}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ status }),
-      });
-      router.refresh();
-    } finally {
-      setSaving(false);
     }
   }
 
@@ -141,6 +126,19 @@ export default function TodayClient({ view }: { view: TodayView }) {
   const showFeedback = focus.status === "completed" && Boolean(focus.coachFeedback);
   const insight = showFeedback ? focus.coachFeedback : focus.coachRationale;
   const todayActual = view.todayRunDetail?.actual ?? null;
+  // Editing is offered unless a real device run backs the completion (then it's
+  // authoritative). No linked activity = adherence-only, so editing can add one.
+  const canEditLog = !focus.completedActivityId || todayActual?.isManual === true;
+  const logInitial = todayActual
+    ? {
+        distanceKm: todayActual.distanceKm,
+        durationMin: todayActual.durationMin,
+        elevationGainM: todayActual.elevationGainM,
+        avgHr: todayActual.avgHr,
+        rpe: todayActual.rpe,
+        notes: todayActual.note,
+      }
+    : null;
 
   return (
     <div className="today-view">
@@ -212,25 +210,12 @@ export default function TodayClient({ view }: { view: TodayView }) {
           ) : null}
         </div>
         <div className="actions">
-          {focus.status === "completed" ? (
-            <button
-              className="btn ghost"
-              disabled={saving}
-              onClick={() => void mark("planned")}
-              type="button"
-            >
-              Undo complete
-            </button>
-          ) : (
-            <button
-              className="btn primary"
-              disabled={saving}
-              onClick={() => void mark("completed")}
-              type="button"
-            >
-              {saving ? "Saving…" : "Mark complete"}
-            </button>
-          )}
+          <LogRunControl
+            workoutId={focus.id}
+            status={focus.status}
+            canEdit={canEditLog}
+            initial={logInitial}
+          />
         </div>
       </section>
 

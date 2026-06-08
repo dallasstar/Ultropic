@@ -3754,6 +3754,143 @@
   color: var(--u-t3);
   font-size: 14px;
 }
+
+/* A day with more than one run (a double, or a self-directed extra). */
+.week-view .multi {
+  background: var(--u-surface);
+  border-radius: 5px;
+  color: var(--u-t2);
+  font-size: 9.5px;
+  font-weight: 600;
+  padding: 2px 5px;
+}
+
+/* Manual run logging — actual-panel note/tag + the log control + form. */
+.run-note {
+  color: var(--u-t2);
+  font-size: 13px;
+  font-style: italic;
+  margin: 10px 0 0;
+}
+.run-manual-tag {
+  color: var(--u-t3);
+  font-size: 11px;
+  margin: 8px 0 0;
+}
+.run-view .btn {
+  border: 1px solid transparent;
+  border-radius: 9px;
+  cursor: pointer;
+  font-size: 13.5px;
+  font-weight: 500;
+  padding: 10px 16px;
+}
+.run-view .btn.primary {
+  background: var(--u-teal-hi);
+  color: #07301f;
+}
+.run-view .btn.ghost {
+  background: var(--u-surface);
+  border-color: var(--u-border);
+  color: var(--u-t1);
+}
+.run-view .btn:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+.run-log {
+  border-top: 1px solid var(--u-border);
+  margin-top: 18px;
+  padding-top: 16px;
+}
+.run-log-h {
+  color: var(--u-t2);
+  font-size: 13px;
+  font-weight: 600;
+  margin-bottom: 10px;
+}
+.logrun-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.logrun {
+  background: #fff;
+  border: 1px solid var(--u-border);
+  border-radius: 12px;
+  margin-top: 4px;
+  padding: 14px;
+}
+.logrun-grid {
+  display: grid;
+  gap: 10px 12px;
+  grid-template-columns: repeat(2, 1fr);
+}
+.logrun label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.logrun label span {
+  color: var(--u-t3);
+  font-size: 11px;
+  font-weight: 500;
+}
+.logrun input,
+.logrun textarea {
+  background: #fff;
+  border: 1px solid var(--u-border);
+  border-radius: 8px;
+  color: var(--u-t1);
+  font: inherit;
+  font-size: 14px;
+  padding: 8px 10px;
+  width: 100%;
+}
+.logrun input:focus,
+.logrun textarea:focus {
+  border-color: var(--u-teal);
+  outline: none;
+}
+.logrun-note {
+  display: block;
+  margin-top: 10px;
+}
+.logrun-note textarea {
+  resize: vertical;
+}
+.logrun-actions {
+  display: flex;
+  gap: 10px;
+  margin-top: 12px;
+}
+.logrun .btn {
+  border: 1px solid transparent;
+  border-radius: 9px;
+  cursor: pointer;
+  font-size: 13.5px;
+  font-weight: 500;
+  padding: 9px 16px;
+}
+.logrun .btn.primary {
+  background: var(--u-teal-hi);
+  color: #07301f;
+}
+.logrun .btn.ghost {
+  background: var(--u-surface);
+  border-color: var(--u-border);
+  color: var(--u-t1);
+}
+.logrun .btn:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+.logrun-hint {
+  color: var(--u-t3);
+  font-size: 11.5px;
+  margin: 10px 0 0;
+}
+
 @media (max-width: 760px) {
   .run-view {
     padding: 18px 16px 60px;
