@@ -82,6 +82,9 @@ export default function WeekClient({ view }: { view: WeekView }) {
                         .join(" · ")}
                     </div>
                   ) : null}
+                  {w.targetElevationGainM ? (
+                    <div className="vert">⛰ ↑{w.targetElevationGainM} m</div>
+                  ) : null}
                   {w.heatShort && !slot.isPast ? (
                     <div
                       className={w.heatLevel === "high" ? "heat danger" : "heat"}

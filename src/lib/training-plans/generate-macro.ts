@@ -33,6 +33,7 @@ const MACRO_SCHEMA = {
           phase: { type: "string", enum: [...WEEK_PHASES] },
           target_km: { type: "number" },
           long_run_km: { type: "number" },
+          target_elevation_gain_m: { type: ["number", "null"] },
           focus: { type: "string" },
           coach_note: { type: "string" },
         },
@@ -41,6 +42,7 @@ const MACRO_SCHEMA = {
           "phase",
           "target_km",
           "long_run_km",
+          "target_elevation_gain_m",
           "focus",
           "coach_note",
         ],
@@ -54,6 +56,7 @@ type RawWeek = {
   phase: string;
   target_km: number;
   long_run_km: number;
+  target_elevation_gain_m: number | null;
   focus: string;
   coach_note: string;
 };
@@ -129,8 +132,9 @@ export async function buildMacroPlan(userId: string): Promise<MacroResult> {
       `Produce EXACTLY ${totalWeeks} weeks, numbered 1..${totalWeeks}, week ${totalWeeks} being race week.`,
       "Periodization: build aerobic base first, then 3-week build + 1-week recovery cycles, peak volume about 3-4 weeks before the race, then a 2-3 week taper that ends on race week.",
       "Ramp weekly volume safely from the athlete's current weekly distance (about 10% per week max), and place the long run within each week's target.",
-      "Account for Singapore/SEA heat and humidity in load and emphasis.",
-      "For each week give: phase, target_km (total), long_run_km, a short focus (the week's key session/emphasis), and a one-sentence coach_note.",
+      "If the goal is hilly or trail (an elevation-gain target is set, or the surface is trail), set each week's target_elevation_gain_m (total ascent in metres) to ramp the athlete's weekly vertical from their current level toward race-specific demands — progressive build, peak ~3-4 weeks out, then taper — concentrating the climbing in the long run. For a flat road goal, set target_elevation_gain_m to null.",
+      "Account for Singapore/SEA heat and humidity in load and emphasis, and note that big vertical is hard to find locally (hill repeats, stairs, or treadmill incline may be needed).",
+      "For each week give: phase, target_km (total), long_run_km, target_elevation_gain_m (metres, or null if flat), a short focus (the week's key session/emphasis), and a one-sentence coach_note.",
       "Return JSON matching the schema. No markdown.",
     ].join("\n"),
     input: [
@@ -190,6 +194,11 @@ export async function buildMacroPlan(userId: string): Promise<MacroResult> {
     phase: (WEEK_PHASES as readonly string[]).includes(w.phase) ? w.phase : "base",
     targetKm: Number.isFinite(w.target_km) ? w.target_km : null,
     longRunKm: Number.isFinite(w.long_run_km) ? w.long_run_km : null,
+    targetElevationGainM:
+      typeof w.target_elevation_gain_m === "number" &&
+      Number.isFinite(w.target_elevation_gain_m)
+        ? Math.round(w.target_elevation_gain_m)
+        : null,
     focus: typeof w.focus === "string" ? w.focus.trim() : null,
     coachNote: typeof w.coach_note === "string" ? w.coach_note.trim() : null,
   }));

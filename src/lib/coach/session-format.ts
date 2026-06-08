@@ -7,6 +7,22 @@ import type { WorkoutSegment } from "@/lib/training-plans/store";
 
 const MAX_SPLIT_LINES = 16;
 
+// Terrain word from prescribed/actual climb relative to distance (gain per km).
+export function terrainLabel(
+  gainM: number | null | undefined,
+  distanceKm: number | null | undefined,
+): string | null {
+  if (gainM == null || gainM <= 0) return null;
+  if (!distanceKm || distanceKm <= 0) {
+    return gainM >= 600 ? "Very hilly" : gainM >= 250 ? "Hilly" : "Rolling";
+  }
+  const perKm = gainM / distanceKm;
+  if (perKm < 10) return "Flat";
+  if (perKm < 20) return "Rolling";
+  if (perKm < 40) return "Hilly";
+  return "Very hilly";
+}
+
 export function formatPace(seconds: number | null | undefined): string | null {
   if (!seconds || !Number.isFinite(seconds) || seconds <= 0) {
     return null;

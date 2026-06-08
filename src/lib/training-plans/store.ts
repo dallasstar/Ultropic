@@ -23,6 +23,7 @@ export type GeneratedWorkout = {
   targetPaceMinSPerKm: number | null;
   targetPaceMaxSPerKm: number | null;
   targetHrZone: number | null;
+  targetElevationGainM: number | null;
   structure: WorkoutSegment[];
   coachRationale: string | null;
 };
@@ -60,6 +61,7 @@ export type StoredTrainingPlanWorkout = {
   targetPaceMinSPerKm: number | null;
   targetPaceMaxSPerKm: number | null;
   targetHrZone: number | null;
+  targetElevationGainM: number | null;
   structure: WorkoutSegment[];
   coachRationale: string | null;
   status: WorkoutStatus;
@@ -106,6 +108,7 @@ type TrainingPlanWorkoutRow = {
   target_pace_min_s_per_km: number | null;
   target_pace_max_s_per_km: number | null;
   target_hr_zone: number | null;
+  target_elevation_gain_m: number | null;
   structure: WorkoutSegment[] | null;
   coach_rationale: string | null;
   status: WorkoutStatus;
@@ -123,6 +126,7 @@ type TrainingPlanWorkoutRow = {
 const WORKOUT_COLUMNS = `id, plan_id, user_id, workout_date, description,
   workout_type, planned_distance_km, planned_duration_min,
   target_pace_min_s_per_km, target_pace_max_s_per_km, target_hr_zone,
+  target_elevation_gain_m,
   structure, coach_rationale, status, completed_activity_id, coach_feedback,
   week_number, published, coach_modified,
   intervals_external_id, intervals_event_id, created_at, updated_at`;
@@ -161,6 +165,7 @@ function mapWorkout(row: TrainingPlanWorkoutRow): StoredTrainingPlanWorkout {
     targetPaceMinSPerKm: row.target_pace_min_s_per_km,
     targetPaceMaxSPerKm: row.target_pace_max_s_per_km,
     targetHrZone: row.target_hr_zone,
+    targetElevationGainM: row.target_elevation_gain_m,
     structure: Array.isArray(row.structure) ? row.structure : [],
     coachRationale: row.coach_rationale,
     status: row.status,
@@ -207,9 +212,10 @@ export async function createTrainingPlan(values: {
            id, plan_id, user_id, workout_date, description,
            workout_type, planned_distance_km, planned_duration_min,
            target_pace_min_s_per_km, target_pace_max_s_per_km, target_hr_zone,
-           structure, coach_rationale, intervals_external_id
+           structure, coach_rationale, intervals_external_id,
+           target_elevation_gain_m
          ) VALUES (
-           $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12::jsonb, $13, $14
+           $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12::jsonb, $13, $14, $15
          )
          RETURNING ${WORKOUT_COLUMNS}`,
         [
@@ -227,6 +233,7 @@ export async function createTrainingPlan(values: {
           JSON.stringify(workout.structure ?? []),
           workout.coachRationale,
           buildExternalId(values.userId, workout.date),
+          workout.targetElevationGainM,
         ],
       );
       workouts.push(mapWorkout(workoutResult.rows[0]));
@@ -330,9 +337,10 @@ export async function replaceTrainingPlan(values: {
            id, plan_id, user_id, workout_date, description,
            workout_type, planned_distance_km, planned_duration_min,
            target_pace_min_s_per_km, target_pace_max_s_per_km, target_hr_zone,
-           structure, coach_rationale, intervals_external_id
+           structure, coach_rationale, intervals_external_id,
+           target_elevation_gain_m
          ) VALUES (
-           $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12::jsonb, $13, $14
+           $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12::jsonb, $13, $14, $15
          )
          RETURNING ${WORKOUT_COLUMNS}`,
         [
@@ -350,6 +358,7 @@ export async function replaceTrainingPlan(values: {
           JSON.stringify(workout.structure ?? []),
           workout.coachRationale,
           buildExternalId(values.userId, workout.date),
+          workout.targetElevationGainM,
         ],
       );
       workouts.push(mapWorkout(workoutResult.rows[0]));
@@ -585,9 +594,10 @@ export async function replaceWindowWorkouts(values: {
            id, plan_id, user_id, workout_date, description,
            workout_type, planned_distance_km, planned_duration_min,
            target_pace_min_s_per_km, target_pace_max_s_per_km, target_hr_zone,
-           structure, coach_rationale, week_number, intervals_external_id
+           structure, coach_rationale, week_number, intervals_external_id,
+           target_elevation_gain_m
          ) VALUES (
-           $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12::jsonb, $13, $14, $15
+           $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12::jsonb, $13, $14, $15, $16
          )`,
         [
           randomUUID(),
@@ -605,6 +615,7 @@ export async function replaceWindowWorkouts(values: {
           w.coachRationale,
           values.weekByDate[w.date] ?? null,
           buildExternalId(values.userId, w.date),
+          w.targetElevationGainM,
         ],
       );
     }

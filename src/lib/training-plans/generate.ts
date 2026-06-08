@@ -35,6 +35,7 @@ type RawWorkout = {
   target_pace_min_per_km: string | null;
   target_pace_max_per_km: string | null;
   target_hr_zone: number | null;
+  target_elevation_gain_m: number | null;
   structure: RawSegment[];
   coach_rationale: string;
 };
@@ -61,6 +62,7 @@ const PLAN_SCHEMA = {
           target_pace_min_per_km: { type: ["string", "null"] },
           target_pace_max_per_km: { type: ["string", "null"] },
           target_hr_zone: { type: ["integer", "null"] },
+          target_elevation_gain_m: { type: ["integer", "null"] },
           structure: {
             type: "array",
             items: {
@@ -93,6 +95,7 @@ const PLAN_SCHEMA = {
           "target_pace_min_per_km",
           "target_pace_max_per_km",
           "target_hr_zone",
+          "target_elevation_gain_m",
           "structure",
           "coach_rationale",
         ],
@@ -178,6 +181,11 @@ function parseTrainingPlanResponse(
       targetPaceMaxSPerKm: paceToSeconds(raw.target_pace_max_per_km),
       targetHrZone:
         typeof raw.target_hr_zone === "number" ? raw.target_hr_zone : null,
+      targetElevationGainM:
+        typeof raw.target_elevation_gain_m === "number" &&
+        Number.isFinite(raw.target_elevation_gain_m)
+          ? Math.round(raw.target_elevation_gain_m)
+          : null,
       structure: Array.isArray(raw.structure)
         ? raw.structure.map((segment) => ({
             label: String(segment.label),
@@ -238,10 +246,11 @@ export async function generateWindowWorkouts(values: {
       "Use the retrieved material as private guidance only. Do not mention sources, documents, vector stores, citations, retrieval, or file search.",
       "Sound like a coach talking to the runner, not an encyclopedia or search engine.",
       "If this window's weekly plan targets are provided, make the daily workouts add up to each week's volume, long run, and focus.",
+      "If the week has an elevation-gain target, set target_elevation_gain_m on the long run and any hill/vert session so the week's climbing adds up to it, and state the terrain in the description (e.g. 'hilly — ~600m of climbing, keep effort steady on the ups'). For flat/easy days and flat-road goals, leave target_elevation_gain_m null. In flat areas, prescribe hill repeats, stairs, or treadmill incline to reach the vert.",
       "If recent training history is provided, calibrate volume, pace, and intensity to it. Respect a safe weekly progression and do not prescribe more than the athlete's recent training supports.",
       "Create one calendar item for each date in the requested range. Include rest days as short recovery or mobility guidance.",
       "Keep descriptions concise but specific enough to execute. Prefer running-specific prescriptions, effort cues, terrain notes, and recovery instructions.",
-      "For every workout also fill the structured fields: type, planned_distance_km, planned_duration_min, target pace range, target HR zone, a segment breakdown, and a one-sentence coach_rationale.",
+      "For every workout also fill the structured fields: type, planned_distance_km, planned_duration_min, target pace range, target HR zone, target_elevation_gain_m (metres of climbing on hilly long runs / hill sessions, else null), a segment breakdown, and a one-sentence coach_rationale.",
       "Prescribe by TIME, not distance. planned_duration_min and each segment's duration_min are the primary prescription; planned_distance_km is an informational estimate derived from duration and pace.",
       "Break every running workout into a precise segment-by-segment structure (e.g. warm-up, work reps, recoveries, cool-down). Each segment MUST have a duration_min and, for running segments, a target_pace_min_per_km and target_pace_max_per_km (a tight range, e.g. min \"4:30\" max \"4:40\"). These per-segment paces drive a structured workout that downloads to the runner's watch, so make them specific and followable. Use easy/recovery paces for warm-up, recovery, and cool-down segments.",
       "Express all paces as min/km strings like \"6:15\" (M:SS). For non-running segments (e.g. mobility, rest) set the segment paces to null. For rest days use type \"rest\", planned_distance_km 0, null workout paces, null HR zone, and an empty or minimal structure.",

@@ -36,6 +36,7 @@ export type RunDetailPlanned = {
   description: string;
   targetPace: string | null;
   hrZone: number | null;
+  targetElevationGainM: number | null;
   structure: WorkoutSegment[];
   coachRationale: string | null;
   coachFeedback: string | null;
@@ -62,6 +63,7 @@ type DetailRow = {
   target_pace_min_s_per_km: number | null;
   target_pace_max_s_per_km: number | null;
   target_hr_zone: number | null;
+  target_elevation_gain_m: number | null;
   structure: WorkoutSegment[] | null;
   coach_rationale: string | null;
   coach_feedback: string | null;
@@ -82,7 +84,8 @@ type DetailRow = {
 
 const PLANNED_COLS = `w.id AS w_id, w.workout_type, w.description,
   w.target_pace_min_s_per_km, w.target_pace_max_s_per_km, w.target_hr_zone,
-  w.structure, w.coach_rationale, w.coach_feedback, w.status`;
+  w.target_elevation_gain_m, w.structure, w.coach_rationale,
+  w.coach_feedback, w.status`;
 const ACTUAL_COLS = `a.id AS a_id, a.start_date AS a_start_date, a.type AS a_type,
   a.name AS a_name, a.distance_m, a.moving_time_s, a.average_pace_s_per_km,
   a.average_heartrate, a.max_heartrate, a.total_elevation_gain_m,
@@ -116,6 +119,7 @@ function assemble(row: DetailRow, intervals: ActivityIntervals | null): RunDetai
                 row.target_pace_min_s_per_km ?? row.target_pace_max_s_per_km,
               ),
         hrZone: row.target_hr_zone,
+        targetElevationGainM: row.target_elevation_gain_m,
         structure: Array.isArray(row.structure) ? row.structure : [],
         coachRationale: row.coach_rationale
           ? stripCitations(row.coach_rationale)

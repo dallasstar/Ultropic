@@ -46,6 +46,7 @@ export type WorkoutView = {
   durationMin: number | null;
   paceRange: string | null;
   hrZone: number | null;
+  targetElevationGainM: number | null;
   structure: { label: string; detail: string; durationMin: number }[];
   coachRationale: string | null;
   status: WorkoutStatus;
@@ -207,6 +208,7 @@ function buildWorkoutView(
     durationMin: workout.plannedDurationMin,
     paceRange: paceRange(workout.targetPaceMinSPerKm, workout.targetPaceMaxSPerKm),
     hrZone: workout.targetHrZone,
+    targetElevationGainM: workout.targetElevationGainM,
     structure: workout.structure,
     coachRationale: workout.coachRationale
       ? stripCitations(workout.coachRationale)

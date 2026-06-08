@@ -6,6 +6,8 @@ import { useEffect, useState } from "react";
 
 import type { TodayView, WorkoutView } from "@/lib/training-plans/views";
 
+import { terrainLabel } from "@/lib/coach/session-format";
+
 import CoachChatIcon from "../coach-chat-icon";
 import { useCoachPanel } from "../coach-panel-context";
 import ActualRunPanel from "../run/actual-run-panel";
@@ -195,6 +197,12 @@ export default function TodayClient({ view }: { view: TodayView }) {
           ) : null}
           {focus.hrZone ? (
             <span className="b zone">Zone {focus.hrZone}</span>
+          ) : null}
+          {focus.targetElevationGainM ? (
+            <span className="b vert">
+              ⛰ {terrainLabel(focus.targetElevationGainM, focus.distanceKm) ?? "Hilly"} · ↑
+              {focus.targetElevationGainM} m
+            </span>
           ) : null}
           {focus.status === "completed" ? (
             <span className="b done">✓ Completed</span>

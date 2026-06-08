@@ -29,6 +29,7 @@ type PendingRow = {
   target_pace_min_s_per_km: number | null;
   target_pace_max_s_per_km: number | null;
   target_hr_zone: number | null;
+  planned_elev: number | null;
   structure: WorkoutSegment[] | null;
   act_id: string | null;
   act_distance_m: string | null;
@@ -37,6 +38,7 @@ type PendingRow = {
   act_max_hr: number | null;
   act_pace_s_per_km: string | null;
   act_load: number | null;
+  act_elev: string | null;
   act_intervals: ActivityIntervals | null;
 };
 
@@ -99,6 +101,9 @@ function buildPrompt(row: PendingRow, iv: ActivityIntervals | null): string {
       : "",
     targetPace ? `- Target pace: ${targetPace}` : "",
     row.target_hr_zone != null ? `- Target HR zone: ${row.target_hr_zone}` : "",
+    row.planned_elev != null
+      ? `- Target elevation gain: ~${row.planned_elev} m`
+      : "",
     ...(plannedStructure.length ? ["", ...plannedStructure] : []),
     "",
     "What the athlete actually did:",
@@ -112,6 +117,9 @@ function buildPrompt(row: PendingRow, iv: ActivityIntervals | null): string {
     // standalone line when we have no interval detail.
     maxHr != null && actualIntervals.length === 0
       ? `- Max HR: ${maxHr} bpm`
+      : "",
+    actualIntervals.length === 0 && num(row.act_elev) != null
+      ? `- Elevation gain: ↑${Math.round(num(row.act_elev) ?? 0)} m`
       : "",
     row.act_load != null ? `- Training load: ${row.act_load}` : "",
     ...(actualIntervals.length ? ["", ...actualIntervals] : []),
@@ -140,7 +148,8 @@ export async function generatePendingFeedback(
     `SELECT w.id, w.workout_date, w.description, w.workout_type,
             w.planned_distance_km, w.planned_duration_min,
             w.target_pace_min_s_per_km, w.target_pace_max_s_per_km,
-            w.target_hr_zone, w.structure,
+            w.target_hr_zone, w.target_elevation_gain_m AS planned_elev,
+            w.structure,
             w.completed_activity_id AS act_id,
             a.distance_m AS act_distance_m,
             a.moving_time_s AS act_moving_time_s,
@@ -148,6 +157,7 @@ export async function generatePendingFeedback(
             a.max_heartrate AS act_max_hr,
             a.average_pace_s_per_km AS act_pace_s_per_km,
             a.icu_training_load AS act_load,
+            a.total_elevation_gain_m AS act_elev,
             a.intervals AS act_intervals
      FROM training_plan_workouts w
      JOIN intervals_activities a ON a.id = w.completed_activity_id
@@ -187,6 +197,7 @@ export async function generatePendingFeedback(
           "If the session is structured (warm-up / reps / recoveries) or the data shows hard work reps, a high max HR, or significant time in high HR zones, treat it as a quality session (intervals/tempo/threshold) and judge each phase against its target. Never call a run easy or aerobic just because its whole-session average pace looks moderate — averages hide the hard reps.",
           "Account for terrain: a slower split on a segment with elevation gain (↑) or a positive grade is expected and is NOT fading — judge effort by HR and grade, not pace alone, and credit climbs when they explain a slow split.",
           "If aerobic decoupling is given, use it as a durability signal: under ~5% means form held well; a high value (especially on an easy/long run) suggests fatigue, under-fuelling, or heat — factor it in rather than just praising or criticising pace.",
+          "If a target elevation gain was prescribed, judge whether the athlete got the climbing (planned vs actual gain) — for hilly/ultra goals the vert is part of the session's purpose, so well short of it matters even if the distance was met.",
           "Never open with generic praise like 'Great job'. Be specific and honest.",
           "Maximum 3 sentences. End with what it means for what's coming next.",
           "Plain text only, no markdown, no bullet points, no headings.",

@@ -1,5 +1,6 @@
 import Link from "next/link";
 
+import { terrainLabel } from "@/lib/coach/session-format";
 import type { RunDetailView } from "@/lib/runs/detail";
 
 import ActualRunPanel from "./actual-run-panel";
@@ -64,6 +65,16 @@ export default function SessionDetail({ detail }: { detail: RunDetailView }) {
                 <div className="run-stat">
                   <span className="rv">Z{planned.hrZone}</span>
                   <span className="rk">Target HR zone</span>
+                </div>
+              ) : null}
+              {planned.targetElevationGainM != null &&
+              planned.targetElevationGainM > 0 ? (
+                <div className="run-stat">
+                  <span className="rv">↑{planned.targetElevationGainM} m</span>
+                  <span className="rk">
+                    {terrainLabel(planned.targetElevationGainM, null) ??
+                      "Target climb"}
+                  </span>
                 </div>
               ) : null}
             </div>

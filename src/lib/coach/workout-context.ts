@@ -25,6 +25,7 @@ type Row = {
   target_pace_min_s_per_km: number | null;
   target_pace_max_s_per_km: number | null;
   target_hr_zone: number | null;
+  planned_elev: number | null;
   structure: WorkoutSegment[] | null;
   coach_feedback: string | null;
   act_id: string | null;
@@ -60,7 +61,8 @@ export async function buildWorkoutContext(
     `SELECT w.workout_date, w.description, w.workout_type, w.status,
             w.planned_distance_km, w.planned_duration_min,
             w.target_pace_min_s_per_km, w.target_pace_max_s_per_km,
-            w.target_hr_zone, w.coach_feedback, w.structure,
+            w.target_hr_zone, w.target_elevation_gain_m AS planned_elev,
+            w.coach_feedback, w.structure,
             w.completed_activity_id AS act_id,
             a.distance_m AS act_distance_m,
             a.moving_time_s AS act_moving_time_s,
@@ -119,6 +121,9 @@ export async function buildWorkoutContext(
       : "",
     targetPace ? `- Target pace: ${targetPace}` : "",
     row.target_hr_zone != null ? `- Target HR zone: ${row.target_hr_zone}` : "",
+    row.planned_elev != null
+      ? `- Target elevation gain: ~${row.planned_elev} m`
+      : "",
     ...(plannedStructure.length ? plannedStructure : []),
   ];
 

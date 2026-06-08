@@ -95,6 +95,7 @@ export async function buildAthleteHistorySummary(
     distanceKm: (num(row.distance_m) ?? 0) / 1000,
     paceSPerKm: num(row.average_pace_s_per_km),
     maxHr: row.max_heartrate,
+    elevationGainM: num(row.total_elevation_gain_m) ?? 0,
     iv: row.intervals,
   }));
 
@@ -117,6 +118,7 @@ export async function buildAthleteHistorySummary(
   const longThresholdKm = Math.max(12, medianDistance * 1.5);
 
   const weeklyKm = new Map<number, number>();
+  const weeklyVert = new Map<number, number>();
   let longestRunKm = 0;
   let easyCount = 0;
   let qualityCount = 0;
@@ -130,6 +132,7 @@ export async function buildAthleteHistorySummary(
     const week = weekIndex(toDateString(r.row.start_date), today);
     if (week >= 0 && week < 8) {
       weeklyKm.set(week, (weeklyKm.get(week) ?? 0) + r.distanceKm);
+      weeklyVert.set(week, (weeklyVert.get(week) ?? 0) + r.elevationGainM);
     }
     if (r.distanceKm > longestRunKm) {
       longestRunKm = r.distanceKm;
@@ -178,6 +181,15 @@ export async function buildAthleteHistorySummary(
 
   if (longestRunKm > 0) {
     lines.push(`Longest recent run: ${longestRunKm.toFixed(1)}km.`);
+  }
+
+  const avgWeeklyVert = Math.round(
+    [0, 1, 2, 3].reduce((s, w) => s + (weeklyVert.get(w) ?? 0), 0) / 4,
+  );
+  if (avgWeeklyVert > 0) {
+    lines.push(
+      `Recent weekly elevation gain: ~${avgWeeklyVert} m/week (current vertical baseline).`,
+    );
   }
 
   lines.push(
