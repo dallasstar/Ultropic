@@ -3584,6 +3584,7 @@
   font-weight: 500;
   padding: 6px 8px;
   text-align: right;
+  white-space: nowrap;
 }
 .run-laps th:first-child,
 .run-laps td:first-child {
@@ -3594,6 +3595,7 @@
   color: var(--u-t1);
   padding: 6px 8px;
   text-align: right;
+  white-space: nowrap;
 }
 .run-laps td.lx {
   color: var(--u-t2);
@@ -3752,5 +3754,13 @@
   }
   .week-view .rr-stat {
     min-width: 44px;
+  }
+  /* 7-column lap table needs to breathe on narrow screens. */
+  .run-laps {
+    font-size: 11.5px;
+  }
+  .run-laps th,
+  .run-laps td {
+    padding: 6px 5px;
   }
 }

@@ -10,7 +10,7 @@ import { getValidAccessToken } from "@/lib/intervals/connections";
 // actual structure — work reps, recoveries, max HR, time in high HR zones.
 
 // Bump when the parsed shape changes so callers re-fetch stale rows.
-export const INTERVALS_PARSER_VERSION = 2;
+export const INTERVALS_PARSER_VERSION = 3;
 
 export type ActivityLap = {
   label: string | null;
@@ -22,6 +22,10 @@ export type ActivityLap = {
   paceSPerKm: number | null;
   avgHr: number | null;
   maxHr: number | null;
+  /** Cumulative ascent in the lap (m) — the honest "why this split was slow". */
+  elevationGainM: number | null;
+  /** Net average grade (%) for the lap (can be negative). */
+  gradient: number | null;
 };
 
 export type ActivityIntervals = {
@@ -155,6 +159,10 @@ export function parseActivityIntervals(
         paceSPerKm: lapPaceSPerKm(distanceM, movingTimeS, l.average_speed),
         avgHr: toInt(l.average_heartrate ?? l.avg_hr ?? l.icu_average_hr),
         maxHr: toInt(l.max_heartrate ?? l.icu_max_hr),
+        elevationGainM: toNumber(
+          l.total_elevation_gain ?? l.elevation_gain ?? l.icu_elevation_gain,
+        ),
+        gradient: toNumber(l.average_gradient ?? l.gradient),
       };
     })
     // Drop sub-5s blips so detection artifacts don't clutter the breakdown.

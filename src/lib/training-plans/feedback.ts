@@ -185,6 +185,7 @@ export async function generatePendingFeedback(
           "Use the file_search tool for coaching context, but never mention sources, documents, retrieval, or citations.",
           "Compare what the athlete planned with what they actually did, using specific numbers.",
           "If the session is structured (warm-up / reps / recoveries) or the data shows hard work reps, a high max HR, or significant time in high HR zones, treat it as a quality session (intervals/tempo/threshold) and judge each phase against its target. Never call a run easy or aerobic just because its whole-session average pace looks moderate — averages hide the hard reps.",
+          "Account for terrain: a slower split on a segment with elevation gain (↑) or a positive grade is expected and is NOT fading — judge effort by HR and grade, not pace alone, and credit climbs when they explain a slow split.",
           "Never open with generic praise like 'Great job'. Be specific and honest.",
           "Maximum 3 sentences. End with what it means for what's coming next.",
           "Plain text only, no markdown, no bullet points, no headings.",

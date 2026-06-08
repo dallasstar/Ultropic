@@ -88,14 +88,24 @@ export function renderActualIntervals(
   // steady run, where the splits add nothing over the session averages.
   if (laps.length > 1) {
     out.push(
-      "Lap-by-lap splits recorded by the watch (warm-up, reps and recoveries — read the structure from the pace + HR pattern; do not judge the session by its overall average pace):",
+      "Lap-by-lap splits recorded by the watch (warm-up, reps and recoveries — read the structure from the pace + HR + terrain pattern; a slower split on a climb is expected, not fading; do not judge the session by its overall average pace):",
     );
     const shown = laps.slice(0, MAX_SPLIT_LINES);
     shown.forEach((lap, i) => {
+      const climb =
+        lap.elevationGainM && lap.elevationGainM >= 1
+          ? `↑${Math.round(lap.elevationGainM)}m`
+          : null;
+      const grade =
+        lap.gradient != null && Math.abs(lap.gradient) >= 3
+          ? `${lap.gradient > 0 ? "+" : ""}${Math.round(lap.gradient)}% grade`
+          : null;
       const bits = [
         formatDistance(lap.distanceM),
         formatDuration(lap.movingTimeS),
         formatPace(lap.paceSPerKm),
+        climb,
+        grade,
       ].filter(Boolean);
       const hr =
         lap.avgHr != null
@@ -118,6 +128,10 @@ export function renderActualIntervals(
     intensity.push(
       `- Time in the hardest HR zones: ${formatDuration(iv.hardZoneSecs)}.`,
     );
+  }
+  const totalClimb = laps.reduce((sum, l) => sum + (l.elevationGainM ?? 0), 0);
+  if (totalClimb >= 1) {
+    intensity.push(`- Total elevation gain: ↑${Math.round(totalClimb)} m.`);
   }
   if (intensity.length) {
     if (out.length === 0) {

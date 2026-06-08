@@ -22,6 +22,11 @@ function dist(meters: number | null, useKm: boolean): string {
     : `${Math.round(meters / 10) * 10} m`;
 }
 
+function elev(meters: number | null): string {
+  if (!meters || meters < 1) return "—";
+  return `↑${Math.round(meters)} m`;
+}
+
 export default function ActualRunPanel({
   actual,
   heading = "What you actually did",
@@ -34,6 +39,8 @@ export default function ActualRunPanel({
   const stats: { k: string; v: string }[] = [];
   if (actual.distanceKm != null)
     stats.push({ k: "Distance", v: `${actual.distanceKm.toFixed(2)} km` });
+  if (actual.elevationGainM != null && actual.elevationGainM > 0)
+    stats.push({ k: "Elevation", v: `↑${Math.round(actual.elevationGainM)} m` });
   if (actual.durationMin != null)
     stats.push({ k: "Time", v: `${actual.durationMin} min` });
   if (actual.avgPace) stats.push({ k: "Avg pace", v: actual.avgPace });
@@ -65,6 +72,7 @@ export default function ActualRunPanel({
             <tr>
               <th>#</th>
               <th>Dist</th>
+              <th>Elev</th>
               <th>Time</th>
               <th>Pace</th>
               <th>HR</th>
@@ -76,6 +84,7 @@ export default function ActualRunPanel({
               <tr key={i}>
                 <td className="lx">{l.label || i + 1}</td>
                 <td>{dist(l.distanceM, useKm)}</td>
+                <td>{elev(l.elevationGainM)}</td>
                 <td>{dur(l.movingTimeS)}</td>
                 <td>{formatPace(l.paceSPerKm) ?? "—"}</td>
                 <td>{l.avgHr ?? "—"}</td>
