@@ -64,6 +64,7 @@ function normalizeActivity(raw: RawActivity) {
     maxHeartrate: toInt(raw.max_heartrate ?? raw.icu_max_hr),
     averagePaceSPerKm,
     icuTrainingLoad: toInt(raw.icu_training_load),
+    decoupling: toNumber(raw.decoupling),
     raw,
   };
 }
@@ -135,9 +136,9 @@ export async function syncActivities(
          id, user_id, athlete_id, start_date, type, name,
          distance_m, moving_time_s, total_elevation_gain_m,
          average_heartrate, max_heartrate, average_pace_s_per_km,
-         icu_training_load, raw, updated_at
+         icu_training_load, decoupling, raw, updated_at
        ) VALUES (
-         $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14::jsonb, NOW()
+         $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15::jsonb, NOW()
        )
        ON CONFLICT (id) DO UPDATE SET
          athlete_id = EXCLUDED.athlete_id,
@@ -151,6 +152,7 @@ export async function syncActivities(
          max_heartrate = EXCLUDED.max_heartrate,
          average_pace_s_per_km = EXCLUDED.average_pace_s_per_km,
          icu_training_load = EXCLUDED.icu_training_load,
+         decoupling = COALESCE(EXCLUDED.decoupling, intervals_activities.decoupling),
          raw = EXCLUDED.raw,
          updated_at = NOW()`,
       [
@@ -167,6 +169,7 @@ export async function syncActivities(
         activity.maxHeartrate,
         activity.averagePaceSPerKm,
         activity.icuTrainingLoad,
+        activity.decoupling,
         JSON.stringify(activity.raw),
       ],
     );

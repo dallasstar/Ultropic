@@ -10,7 +10,7 @@ import { getValidAccessToken } from "@/lib/intervals/connections";
 // actual structure — work reps, recoveries, max HR, time in high HR zones.
 
 // Bump when the parsed shape changes so callers re-fetch stale rows.
-export const INTERVALS_PARSER_VERSION = 3;
+export const INTERVALS_PARSER_VERSION = 4;
 
 export type ActivityLap = {
   label: string | null;
@@ -26,6 +26,8 @@ export type ActivityLap = {
   elevationGainM: number | null;
   /** Net average grade (%) for the lap (can be negative). */
   gradient: number | null;
+  /** Grade-adjusted pace (s/km) — effort normalised for the climb. */
+  gapSPerKm: number | null;
 };
 
 export type ActivityIntervals = {
@@ -39,6 +41,8 @@ export type ActivityIntervals = {
   hardZoneSecs: number | null;
   /** Data-driven count of notably fast laps — an intensity hint, not a rep count. */
   hardLapCount: number;
+  /** Aerobic decoupling % (Pa:HR drift) for the whole run — durability marker. */
+  decoupling: number | null;
 };
 
 function toNumber(value: unknown): number | null {
@@ -126,6 +130,14 @@ function median(values: number[]): number | null {
   return sorted[Math.floor(sorted.length / 2)];
 }
 
+// Intervals stores GAP as a speed (m/s), like average_speed; convert to s/km.
+// Defensive: if a value comes through already as a pace (≥12), keep it.
+function gapToPaceSPerKm(value: unknown): number | null {
+  const v = toNumber(value);
+  if (v === null || v <= 0) return null;
+  return v < 12 ? 1000 / v : v;
+}
+
 /**
  * Pure parser over the raw `?intervals=true` activity payload. Defensive across
  * key-name variants so it survives undocumented response differences; anything
@@ -163,6 +175,7 @@ export function parseActivityIntervals(
           l.total_elevation_gain ?? l.elevation_gain ?? l.icu_elevation_gain,
         ),
         gradient: toNumber(l.average_gradient ?? l.gradient),
+        gapSPerKm: gapToPaceSPerKm(l.gap ?? l.gap_speed),
       };
     })
     // Drop sub-5s blips so detection artifacts don't clutter the breakdown.
@@ -208,6 +221,7 @@ export function parseActivityIntervals(
     maxHr,
     hardZoneSecs,
     hardLapCount,
+    decoupling: toNumber(payload.decoupling),
   };
 }
 
@@ -284,9 +298,11 @@ export async function fetchAndStoreActivityIntervals(
 
   await pool.query(
     `UPDATE intervals_activities
-     SET intervals = $1::jsonb, updated_at = NOW()
+     SET intervals = $1::jsonb,
+         decoupling = COALESCE($4, decoupling),
+         updated_at = NOW()
      WHERE id = $2 AND user_id = $3`,
-    [JSON.stringify(parsed), activityId, userId],
+    [JSON.stringify(parsed), activityId, userId, parsed.decoupling],
   );
 
   return parsed;

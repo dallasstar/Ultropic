@@ -49,6 +49,8 @@ export default function ActualRunPanel({
   if (actual.hardZoneSecs)
     stats.push({ k: "Hard HR zones", v: dur(actual.hardZoneSecs) });
   if (actual.load != null) stats.push({ k: "Load", v: String(actual.load) });
+  if (actual.decoupling != null)
+    stats.push({ k: "Decoupling", v: `${actual.decoupling.toFixed(1)}%` });
 
   // One unit for the whole Dist column: km once any lap is ~1km or longer.
   const useKm = actual.laps.some((l) => (l.distanceM ?? 0) >= 950);

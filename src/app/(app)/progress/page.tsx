@@ -90,6 +90,17 @@ export default async function ProgressPage() {
           <div className="val">{v.restingHr ?? "—"}</div>
           <div className="s">{delta(v.restingHrChange4w, " bpm")}</div>
         </div>
+        {v.hasDecoupling ? (
+          <div className="stat">
+            <div className="k">Decoupling</div>
+            <div className="val">
+              {v.decoupling4w !== null ? `${v.decoupling4w}%` : "—"}
+            </div>
+            <div className="s">
+              {delta(v.decouplingChange4w, "%") || "aerobic durability"}
+            </div>
+          </div>
+        ) : null}
         <div className="stat">
           <div className="k">Time to race</div>
           <div className="val">

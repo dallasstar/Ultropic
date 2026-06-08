@@ -1838,7 +1838,7 @@
 .progress-view .stats {
   display: grid;
   gap: 10px;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
   margin-top: 16px;
 }
 .progress-view .stat {

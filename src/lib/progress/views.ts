@@ -21,6 +21,9 @@ export type ProgressView = {
   ctlChange4w: number | null;
   restingHr: number | null;
   restingHrChange4w: number | null;
+  decoupling4w: number | null;
+  decouplingChange4w: number | null;
+  hasDecoupling: boolean;
   weeksToRace: number | null;
   raceLabel: string | null;
   hasFitness: boolean;
@@ -73,8 +76,12 @@ export async function getProgressView(userId: string): Promise<ProgressView> {
        ORDER BY date ASC`,
       [userId],
     ),
-    pool.query<{ start_date: string | Date; distance_m: string | null }>(
-      `SELECT start_date, distance_m
+    pool.query<{
+      start_date: string | Date;
+      distance_m: string | null;
+      decoupling: string | null;
+    }>(
+      `SELECT start_date, distance_m, decoupling
        FROM intervals_activities
        WHERE user_id = $1 AND start_date >= CURRENT_DATE - 77
        ORDER BY start_date ASC`,
@@ -148,6 +155,31 @@ export async function getProgressView(userId: string): Promise<ProgressView> {
     });
   }
 
+  // Aerobic decoupling: 4-week average vs the prior 4 weeks (per-run, noisy, so
+  // averaged). Lower is better; a rise hints at fatigue / under-fuelling / heat.
+  const cut28 = addDays(today, -28);
+  const cut56 = addDays(today, -56);
+  const dcRecent: number[] = [];
+  const dcPrior: number[] = [];
+  for (const row of activityRes.rows) {
+    const dc = num(row.decoupling);
+    if (dc === null) continue;
+    const date =
+      row.start_date instanceof Date
+        ? row.start_date.toISOString().slice(0, 10)
+        : row.start_date;
+    if (date > cut28) dcRecent.push(dc);
+    else if (date > cut56) dcPrior.push(dc);
+  }
+  const avg = (a: number[]) =>
+    a.length ? Math.round((a.reduce((s, x) => s + x, 0) / a.length) * 10) / 10 : null;
+  const decoupling4w = avg(dcRecent);
+  const decouplingPrior = avg(dcPrior);
+  const decouplingChange4w =
+    decoupling4w !== null && decouplingPrior !== null
+      ? Math.round((decoupling4w - decouplingPrior) * 10) / 10
+      : null;
+
   return {
     fitness,
     weekly,
@@ -157,6 +189,9 @@ export async function getProgressView(userId: string): Promise<ProgressView> {
     ctlChange4w,
     restingHr,
     restingHrChange4w,
+    decoupling4w,
+    decouplingChange4w,
+    hasDecoupling: dcRecent.length > 0 || dcPrior.length > 0,
     weeksToRace: race.weeksToRace,
     raceLabel: race.label,
     hasFitness: withCtl.length > 0,

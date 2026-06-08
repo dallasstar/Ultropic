@@ -25,6 +25,7 @@ export type RunDetailActual = {
   maxHr: number | null;
   load: number | null;
   elevationGainM: number | null;
+  decoupling: number | null;
   hardZoneSecs: number | null;
   laps: ActivityLap[];
 };
@@ -74,6 +75,7 @@ type DetailRow = {
   average_heartrate: number | null;
   max_heartrate: number | null;
   total_elevation_gain_m: string | null;
+  decoupling: string | null;
   icu_training_load: number | null;
   intervals: ActivityIntervals | null;
 };
@@ -84,7 +86,7 @@ const PLANNED_COLS = `w.id AS w_id, w.workout_type, w.description,
 const ACTUAL_COLS = `a.id AS a_id, a.start_date AS a_start_date, a.type AS a_type,
   a.name AS a_name, a.distance_m, a.moving_time_s, a.average_pace_s_per_km,
   a.average_heartrate, a.max_heartrate, a.total_elevation_gain_m,
-  a.icu_training_load, a.intervals`;
+  a.decoupling, a.icu_training_load, a.intervals`;
 
 function num(value: string | number | null): number | null {
   if (value === null) return null;
@@ -140,6 +142,7 @@ function assemble(row: DetailRow, intervals: ActivityIntervals | null): RunDetai
         maxHr: intervals?.maxHr ?? row.max_heartrate,
         load: row.icu_training_load,
         elevationGainM: num(row.total_elevation_gain_m),
+        decoupling: num(row.decoupling) ?? intervals?.decoupling ?? null,
         hardZoneSecs: intervals?.hardZoneSecs ?? null,
         laps: Array.isArray(intervals?.laps) ? intervals.laps : [],
       }

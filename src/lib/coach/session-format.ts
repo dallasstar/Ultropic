@@ -100,10 +100,19 @@ export function renderActualIntervals(
         lap.gradient != null && Math.abs(lap.gradient) >= 3
           ? `${lap.gradient > 0 ? "+" : ""}${Math.round(lap.gradient)}% grade`
           : null;
+      // Grade-adjusted pace, shown only when the climb makes it differ from the
+      // raw split pace — the terrain-normalised effort for that segment.
+      const gap =
+        lap.gapSPerKm != null &&
+        lap.paceSPerKm != null &&
+        Math.abs(lap.gapSPerKm - lap.paceSPerKm) >= 5
+          ? `GAP ${formatPace(lap.gapSPerKm)}`
+          : null;
       const bits = [
         formatDistance(lap.distanceM),
         formatDuration(lap.movingTimeS),
         formatPace(lap.paceSPerKm),
+        gap,
         climb,
         grade,
       ].filter(Boolean);
@@ -132,6 +141,11 @@ export function renderActualIntervals(
   const totalClimb = laps.reduce((sum, l) => sum + (l.elevationGainM ?? 0), 0);
   if (totalClimb >= 1) {
     intensity.push(`- Total elevation gain: ↑${Math.round(totalClimb)} m.`);
+  }
+  if (iv.decoupling != null) {
+    intensity.push(
+      `- Aerobic decoupling: ${iv.decoupling.toFixed(1)}% (Pa:HR drift — under ~5% is strong aerobic durability; high suggests fading, under-fuelling, or heat).`,
+    );
   }
   if (intensity.length) {
     if (out.length === 0) {
