@@ -161,6 +161,11 @@ export async function buildMacroPlan(userId: string): Promise<MacroResult> {
           },
         ]
       : undefined,
+    // Force the book retrieval (when configured) so the periodization is
+    // grounded in the coaching methodology, not just the model's priors.
+    tool_choice: config.bookVectorStoreId
+      ? { type: "file_search" }
+      : undefined,
     text: {
       format: {
         type: "json_schema",

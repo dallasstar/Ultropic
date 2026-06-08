@@ -197,6 +197,9 @@ export async function generatePendingFeedback(
             max_num_results: 5,
           },
         ],
+        // Force the book retrieval so post-run feedback reflects the coaching
+        // methodology, not just the model's priors (store is guaranteed above).
+        tool_choice: { type: "file_search" },
         max_output_tokens: 500,
         store: true,
         safety_identifier: hashUserId(userId),
