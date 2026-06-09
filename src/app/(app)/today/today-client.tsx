@@ -5,8 +5,13 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 
 import type { TodayView, WorkoutView } from "@/lib/training-plans/views";
+import type { WorkoutSegment } from "@/lib/training-plans/store";
 
-import { formatSegmentDuration, terrainLabel } from "@/lib/coach/session-format";
+import {
+  formatSegmentDuration,
+  groupSegments,
+  terrainLabel,
+} from "@/lib/coach/session-format";
 
 import CoachChatIcon from "../coach-chat-icon";
 import { useCoachPanel } from "../coach-panel-context";
@@ -140,6 +145,17 @@ export default function TodayClient({ view }: { view: TodayView }) {
       }
     : null;
 
+  const segRow = (seg: WorkoutSegment, key: string) => (
+    <div className="seg" key={key}>
+      <span className="bar" />
+      <div>
+        <div className="snm">{seg.label}</div>
+        <div className="sds">{seg.detail}</div>
+      </div>
+      <div className="sdu">{formatSegmentDuration(seg)}</div>
+    </div>
+  );
+
   return (
     <div className="today-view">
       <header className="top">
@@ -225,16 +241,18 @@ export default function TodayClient({ view }: { view: TodayView }) {
           <p className="desc">{focus.description}</p>
           {focus.structure.length > 0 ? (
             <div className="segs">
-              {focus.structure.map((seg, i) => (
-                <div className="seg" key={i}>
-                  <span className="bar" />
-                  <div>
-                    <div className="snm">{seg.label}</div>
-                    <div className="sds">{seg.detail}</div>
+              {groupSegments(focus.structure).map((g, gi) =>
+                g.reps === 1 ? (
+                  segRow(g.segments[0], `${gi}`)
+                ) : (
+                  <div className="seg-rep" key={gi}>
+                    <div className="seg-rep-h">
+                      <span className="rep-x">{g.reps}×</span> repeat
+                    </div>
+                    {g.segments.map((seg, si) => segRow(seg, `${gi}-${si}`))}
                   </div>
-                  <div className="sdu">{formatSegmentDuration(seg)}</div>
-                </div>
-              ))}
+                ),
+              )}
             </div>
           ) : null}
           <div className="route">

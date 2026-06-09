@@ -1,3 +1,4 @@
+import { groupSegments, segmentSeconds } from "@/lib/coach/session-format";
 import { getUserTimezone } from "@/lib/dashboard/user-settings";
 import { requireIntervalsConfig } from "@/lib/intervals/config";
 import {
@@ -5,9 +6,9 @@ import {
   getValidAccessToken,
 } from "@/lib/intervals/connections";
 import { todayInTimeZone } from "@/lib/time";
-import {
-  segmentSeconds,
-  type StoredTrainingPlanWorkout,
+import type {
+  StoredTrainingPlanWorkout,
+  WorkoutSegment,
 } from "@/lib/training-plans/store";
 
 type IntervalsEventResponse = {
@@ -200,49 +201,25 @@ export function buildStructuredDescription(
     return workout.description;
   }
 
-  // One step line per segment; identical lines (same cue/duration/pace) are the
-  // unit a repeat groups on.
-  const specs = segments.map((s) => {
+  const line = (s: WorkoutSegment) => {
     const cue = s.label?.trim().replace(/\s+/g, " ") ?? "";
     const pace = paceTarget(s.targetPaceMinSPerKm, s.targetPaceMaxSPerKm);
     const dur = formatBuilderDuration(segmentSeconds(s));
     return `- ${cue ? `${cue} ` : ""}${dur}${pace ? ` ${pace}` : ""}`;
-  });
+  };
 
-  // Greedily fold consecutive repeating cycles into "Nx" blocks. Tries block
-  // sizes 1–3 and prefers the most-covered (smaller block on a tie), so a
-  // work+recovery pair becomes one tidy repeat and a run of identical steps a
-  // single count. No repeat → plain per-step lines (which still sync as
-  // discrete steps).
+  // Shared grouping (same as the prescribed display) folds consecutive identical
+  // cycles into an "Nx" repeat block; non-repeating steps stay plain lines
+  // (which also sync as discrete steps).
   const out: string[] = [];
-  const n = specs.length;
-  let i = 0;
-  while (i < n) {
-    let best = { k: 1, m: 1 };
-    for (let k = 1; k <= 3 && i + 2 * k <= n; k++) {
-      let m = 1;
-      while (
-        i + (m + 1) * k <= n &&
-        Array.from({ length: k }).every(
-          (_, j) => specs[i + m * k + j] === specs[i + j],
-        )
-      ) {
-        m += 1;
-      }
-      if (m >= 2 && m * k > best.m * best.k) {
-        best = { k, m };
-      }
-    }
-    if (best.m >= 2) {
-      out.push(`${best.m}x`);
-      for (let j = 0; j < best.k; j++) out.push(specs[i + j]);
-      i += best.m * best.k;
+  for (const g of groupSegments(segments)) {
+    if (g.reps > 1) {
+      out.push(`${g.reps}x`);
+      out.push(...g.segments.map(line));
     } else {
-      out.push(specs[i]);
-      i += 1;
+      out.push(line(g.segments[0]));
     }
   }
-
   return out.join("\n");
 }
 

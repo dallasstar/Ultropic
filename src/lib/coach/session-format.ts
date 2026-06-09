@@ -57,25 +57,89 @@ function formatDistance(meters: number | null): string | null {
 }
 
 /**
+ * Effective duration of a segment in seconds (durationSec wins when positive,
+ * else durationMin). The canonical, client-safe seconds helper — shared by the
+ * display, the watch builder, and grouping so they all agree.
+ */
+export function segmentSeconds(seg: {
+  durationMin: number;
+  durationSec?: number | null;
+}): number {
+  if (
+    typeof seg.durationSec === "number" &&
+    Number.isFinite(seg.durationSec) &&
+    seg.durationSec > 0
+  ) {
+    return Math.round(seg.durationSec);
+  }
+  return Number.isFinite(seg.durationMin) ? Math.round(seg.durationMin * 60) : 0;
+}
+
+/**
  * Human-readable duration of a segment, seconds-aware so short reps read "20s"
- * (not "0 min"). Takes the segment fields structurally to stay client-safe (no
- * import of the server-only store module). Mirrors store.segmentSeconds.
+ * (not "0 min"). Stays client-safe (no import of the server-only store module).
  */
 export function formatSegmentDuration(seg: {
   durationMin: number;
   durationSec?: number | null;
 }): string {
-  const sec =
-    typeof seg.durationSec === "number" &&
-    Number.isFinite(seg.durationSec) &&
-    seg.durationSec > 0
-      ? Math.round(seg.durationSec)
-      : Math.round((seg.durationMin || 0) * 60);
+  const sec = segmentSeconds(seg);
   if (sec <= 0) return "";
   if (sec < 60) return `${sec}s`;
   const m = Math.floor(sec / 60);
   const s = sec % 60;
   return s === 0 ? `${m} min` : `${m} min ${s}s`;
+}
+
+export type SegmentGroup = { reps: number; segments: WorkoutSegment[] };
+
+function segKey(seg: WorkoutSegment): string {
+  return [
+    seg.label?.trim().replace(/\s+/g, " ") ?? "",
+    segmentSeconds(seg),
+    seg.targetPaceMinSPerKm ?? "",
+    seg.targetPaceMaxSPerKm ?? "",
+  ].join("|");
+}
+
+/**
+ * Fold consecutive identical cycles of segments into repeat groups — so an
+ * 8x(rep, recovery) set becomes one { reps: 8, segments: [rep, recovery] }
+ * instead of 16 rows. Greedy, block sizes 1–3, prefers the most-covered (and
+ * smaller block on a tie). A non-repeating step is its own { reps: 1 } group.
+ * The SAME grouping the watch builder uses, so the prescribed display matches
+ * what's pushed to the watch.
+ */
+export function groupSegments(segments: WorkoutSegment[]): SegmentGroup[] {
+  const keys = segments.map(segKey);
+  const groups: SegmentGroup[] = [];
+  const n = segments.length;
+  let i = 0;
+  while (i < n) {
+    let best = { k: 1, m: 1 };
+    for (let k = 1; k <= 3 && i + 2 * k <= n; k++) {
+      let m = 1;
+      while (
+        i + (m + 1) * k <= n &&
+        Array.from({ length: k }).every(
+          (_, j) => keys[i + m * k + j] === keys[i + j],
+        )
+      ) {
+        m += 1;
+      }
+      if (m >= 2 && m * k > best.m * best.k) {
+        best = { k, m };
+      }
+    }
+    if (best.m >= 2) {
+      groups.push({ reps: best.m, segments: segments.slice(i, i + best.k) });
+      i += best.m * best.k;
+    } else {
+      groups.push({ reps: 1, segments: [segments[i]] });
+      i += 1;
+    }
+  }
+  return groups;
 }
 
 /**
@@ -89,8 +153,7 @@ export function renderPlannedStructure(
     return [];
   }
   const lines = ["Prescribed structure (this was a planned, structured session):"];
-  const shown = structure.slice(0, 24);
-  for (const seg of shown) {
+  const describe = (seg: WorkoutSegment) => {
     const target =
       seg.targetPaceMinSPerKm && seg.targetPaceMaxSPerKm
         ? `${formatPace(seg.targetPaceMinSPerKm)}–${formatPace(seg.targetPaceMaxSPerKm)}`
@@ -99,10 +162,16 @@ export function renderPlannedStructure(
     const dur = formatSegmentDuration(seg);
     if (dur) parts.push(dur);
     if (target) parts.push(`target ${target}`);
-    lines.push(`- ${seg.label}: ${parts.join(", ")}`);
-  }
-  if (structure.length > shown.length) {
-    lines.push(`- (+${structure.length - shown.length} more steps)`);
+    return `${seg.label}: ${parts.join(", ")}`;
+  };
+  // Group repeats so the coach reads "8x (rep; recovery)" not 16 flat lines.
+  const groups = groupSegments(structure).slice(0, 24);
+  for (const g of groups) {
+    lines.push(
+      g.reps > 1
+        ? `- ${g.reps}× — ${g.segments.map(describe).join("; ")}`
+        : `- ${describe(g.segments[0])}`,
+    );
   }
   return lines;
 }

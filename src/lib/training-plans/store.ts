@@ -16,14 +16,6 @@ export type WorkoutSegment = {
   targetPaceMaxSPerKm?: number | null;
 };
 
-/** Effective duration of a segment in seconds (durationSec wins when positive). */
-export function segmentSeconds(seg: WorkoutSegment): number {
-  if (typeof seg.durationSec === "number" && Number.isFinite(seg.durationSec) && seg.durationSec > 0) {
-    return Math.round(seg.durationSec);
-  }
-  return Number.isFinite(seg.durationMin) ? Math.round(seg.durationMin * 60) : 0;
-}
-
 export type WorkoutStatus = "planned" | "completed" | "missed" | "skipped";
 
 export type GeneratedWorkout = {

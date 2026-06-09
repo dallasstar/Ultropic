@@ -1,6 +1,11 @@
 import Link from "next/link";
 
-import { formatSegmentDuration, terrainLabel } from "@/lib/coach/session-format";
+import {
+  formatSegmentDuration,
+  groupSegments,
+  terrainLabel,
+} from "@/lib/coach/session-format";
+import type { WorkoutSegment } from "@/lib/training-plans/store";
 import type { RunDetailView } from "@/lib/runs/detail";
 
 import ActualRunPanel from "./actual-run-panel";
@@ -57,6 +62,16 @@ export default function SessionDetail({
             ? "Planned"
             : null;
 
+  const stepRow = (s: WorkoutSegment, key: string) => (
+    <li key={key}>
+      <span className="sl">{s.label}</span>
+      <span className="sd">
+        {s.detail}
+        {formatSegmentDuration(s) ? ` · ${formatSegmentDuration(s)}` : ""}
+      </span>
+    </li>
+  );
+
   return (
     <div className="run-view">
       <header className="top">
@@ -106,15 +121,20 @@ export default function SessionDetail({
             </div>
             {planned.structure.length > 0 ? (
               <ul className="run-structure">
-                {planned.structure.map((s, i) => (
-                  <li key={i}>
-                    <span className="sl">{s.label}</span>
-                    <span className="sd">
-                      {s.detail}
-                      {formatSegmentDuration(s) ? ` · ${formatSegmentDuration(s)}` : ""}
-                    </span>
-                  </li>
-                ))}
+                {groupSegments(planned.structure).map((g, gi) =>
+                  g.reps === 1 ? (
+                    stepRow(g.segments[0], `${gi}`)
+                  ) : (
+                    <li className="rep-group" key={gi}>
+                      <div className="rep-head">
+                        <span className="rep-x">{g.reps}×</span> repeat
+                      </div>
+                      <ul className="rep-steps">
+                        {g.segments.map((s, si) => stepRow(s, `${gi}-${si}`))}
+                      </ul>
+                    </li>
+                  ),
+                )}
               </ul>
             ) : null}
           </div>

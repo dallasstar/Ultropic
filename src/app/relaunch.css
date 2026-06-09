@@ -503,6 +503,33 @@
   color: var(--u-t2);
   font-size: 13px;
 }
+/* Repeat block on Today: "N×" header over its sub-steps, on a left rail. */
+.today-view .seg-rep {
+  border-bottom: 1px solid var(--u-border);
+  border-left: 2px solid var(--u-teal-border);
+  padding: 6px 0 6px 12px;
+}
+.today-view .seg-rep-h {
+  color: var(--u-t2);
+  font-size: 11px;
+  font-weight: 500;
+  margin-bottom: 2px;
+}
+.today-view .seg-rep-h .rep-x {
+  color: var(--u-teal);
+  font-weight: 700;
+}
+.today-view .seg-rep .seg {
+  border-bottom: 0;
+  grid-template-columns: 1fr auto;
+  padding: 6px 0;
+}
+.today-view .seg-rep .seg .bar {
+  display: none;
+}
+.today-view .seg-rep .seg + .seg {
+  border-top: 1px solid var(--u-border);
+}
 .today-view .route {
   align-items: center;
   background: var(--u-teal-bg);
@@ -3581,6 +3608,33 @@
   color: var(--u-t3);
   font-size: 12px;
   text-align: right;
+}
+/* A repeat block: an "N×" header over its sub-steps, on a left rail. */
+.run-structure li.rep-group {
+  display: block;
+}
+.run-structure .rep-head {
+  color: var(--u-t2);
+  font-size: 11px;
+  font-weight: 500;
+  margin-bottom: 2px;
+}
+.run-structure .rep-head .rep-x {
+  color: var(--u-teal);
+  font-weight: 700;
+}
+.run-structure .rep-steps {
+  border-left: 2px solid var(--u-teal-border);
+  list-style: none;
+  margin: 0;
+  padding: 0 0 0 12px;
+}
+.run-structure .rep-steps li {
+  border-top: 0;
+  padding: 5px 0;
+}
+.run-structure .rep-steps li + li {
+  border-top: 1px solid var(--u-border);
 }
 .run-laps {
   border-collapse: collapse;
