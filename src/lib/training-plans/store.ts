@@ -6,11 +6,23 @@ export type WorkoutSegment = {
   label: string;
   detail: string;
   durationMin: number;
+  // Precise duration in seconds — the source of truth for short steps (strides,
+  // reps, recoveries) that whole minutes can't express. When set + positive it
+  // wins over durationMin; older rows omit it and fall back to durationMin.
+  durationSec?: number | null;
   // Per-step pace target (seconds per km) for structured watch workouts.
   // Optional: older rows + non-running steps may omit these.
   targetPaceMinSPerKm?: number | null;
   targetPaceMaxSPerKm?: number | null;
 };
+
+/** Effective duration of a segment in seconds (durationSec wins when positive). */
+export function segmentSeconds(seg: WorkoutSegment): number {
+  if (typeof seg.durationSec === "number" && Number.isFinite(seg.durationSec) && seg.durationSec > 0) {
+    return Math.round(seg.durationSec);
+  }
+  return Number.isFinite(seg.durationMin) ? Math.round(seg.durationMin * 60) : 0;
+}
 
 export type WorkoutStatus = "planned" | "completed" | "missed" | "skipped";
 

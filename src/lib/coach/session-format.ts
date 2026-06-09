@@ -57,6 +57,28 @@ function formatDistance(meters: number | null): string | null {
 }
 
 /**
+ * Human-readable duration of a segment, seconds-aware so short reps read "20s"
+ * (not "0 min"). Takes the segment fields structurally to stay client-safe (no
+ * import of the server-only store module). Mirrors store.segmentSeconds.
+ */
+export function formatSegmentDuration(seg: {
+  durationMin: number;
+  durationSec?: number | null;
+}): string {
+  const sec =
+    typeof seg.durationSec === "number" &&
+    Number.isFinite(seg.durationSec) &&
+    seg.durationSec > 0
+      ? Math.round(seg.durationSec)
+      : Math.round((seg.durationMin || 0) * 60);
+  if (sec <= 0) return "";
+  if (sec < 60) return `${sec}s`;
+  const m = Math.floor(sec / 60);
+  const s = sec % 60;
+  return s === 0 ? `${m} min` : `${m} min ${s}s`;
+}
+
+/**
  * Render the prescribed structure (warm-up / reps / recoveries with per-step
  * pace targets). Returns [] when the workout has no stored structure.
  */
@@ -67,14 +89,15 @@ export function renderPlannedStructure(
     return [];
   }
   const lines = ["Prescribed structure (this was a planned, structured session):"];
-  const shown = structure.slice(0, 16);
+  const shown = structure.slice(0, 24);
   for (const seg of shown) {
     const target =
       seg.targetPaceMinSPerKm && seg.targetPaceMaxSPerKm
         ? `${formatPace(seg.targetPaceMinSPerKm)}–${formatPace(seg.targetPaceMaxSPerKm)}`
         : formatPace(seg.targetPaceMinSPerKm ?? seg.targetPaceMaxSPerKm ?? null);
     const parts = [seg.detail].filter(Boolean);
-    if (seg.durationMin) parts.push(`${seg.durationMin} min`);
+    const dur = formatSegmentDuration(seg);
+    if (dur) parts.push(dur);
     if (target) parts.push(`target ${target}`);
     lines.push(`- ${seg.label}: ${parts.join(", ")}`);
   }

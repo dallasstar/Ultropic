@@ -22,6 +22,7 @@ type RawSegment = {
   label: string;
   detail: string;
   duration_min: number;
+  duration_sec: number | null;
   target_pace_min_per_km: string | null;
   target_pace_max_per_km: string | null;
 };
@@ -72,6 +73,7 @@ const PLAN_SCHEMA = {
                 label: { type: "string" },
                 detail: { type: "string" },
                 duration_min: { type: "number" },
+                duration_sec: { type: ["integer", "null"] },
                 target_pace_min_per_km: { type: ["string", "null"] },
                 target_pace_max_per_km: { type: ["string", "null"] },
               },
@@ -79,6 +81,7 @@ const PLAN_SCHEMA = {
                 "label",
                 "detail",
                 "duration_min",
+                "duration_sec",
                 "target_pace_min_per_km",
                 "target_pace_max_per_km",
               ],
@@ -193,6 +196,12 @@ function parseTrainingPlanResponse(
             durationMin: Number.isFinite(segment.duration_min)
               ? segment.duration_min
               : 0,
+            durationSec:
+              typeof segment.duration_sec === "number" &&
+              Number.isFinite(segment.duration_sec) &&
+              segment.duration_sec > 0
+                ? Math.round(segment.duration_sec)
+                : null,
             targetPaceMinSPerKm: paceToSeconds(segment.target_pace_min_per_km),
             targetPaceMaxSPerKm: paceToSeconds(segment.target_pace_max_per_km),
           }))
@@ -251,8 +260,10 @@ export async function generateWindowWorkouts(values: {
       "Create one calendar item for each date in the requested range. Include rest days as short recovery or mobility guidance.",
       "Keep descriptions concise but specific enough to execute. Prefer running-specific prescriptions, effort cues, terrain notes, and recovery instructions.",
       "For every workout also fill the structured fields: type, planned_distance_km, planned_duration_min, target pace range, target HR zone, target_elevation_gain_m (metres of climbing on hilly long runs / hill sessions, else null), a segment breakdown, and a one-sentence coach_rationale.",
-      "Prescribe by TIME, not distance. planned_duration_min and each segment's duration_min are the primary prescription; planned_distance_km is an informational estimate derived from duration and pace.",
-      "Break every running workout into a precise segment-by-segment structure (e.g. warm-up, work reps, recoveries, cool-down). Each segment MUST have a duration_min and, for running segments, a target_pace_min_per_km and target_pace_max_per_km (a tight range, e.g. min \"4:30\" max \"4:40\"). These per-segment paces drive a structured workout that downloads to the runner's watch, so make them specific and followable. Use easy/recovery paces for warm-up, recovery, and cool-down segments.",
+      "Prescribe by TIME, not distance. planned_duration_min and each segment's duration (duration_min or duration_sec) are the primary prescription; planned_distance_km is an informational estimate derived from duration and pace.",
+      "Break every running workout into a precise segment-by-segment structure (warm-up, work reps, recoveries, cool-down). Each segment MUST carry a duration and, for running segments, a target_pace_min_per_km and target_pace_max_per_km (a tight range, e.g. min \"4:30\" max \"4:40\"). These per-segment paces drive a structured workout that downloads to the runner's watch, so make them specific and followable. Use easy/recovery paces for warm-up, recovery, and cool-down segments.",
+      "Durations: set duration_sec (integer seconds) whenever seconds matter — strides, short reps, and the recoveries between them (a 20-second stride is duration_sec 20, a 60-second jog is duration_sec 60); use duration_min for longer steps and set duration_sec to null there. Each segment needs at least one of the two.",
+      "CRITICAL — expand every repeated set into ONE segment PER rep AND one segment per recovery; never collapse reps into a single block. For example '5x20s strides with 60s jog recovery' MUST become ten segments: Stride/20s, Easy jog/60s, repeated five times. Keep the repeated segments identical (same label, duration, and paces) so they form a clean repeat on the watch with each rep and recovery as its own step.",
       "Express all paces as min/km strings like \"6:15\" (M:SS). For non-running segments (e.g. mobility, rest) set the segment paces to null. For rest days use type \"rest\", planned_distance_km 0, null workout paces, null HR zone, and an empty or minimal structure.",
       "target_hr_zone is 1-5. Account for Singapore/SEA heat and humidity. Do not include markdown citations or footnotes.",
     ].join("\n"),

@@ -5,7 +5,10 @@ import {
   getValidAccessToken,
 } from "@/lib/intervals/connections";
 import { todayInTimeZone } from "@/lib/time";
-import type { StoredTrainingPlanWorkout } from "@/lib/training-plans/store";
+import {
+  segmentSeconds,
+  type StoredTrainingPlanWorkout,
+} from "@/lib/training-plans/store";
 
 type IntervalsEventResponse = {
   id?: string;
@@ -170,33 +173,77 @@ function paceTarget(
   return `${formatPace((minS ?? maxS) as number)}/km Pace`;
 }
 
+// Intervals duration token: whole minutes → "10m", otherwise seconds → "20s"
+// (both are valid builder syntax; seconds form keeps short reps exact).
+function formatBuilderDuration(seconds: number): string {
+  return seconds % 60 === 0 ? `${seconds / 60}m` : `${seconds}s`;
+}
+
 /**
  * Build an Intervals.icu workout-builder description from the segment
  * structure, so the planned event becomes a STRUCTURED workout that can sync
- * to the runner's watch (time-based steps with pace targets). Falls back to the
- * plain coach description when there's no usable running structure (rest,
- * mobility, or legacy workouts without per-step paces).
+ * to the runner's watch (time-based steps with pace targets). Short reps use a
+ * seconds token (e.g. "20s") and consecutive identical cycles collapse into a
+ * real "Nx" repeat block, so 5x20s strides arrive as five followable steps with
+ * their recoveries — not one undifferentiated blob. Falls back to the plain
+ * coach description when there's no usable running structure (rest, mobility,
+ * or legacy workouts without per-step durations).
  */
-function buildStructuredDescription(
+export function buildStructuredDescription(
   workout: StoredTrainingPlanWorkout,
 ): string {
   const segments = (workout.structure ?? []).filter(
-    (s) => Number.isFinite(s.durationMin) && s.durationMin > 0,
+    (s) => segmentSeconds(s) > 0,
   );
   const isRunning = RUNNING_TYPES.has((workout.workoutType ?? "").toLowerCase());
   if (!isRunning || segments.length === 0) {
     return workout.description;
   }
 
-  const lines = segments.map((s) => {
-    const minutes = Math.max(1, Math.round(s.durationMin));
+  // One step line per segment; identical lines (same cue/duration/pace) are the
+  // unit a repeat groups on.
+  const specs = segments.map((s) => {
     const cue = s.label?.trim().replace(/\s+/g, " ") ?? "";
     const pace = paceTarget(s.targetPaceMinSPerKm, s.targetPaceMaxSPerKm);
-    // "- <cue> <duration>m <pace>" — cue + pace optional (Intervals syntax).
-    return `- ${cue ? `${cue} ` : ""}${minutes}m${pace ? ` ${pace}` : ""}`;
+    const dur = formatBuilderDuration(segmentSeconds(s));
+    return `- ${cue ? `${cue} ` : ""}${dur}${pace ? ` ${pace}` : ""}`;
   });
 
-  return lines.join("\n");
+  // Greedily fold consecutive repeating cycles into "Nx" blocks. Tries block
+  // sizes 1–3 and prefers the most-covered (smaller block on a tie), so a
+  // work+recovery pair becomes one tidy repeat and a run of identical steps a
+  // single count. No repeat → plain per-step lines (which still sync as
+  // discrete steps).
+  const out: string[] = [];
+  const n = specs.length;
+  let i = 0;
+  while (i < n) {
+    let best = { k: 1, m: 1 };
+    for (let k = 1; k <= 3 && i + 2 * k <= n; k++) {
+      let m = 1;
+      while (
+        i + (m + 1) * k <= n &&
+        Array.from({ length: k }).every(
+          (_, j) => specs[i + m * k + j] === specs[i + j],
+        )
+      ) {
+        m += 1;
+      }
+      if (m >= 2 && m * k > best.m * best.k) {
+        best = { k, m };
+      }
+    }
+    if (best.m >= 2) {
+      out.push(`${best.m}x`);
+      for (let j = 0; j < best.k; j++) out.push(specs[i + j]);
+      i += best.m * best.k;
+    } else {
+      out.push(specs[i]);
+      i += 1;
+    }
+  }
+
+  return out.join("\n");
 }
 
 export async function pushTrainingPlanWorkoutsToIntervals(values: {

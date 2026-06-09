@@ -6,7 +6,7 @@ import { useEffect, useState } from "react";
 
 import type { TodayView, WorkoutView } from "@/lib/training-plans/views";
 
-import { terrainLabel } from "@/lib/coach/session-format";
+import { formatSegmentDuration, terrainLabel } from "@/lib/coach/session-format";
 
 import CoachChatIcon from "../coach-chat-icon";
 import { useCoachPanel } from "../coach-panel-context";
@@ -232,7 +232,7 @@ export default function TodayClient({ view }: { view: TodayView }) {
                     <div className="snm">{seg.label}</div>
                     <div className="sds">{seg.detail}</div>
                   </div>
-                  <div className="sdu">{seg.durationMin} min</div>
+                  <div className="sdu">{formatSegmentDuration(seg)}</div>
                 </div>
               ))}
             </div>

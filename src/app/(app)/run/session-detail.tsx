@@ -1,6 +1,6 @@
 import Link from "next/link";
 
-import { terrainLabel } from "@/lib/coach/session-format";
+import { formatSegmentDuration, terrainLabel } from "@/lib/coach/session-format";
 import type { RunDetailView } from "@/lib/runs/detail";
 
 import ActualRunPanel from "./actual-run-panel";
@@ -111,7 +111,7 @@ export default function SessionDetail({
                     <span className="sl">{s.label}</span>
                     <span className="sd">
                       {s.detail}
-                      {s.durationMin ? ` · ${s.durationMin} min` : ""}
+                      {formatSegmentDuration(s) ? ` · ${formatSegmentDuration(s)}` : ""}
                     </span>
                   </li>
                 ))}

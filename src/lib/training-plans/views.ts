@@ -48,7 +48,12 @@ export type WorkoutView = {
   paceRange: string | null;
   hrZone: number | null;
   targetElevationGainM: number | null;
-  structure: { label: string; detail: string; durationMin: number }[];
+  structure: {
+    label: string;
+    detail: string;
+    durationMin: number;
+    durationSec?: number | null;
+  }[];
   coachRationale: string | null;
   status: WorkoutStatus;
   heatNote: string | null;
