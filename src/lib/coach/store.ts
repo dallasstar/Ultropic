@@ -39,12 +39,19 @@ export async function getCoachMessages(
   userId: string,
   limit = 200,
 ): Promise<CoachMessage[]> {
+  // The most recent `limit` messages, returned oldest-first for display and
+  // LLM input. The inner DESC pick matters: a plain ASC LIMIT pinned the
+  // thread to the FIRST N messages ever, so once history outgrew the limit the
+  // coach lost all recent context and the panel stopped showing new messages.
   const result = await pool.query<Row>(
-    `SELECT id, role, content, adaptations, workout_id, created_at
-     FROM coach_messages
-     WHERE user_id = $1
-     ORDER BY created_at ASC
-     LIMIT $2`,
+    `SELECT * FROM (
+       SELECT id, role, content, adaptations, workout_id, created_at
+       FROM coach_messages
+       WHERE user_id = $1
+       ORDER BY created_at DESC, id DESC
+       LIMIT $2
+     ) recent
+     ORDER BY created_at ASC, id ASC`,
     [userId, limit],
   );
   return result.rows.map(mapRow);

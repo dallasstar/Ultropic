@@ -1,8 +1,12 @@
+import { getUserTimezone } from "@/lib/dashboard/user-settings";
 import { pool } from "@/lib/db";
+import { todayInTimeZone } from "@/lib/time";
 
 /**
  * Reconcile planned workouts against synced Intervals.icu activities so the
- * dashboard can show completed-vs-planned adherence:
+ * dashboard can show completed-vs-planned adherence. "Today" is the athlete's
+ * local calendar day (NOT the server's UTC day — UTC `CURRENT_DATE` meant a
+ * Singapore morning run couldn't complete today's workout until ~8am SGT):
  *
  * - A planned (or previously `missed`) workout on or before today that has a
  *   same-day running activity is marked `completed` and linked to that activity
@@ -19,6 +23,8 @@ import { pool } from "@/lib/db";
  * on every dashboard load (and on coach chat) after a sync.
  */
 export async function matchCompletedActivities(userId: string) {
+  const today = todayInTimeZone(await getUserTimezone(userId));
+
   // Supersede a manual log with the real synced run for that day, when they're
   // clearly the same run (same date; distance within 15%, or either unknown).
   // First re-point the workout at the synced run, then drop the orphaned manual
@@ -90,14 +96,14 @@ export async function matchCompletedActivities(userId: string) {
          updated_at = NOW()
      WHERE w.user_id = $1
        AND w.status IN ('planned', 'missed')
-       AND w.workout_date <= CURRENT_DATE
+       AND w.workout_date <= $2::date
        AND EXISTS (
          SELECT 1 FROM intervals_activities a
          WHERE a.user_id = w.user_id
            AND a.start_date = w.workout_date
            AND (a.type IS NULL OR a.type ILIKE '%run%')
        )`,
-    [userId],
+    [userId, today],
   );
 
   await pool.query(
@@ -105,9 +111,9 @@ export async function matchCompletedActivities(userId: string) {
      SET status = 'missed', updated_at = NOW()
      WHERE w.user_id = $1
        AND w.status = 'planned'
-       AND w.workout_date < CURRENT_DATE
+       AND w.workout_date < $2::date
        AND w.completed_activity_id IS NULL
        AND COALESCE(w.workout_type, '') <> 'rest'`,
-    [userId],
+    [userId, today],
   );
 }

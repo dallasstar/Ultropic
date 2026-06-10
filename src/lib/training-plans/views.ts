@@ -561,13 +561,13 @@ export async function getWeekView(
   const completedKm = runs.reduce((sum, r) => sum + (r.distanceKm ?? 0), 0);
   const hasMissed = slots.some((s) => s.workout?.status === "missed");
 
-  // Average HR across the last 7 days of real activities.
+  // Average HR across the last 7 days of real activities (user-local days).
   const hrResult = await pool.query<{ avg: string | null }>(
     `SELECT AVG(average_heartrate)::numeric(10,1) AS avg
      FROM intervals_activities
      WHERE user_id = $1 AND average_heartrate IS NOT NULL
-       AND start_date >= CURRENT_DATE - 7`,
-    [userId],
+       AND start_date >= $2::date`,
+    [userId, addDays(today, -7)],
   );
   const avgHr = hrResult.rows[0]?.avg ? Math.round(Number(hrResult.rows[0].avg)) : null;
 

@@ -1,9 +1,11 @@
+import { getUserTimezone } from "@/lib/dashboard/user-settings";
 import { pool } from "@/lib/db";
 import { requireIntervalsConfig } from "@/lib/intervals/config";
 import {
   getConnectionByUserId,
   getValidAccessToken,
 } from "@/lib/intervals/connections";
+import { shiftDays, todayInTimeZone } from "@/lib/time";
 
 type RawWellness = Record<string, unknown>;
 
@@ -23,10 +25,6 @@ function toNumber(value: unknown): number | null {
 function toInt(value: unknown): number | null {
   const num = toNumber(value);
   return num === null ? null : Math.round(num);
-}
-
-function dateOffset(days: number) {
-  return new Date(Date.now() - days * 86_400_000).toISOString().slice(0, 10);
 }
 
 function normalizeWellness(raw: RawWellness) {
@@ -86,11 +84,18 @@ export async function syncWellness(
   options?: { sinceDays?: number },
 ) {
   const sinceDays = options?.sinceDays ?? 90;
-  const { accessToken, athleteId, apiBaseUrl } = await getContext(userId);
+  const [{ accessToken, athleteId, apiBaseUrl }, tz] = await Promise.all([
+    getContext(userId),
+    getUserTimezone(userId),
+  ]);
 
+  // Same local-date window as syncActivities: Intervals filters on the
+  // athlete's local date, so derive the bounds from their timezone (UTC dates
+  // excluded the current SGT morning) and pad newest forward.
+  const today = todayInTimeZone(tz);
   const url = `${apiBaseUrl}/athlete/${encodeURIComponent(
     athleteId,
-  )}/wellness?oldest=${dateOffset(sinceDays)}&newest=${dateOffset(0)}`;
+  )}/wellness?oldest=${shiftDays(today, -sinceDays)}&newest=${shiftDays(today, 2)}`;
 
   const response = await fetch(url, {
     headers: {

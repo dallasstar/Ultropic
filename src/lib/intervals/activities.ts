@@ -1,9 +1,11 @@
+import { getUserTimezone } from "@/lib/dashboard/user-settings";
 import { pool } from "@/lib/db";
 import { requireIntervalsConfig } from "@/lib/intervals/config";
 import {
   getConnectionByUserId,
   getValidAccessToken,
 } from "@/lib/intervals/connections";
+import { shiftDays, todayInTimeZone } from "@/lib/time";
 
 type RawActivity = Record<string, unknown>;
 
@@ -23,10 +25,6 @@ function toNumber(value: unknown): number | null {
 function toInt(value: unknown): number | null {
   const num = toNumber(value);
   return num === null ? null : Math.round(num);
-}
-
-function dateOffset(days: number) {
-  return new Date(Date.now() - days * 86_400_000).toISOString().slice(0, 10);
 }
 
 function normalizeActivity(raw: RawActivity) {
@@ -106,11 +104,20 @@ export async function syncActivities(
   options?: { sinceDays?: number },
 ) {
   const sinceDays = options?.sinceDays ?? 90;
-  const { accessToken, athleteId, apiBaseUrl } = await getContext(userId);
+  const [{ accessToken, athleteId, apiBaseUrl }, tz] = await Promise.all([
+    getContext(userId),
+    getUserTimezone(userId),
+  ]);
 
+  // Window in the athlete's LOCAL dates — Intervals filters oldest/newest on
+  // the activity's local date. Deriving these from the UTC clock broke Singapore
+  // mornings (UTC+8): between 00:00 and 08:00 SGT, newest=<UTC date> was the
+  // local *yesterday*, so a run recorded that morning didn't sync until the
+  // afternoon. Pad newest forward so travel to a nearby zone can't clip either.
+  const today = todayInTimeZone(tz);
   const url = `${apiBaseUrl}/athlete/${encodeURIComponent(
     athleteId,
-  )}/activities?oldest=${dateOffset(sinceDays)}&newest=${dateOffset(0)}`;
+  )}/activities?oldest=${shiftDays(today, -sinceDays)}&newest=${shiftDays(today, 2)}`;
 
   const response = await fetch(url, {
     headers: {

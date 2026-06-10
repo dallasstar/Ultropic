@@ -12,7 +12,7 @@ import { pool } from "@/lib/db";
 import { createOpenAIClient } from "@/lib/openai/client";
 import { getOpenAIConfig } from "@/lib/openai/config";
 import { loadSessionActual, type SessionActual } from "@/lib/runs/sessions";
-import { todayInTimeZone } from "@/lib/time";
+import { shiftDays, todayInTimeZone } from "@/lib/time";
 import type { WorkoutSegment } from "@/lib/training-plans/store";
 
 type PendingRow = {
@@ -136,6 +136,10 @@ export async function generatePendingFeedback(
   }
 
   const limit = options?.limit ?? 5;
+  // 14-day lookback anchored to the athlete's local day, not the server's UTC
+  // day (which lags SGT by a day every morning).
+  const tz = await getUserTimezone(userId);
+  const since = shiftDays(todayInTimeZone(tz), -14);
   const pending = await pool.query<PendingRow>(
     `SELECT w.id, w.workout_date, w.description, w.workout_type,
             w.planned_distance_km, w.planned_duration_min,
@@ -148,10 +152,10 @@ export async function generatePendingFeedback(
      WHERE w.user_id = $1
        AND w.status = 'completed'
        AND w.coach_feedback IS NULL
-       AND w.workout_date >= CURRENT_DATE - 14
+       AND w.workout_date >= $3::date
      ORDER BY w.workout_date DESC
      LIMIT $2`,
-    [userId, limit],
+    [userId, limit, since],
   );
 
   if (pending.rowCount === 0) {
@@ -159,7 +163,6 @@ export async function generatePendingFeedback(
   }
 
   const openai = createOpenAIClient();
-  const tz = await getUserTimezone(userId);
   let generated = 0;
 
   for (const row of pending.rows) {
