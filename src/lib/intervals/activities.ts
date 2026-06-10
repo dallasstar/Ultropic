@@ -157,7 +157,7 @@ export async function syncActivities(
          $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16,
          'intervals', $17::jsonb, NOW()
        )
-       ON CONFLICT (id) DO UPDATE SET
+       ON CONFLICT (user_id, id) DO UPDATE SET
          athlete_id = EXCLUDED.athlete_id,
          start_date = EXCLUDED.start_date,
          start_time = EXCLUDED.start_time,

@@ -57,11 +57,20 @@ export async function syncIntervalsData(
 
   if (!options?.force) {
     const throttleMs = options?.maxAgeMs ?? SYNC_THROTTLE_MS;
-    const state = await getSyncState(userId);
-    if (
-      state?.lastSyncedAt &&
-      Date.now() - state.lastSyncedAt.getTime() < throttleMs
-    ) {
+    // Atomically CLAIM the sync by stamping last_synced_at up front — a plain
+    // read-check-then-fetch let two concurrent page loads (two tabs) both pass
+    // the check and double-fetch. Whoever claims the row syncs; everyone else
+    // skips. The stamp staying set on failure is intentional (see catch).
+    const claimed = await pool.query(
+      `UPDATE intervals_connections
+       SET last_synced_at = NOW(), updated_at = NOW()
+       WHERE user_id = $1
+         AND (last_synced_at IS NULL
+              OR last_synced_at < NOW() - ($2::int * interval '1 millisecond'))
+       RETURNING user_id`,
+      [userId, throttleMs],
+    );
+    if (claimed.rowCount === 0) {
       return { ok: true, skipped: true };
     }
   }

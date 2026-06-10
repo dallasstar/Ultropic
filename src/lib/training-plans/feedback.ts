@@ -9,6 +9,7 @@ import { addCoachMessage } from "@/lib/coach/store";
 import { stripCitations } from "@/lib/coach/strip-citations";
 import { getUserTimezone } from "@/lib/dashboard/user-settings";
 import { pool } from "@/lib/db";
+import { withUserLock } from "@/lib/locks";
 import { createOpenAIClient } from "@/lib/openai/client";
 import { getOpenAIConfig } from "@/lib/openai/config";
 import { loadSessionActual, type SessionActual } from "@/lib/runs/sessions";
@@ -125,8 +126,24 @@ function buildPrompt(row: PendingRow, s: SessionActual): string {
  * Generate short coach feedback for completed workouts that have a matched
  * activity but no feedback yet. Bounded per call; over repeated dashboard
  * loads it catches up. Idempotent: only fills coach_feedback where NULL.
+ *
+ * Runs under the per-user advisory lock (non-blocking): the NULL-feedback
+ * check is racy across concurrent page loads (two tabs), and the multi-second
+ * OpenAI call gave both a wide window to double-generate the same feedback —
+ * duplicate thread messages and double spend. If another request is already
+ * generating (or holds the lock for plan work), this pass simply skips.
  */
 export async function generatePendingFeedback(
+  userId: string,
+  options?: { limit?: number },
+): Promise<number> {
+  const result = await withUserLock(userId, { blocking: false }, () =>
+    generatePendingFeedbackLocked(userId, options),
+  );
+  return result ?? 0;
+}
+
+async function generatePendingFeedbackLocked(
   userId: string,
   options?: { limit?: number },
 ) {

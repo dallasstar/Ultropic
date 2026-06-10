@@ -1,5 +1,6 @@
 import { after, NextResponse } from "next/server";
 
+import { apiEntitlementGate } from "@/lib/billing/entitlement";
 import {
   getTrainingConfigurationByUserId,
   isTrainingConfigurationComplete,
@@ -33,6 +34,10 @@ function toPublicTrainingPlan(plan: StoredTrainingPlanWithWorkouts | null) {
 
 export async function POST() {
   const session = await requireSession();
+
+  // Full plan generation spends OpenAI tokens — entitled users only.
+  const gate = await apiEntitlementGate(session.user.id);
+  if (gate) return gate;
 
   const training = await getTrainingConfigurationByUserId(session.user.id);
   if (!training || !isTrainingConfigurationComplete(training)) {

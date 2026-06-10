@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 
+import { apiEntitlementGate } from "@/lib/billing/entitlement";
 import { applyPlanAdjustments, type ProposedChange } from "@/lib/coach/adapt";
 import {
   addCoachMessage,
@@ -83,6 +84,11 @@ type FnItem = {
 export async function POST(request: Request) {
   const session = await requireSession();
   const userId = session.user.id;
+
+  // OpenAI-spending route: the page gate redirects lapsed users, but a live
+  // session could still POST here directly.
+  const gate = await apiEntitlementGate(userId);
+  if (gate) return gate;
 
   const body = (await request.json().catch(() => null)) as
     | { message?: string; workoutId?: string; activityId?: string }

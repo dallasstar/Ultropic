@@ -1,3 +1,5 @@
+import { NextResponse } from "next/server";
+
 import { type BillingRow, ensureBilling } from "./store";
 
 export type EntitlementStatus =
@@ -65,4 +67,23 @@ export function entitlementFromRow(row: BillingRow): Entitlement {
 export async function getEntitlement(userId: string): Promise<Entitlement> {
   const row = await ensureBilling(userId);
   return entitlementFromRow(row);
+}
+
+/**
+ * Entitlement check for API routes. Pages gate via the (app) layout redirect,
+ * but a lapsed user with a live session could still hit spend/mutation routes
+ * (coach chat, plan regeneration, sync) directly — this closes that. Returns a
+ * 402 response to short-circuit with, or null when the user has access.
+ */
+export async function apiEntitlementGate(
+  userId: string,
+): Promise<NextResponse | null> {
+  const entitlement = await getEntitlement(userId);
+  if (entitlement.hasAccess) {
+    return null;
+  }
+  return NextResponse.json(
+    { error: "Your free trial has ended. Subscribe to keep training." },
+    { status: 402 },
+  );
 }

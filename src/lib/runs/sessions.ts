@@ -131,13 +131,18 @@ async function loadDayFragments(
   userId: string,
   activityId: string,
 ): Promise<FragmentRow[]> {
+  // ±1 day around the anchor, not just its date: a stop/restart that crosses
+  // midnight (end 23:58, restart 00:03) lands on two dates and would never
+  // merge with a same-date-only load. The gap grouping still separates
+  // anything that isn't contiguous, so the wider window changes nothing else.
   const res = await pool.query<FragmentRow>(
-    `SELECT ${FRAG_COLS} FROM intervals_activities
+    `WITH anchor AS (
+       SELECT start_date FROM intervals_activities
+       WHERE id = $2 AND user_id = $1
+     )
+     SELECT ${FRAG_COLS} FROM intervals_activities, anchor
      WHERE user_id = $1
-       AND start_date = (
-         SELECT start_date FROM intervals_activities
-         WHERE id = $2 AND user_id = $1
-       )
+       AND start_date BETWEEN anchor.start_date - 1 AND anchor.start_date + 1
        AND (type IS NULL OR type ILIKE '%run%')`,
     [userId, activityId],
   );

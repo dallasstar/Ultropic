@@ -27,60 +27,63 @@ export async function matchCompletedActivities(userId: string) {
 
   // Supersede a manual log with the real synced run for that day, when they're
   // clearly the same run (same date; distance within 15%, or either unknown).
-  // First re-point the workout at the synced run, then drop the orphaned manual
-  // row. A genuinely different-distance manual run is left alone (it may be a
-  // real second session).
-  await pool.query(
-    `UPDATE training_plan_workouts w
-     SET completed_activity_id = (
-           SELECT s.id FROM intervals_activities s
-           WHERE s.user_id = w.user_id
-             AND s.start_date = m.start_date
-             AND s.source = 'intervals'
-             AND (s.type IS NULL OR s.type ILIKE '%run%')
-           ORDER BY s.distance_m DESC NULLS LAST
-           LIMIT 1
-         ),
-         updated_at = NOW()
+  // The target is the CLOSEST-distance qualifying synced run — not simply the
+  // longest of the day, which on a doubles day could re-link a manual 5k to the
+  // synced 21k. Per pair, in order: copy the athlete's subjective rpe/notes
+  // onto the synced run (device data wins on metrics, but the athlete's own
+  // words must survive), re-point any workout, then drop the manual row. A
+  // genuinely different-distance manual run is left alone (it may be a real
+  // second session). Manual rows are rare, so a per-pair loop is fine.
+  const pairs = await pool.query<{
+    manual_id: string;
+    m_rpe: number | null;
+    m_notes: string | null;
+    synced_id: string;
+  }>(
+    `SELECT m.id AS manual_id, m.rpe AS m_rpe, m.notes AS m_notes,
+            s.id AS synced_id
      FROM intervals_activities m
-     WHERE w.user_id = $1
-       AND w.completed_activity_id = m.id
-       AND m.source = 'manual'
-       AND EXISTS (
-         SELECT 1 FROM intervals_activities s
-         WHERE s.user_id = m.user_id
-           AND s.start_date = m.start_date
-           AND s.source = 'intervals'
-           AND (s.type IS NULL OR s.type ILIKE '%run%')
-           AND (
-             m.distance_m IS NULL OR s.distance_m IS NULL
-             OR ABS(s.distance_m - m.distance_m) <= 0.15 * GREATEST(m.distance_m, 1)
-           )
-       )`,
+     JOIN LATERAL (
+       SELECT s.id FROM intervals_activities s
+       WHERE s.user_id = m.user_id
+         AND s.start_date = m.start_date
+         AND s.source = 'intervals'
+         AND (s.type IS NULL OR s.type ILIKE '%run%')
+         AND (
+           m.distance_m IS NULL OR s.distance_m IS NULL
+           OR ABS(s.distance_m - m.distance_m) <= 0.15 * GREATEST(m.distance_m, 1)
+         )
+       ORDER BY
+         CASE WHEN m.distance_m IS NULL OR s.distance_m IS NULL THEN NULL
+              ELSE ABS(s.distance_m - m.distance_m) END ASC NULLS LAST,
+         s.distance_m DESC NULLS LAST
+       LIMIT 1
+     ) s ON TRUE
+     WHERE m.user_id = $1 AND m.source = 'manual'`,
     [userId],
   );
 
-  await pool.query(
-    `DELETE FROM intervals_activities m
-     WHERE m.user_id = $1
-       AND m.source = 'manual'
-       AND NOT EXISTS (
-         SELECT 1 FROM training_plan_workouts w
-         WHERE w.completed_activity_id = m.id
-       )
-       AND EXISTS (
-         SELECT 1 FROM intervals_activities s
-         WHERE s.user_id = m.user_id
-           AND s.start_date = m.start_date
-           AND s.source = 'intervals'
-           AND (s.type IS NULL OR s.type ILIKE '%run%')
-           AND (
-             m.distance_m IS NULL OR s.distance_m IS NULL
-             OR ABS(s.distance_m - m.distance_m) <= 0.15 * GREATEST(m.distance_m, 1)
-           )
-       )`,
-    [userId],
-  );
+  for (const p of pairs.rows) {
+    if (p.m_rpe !== null || p.m_notes !== null) {
+      await pool.query(
+        `UPDATE intervals_activities
+         SET rpe = COALESCE(rpe, $3), notes = COALESCE(notes, $4),
+             updated_at = NOW()
+         WHERE id = $2 AND user_id = $1`,
+        [userId, p.synced_id, p.m_rpe, p.m_notes],
+      );
+    }
+    await pool.query(
+      `UPDATE training_plan_workouts
+       SET completed_activity_id = $3, updated_at = NOW()
+       WHERE user_id = $1 AND completed_activity_id = $2`,
+      [userId, p.manual_id, p.synced_id],
+    );
+    await pool.query(
+      `DELETE FROM intervals_activities WHERE id = $2 AND user_id = $1`,
+      [userId, p.manual_id],
+    );
+  }
 
   await pool.query(
     `UPDATE training_plan_workouts w

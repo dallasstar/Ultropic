@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 
-import { pool } from "@/lib/db";
+import { apiEntitlementGate } from "@/lib/billing/entitlement";
 import {
   clearWorkoutCompletion,
   logManualRun,
@@ -33,6 +33,9 @@ export async function PATCH(
 ) {
   const session = await requireSession();
   const userId = session.user.id;
+  const gate = await apiEntitlementGate(userId);
+  if (gate) return gate;
+
   const { id } = await params;
   const body = (await request.json().catch(() => null)) as
     | { status?: string; metrics?: unknown }
@@ -53,24 +56,16 @@ export async function PATCH(
     return NextResponse.json({ ok: true, status });
   }
 
-  // Undo — clears completion and removes any manual placeholder so it can't
-  // reappear (a real synced run is left intact, just un-completed).
-  if (status === "planned") {
-    await clearWorkoutCompletion(userId, id);
-    return NextResponse.json({ ok: true, status });
-  }
-
-  const result = await pool.query(
-    `UPDATE training_plan_workouts
-     SET status = $1, updated_at = NOW()
-     WHERE id = $2 AND user_id = $3
-     RETURNING id`,
-    [status, id, userId],
+  // Undo ('planned') and skip ('skipped') share the cleanup: any manual
+  // placeholder is removed; skipping also unlinks a synced run so the day
+  // stops showing/counting completed stats (the run stays as self-directed).
+  const found = await clearWorkoutCompletion(
+    userId,
+    id,
+    status as "planned" | "skipped",
   );
-
-  if (!result.rowCount) {
+  if (!found) {
     return NextResponse.json({ error: "Workout not found." }, { status: 404 });
   }
-
   return NextResponse.json({ ok: true, status });
 }

@@ -1,6 +1,7 @@
 import { randomUUID } from "crypto";
 
 import { pool } from "@/lib/db";
+import { withUserLock } from "@/lib/locks";
 
 // Manual run logging. A hand-entered run is stored as a normal
 // intervals_activities row with source='manual', so it flows through every
@@ -87,8 +88,22 @@ function ymd(value: string | Date): string {
  * the linked activity id, or "completed" when no metrics were given (adherence
  * only, no activity row), or null if the workout isn't the user's. Never
  * overwrites a real synced run — if the day already linked one, that wins.
+ *
+ * Serialized per user (advisory lock): the SELECT-then-INSERT was racy — two
+ * concurrent saves could each create a manual activity with only one linked,
+ * leaving an orphan that showed up as a phantom self-directed run.
  */
 export async function logManualRun(
+  userId: string,
+  workoutId: string,
+  input: ManualRunInput,
+): Promise<string | "completed" | null> {
+  return withUserLock(userId, { blocking: true }, () =>
+    logManualRunLocked(userId, workoutId, input),
+  );
+}
+
+async function logManualRunLocked(
   userId: string,
   workoutId: string,
   input: ManualRunInput,
@@ -108,8 +123,19 @@ export async function logManualRun(
   const date = ymd(row.workout_date);
   const m = clean(input);
 
-  // A real device run is authoritative — just confirm the day is complete.
+  // A real device run is authoritative for metrics — but the athlete's
+  // subjective fields (RPE, note) are theirs; store them on the synced run
+  // rather than silently discarding the submission.
   if (row.act_source === "intervals") {
+    if (m.rpe !== null || m.notes !== null) {
+      await pool.query(
+        `UPDATE intervals_activities
+         SET rpe = COALESCE($3, rpe), notes = COALESCE($4, notes),
+             updated_at = NOW()
+         WHERE id = $1 AND user_id = $2`,
+        [row.completed_activity_id, userId, m.rpe, m.notes],
+      );
+    }
     await pool.query(
       `UPDATE training_plan_workouts
        SET status = 'completed', updated_at = NOW()
@@ -199,13 +225,30 @@ export async function logManualRun(
 }
 
 /**
- * Undo completion for a workout. If a manual row backed it, delete that row so
- * it can't reappear; a real synced run is left intact (just un-completed).
+ * Undo completion (toStatus 'planned') or skip (toStatus 'skipped') a workout.
+ * If a manual row backed it, delete that row so it can't reappear. A real
+ * synced run is never deleted: on undo it stays linked (the matcher will
+ * re-evaluate the day), on skip the link is cleared — the athlete explicitly
+ * declined the prescription, so the day must stop showing/counting completed
+ * stats; the run remains visible as a self-directed activity. Returns false if
+ * the workout isn't the user's. Serialized per user like logManualRun.
  */
 export async function clearWorkoutCompletion(
   userId: string,
   workoutId: string,
-): Promise<void> {
+  toStatus: "planned" | "skipped" = "planned",
+): Promise<boolean> {
+  const result = await withUserLock(userId, { blocking: true }, () =>
+    clearWorkoutCompletionLocked(userId, workoutId, toStatus),
+  );
+  return result ?? false;
+}
+
+async function clearWorkoutCompletionLocked(
+  userId: string,
+  workoutId: string,
+  toStatus: "planned" | "skipped",
+): Promise<boolean> {
   const found = await pool.query<WorkoutRow>(
     `SELECT w.workout_date, w.completed_activity_id, a.source AS act_source
      FROM training_plan_workouts w
@@ -215,7 +258,7 @@ export async function clearWorkoutCompletion(
     [workoutId, userId],
   );
   if (found.rowCount === 0) {
-    return;
+    return false;
   }
   const row = found.rows[0];
   if (row.act_source === "manual" && row.completed_activity_id) {
@@ -225,16 +268,20 @@ export async function clearWorkoutCompletion(
     );
     await pool.query(
       `UPDATE training_plan_workouts
-       SET status = 'planned', completed_activity_id = NULL, updated_at = NOW()
+       SET status = $3, completed_activity_id = NULL, updated_at = NOW()
        WHERE id = $1 AND user_id = $2`,
-      [workoutId, userId],
+      [workoutId, userId, toStatus],
     );
-    return;
+    return true;
   }
+  const clearLink = toStatus === "skipped";
   await pool.query(
     `UPDATE training_plan_workouts
-     SET status = 'planned', updated_at = NOW()
+     SET status = $3,
+         completed_activity_id = CASE WHEN $4 THEN NULL ELSE completed_activity_id END,
+         updated_at = NOW()
      WHERE id = $1 AND user_id = $2`,
-    [workoutId, userId],
+    [workoutId, userId, toStatus, clearLink],
   );
+  return true;
 }
