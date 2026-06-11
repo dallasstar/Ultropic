@@ -2,8 +2,10 @@ import { NextResponse } from "next/server";
 
 import {
   getUserProfileByUserId,
+  setUserCoordinates,
   upsertUserProfile,
 } from "@/lib/dashboard/user-settings";
+import { geocodeSingaporePostal } from "@/lib/location/onemap";
 import { requireSession } from "@/lib/session";
 import { DEFAULT_TIMEZONE, isValidTimeZone } from "@/lib/time";
 
@@ -46,12 +48,31 @@ export async function PUT(request: Request) {
     );
   }
 
+  const before = await getUserProfileByUserId(session.user.id);
   const profile = await upsertUserProfile(session.user.id, {
     name,
     email,
     postalCode,
     timezone,
   });
+
+  // Geocode the home base (OneMap resolves SG postals building-precise) when
+  // the postal changed or we have no fix yet. Best-effort and inline — it's a
+  // single cached call; weather + route proximity both feed off the result.
+  if (
+    before?.postalCode !== postalCode ||
+    before?.latitude == null ||
+    before?.longitude == null
+  ) {
+    try {
+      const coords = await geocodeSingaporePostal(postalCode);
+      if (coords) {
+        await setUserCoordinates(session.user.id, coords.lat, coords.lon);
+      }
+    } catch {
+      // keep whatever fix we had; coordinates are enrichment, not a requirement
+    }
+  }
 
   return NextResponse.json({
     profile: {

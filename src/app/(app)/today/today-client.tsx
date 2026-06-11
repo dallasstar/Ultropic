@@ -17,6 +17,7 @@ import CoachChatIcon from "../coach-chat-icon";
 import { useCoachPanel } from "../coach-panel-context";
 import ActualRunPanel from "../run/actual-run-panel";
 import LogRunControl from "../run/log-run-form";
+import RouteSuggestions from "../run/route-suggestions";
 import SyncNowButton from "../sync-now-button";
 
 function longDate(date: string) {
@@ -255,12 +256,12 @@ export default function TodayClient({ view }: { view: TodayView }) {
               )}
             </div>
           ) : null}
-          <div className="route">
-            <div>
-              <div className="rn">Route suggestion</div>
-              <div className="rm">Curated routes coming soon</div>
+          {view.todayRoutes.length > 0 ? (
+            <div className="route">
+              <div className="rn">Where to run it</div>
+              <RouteSuggestions routes={view.todayRoutes} compact />
             </div>
-          </div>
+          ) : null}
         </div>
 
         <div className="panel">

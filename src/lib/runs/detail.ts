@@ -35,8 +35,11 @@ export type RunDetailActual = {
 
 export type RunDetailPlanned = {
   workoutId: string;
+  type: string | null;
   typeLabel: string;
   description: string;
+  plannedDistanceKm: number | null;
+  plannedDurationMin: number | null;
   targetPace: string | null;
   hrZone: number | null;
   targetElevationGainM: number | null;
@@ -64,6 +67,8 @@ type DetailRow = {
   w_id: string | null;
   workout_type: string | null;
   description: string | null;
+  planned_distance_km: string | null;
+  planned_duration_min: number | null;
   target_pace_min_s_per_km: number | null;
   target_pace_max_s_per_km: number | null;
   target_hr_zone: number | null;
@@ -74,6 +79,7 @@ type DetailRow = {
 };
 
 const PLANNED_COLS = `w.id AS w_id, w.workout_type, w.description,
+  w.planned_distance_km, w.planned_duration_min,
   w.target_pace_min_s_per_km, w.target_pace_max_s_per_km, w.target_hr_zone,
   w.target_elevation_gain_m, w.structure, w.coach_rationale,
   w.coach_feedback, w.status`;
@@ -114,8 +120,14 @@ function assemble(row: DetailRow, actual: RunDetailActual | null): RunDetailView
   const planned: RunDetailPlanned | null = row.w_id
     ? {
         workoutId: row.w_id,
+        type: row.workout_type,
         typeLabel: typeLabel(row.workout_type),
         description: row.description ?? "",
+        plannedDistanceKm:
+          row.planned_distance_km === null
+            ? null
+            : Number.parseFloat(row.planned_distance_km) || null,
+        plannedDurationMin: row.planned_duration_min,
         targetPace:
           row.target_pace_min_s_per_km && row.target_pace_max_s_per_km
             ? `${formatPace(row.target_pace_min_s_per_km)}–${formatPace(row.target_pace_max_s_per_km)}`

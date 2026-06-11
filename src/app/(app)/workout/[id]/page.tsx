@@ -2,6 +2,8 @@ import { notFound } from "next/navigation";
 
 import { getUserTimezone } from "@/lib/dashboard/user-settings";
 import { buildWorkoutDetail } from "@/lib/runs/detail";
+import { routesForWorkout } from "@/lib/routes/for-workout";
+import type { RouteSuggestion } from "@/lib/routes/recommend";
 import { requireUserId } from "@/lib/session";
 import { todayInTimeZone } from "@/lib/time";
 
@@ -20,5 +22,19 @@ export default async function WorkoutDetailPage({
     notFound();
   }
   const today = todayInTimeZone(await getUserTimezone(userId));
-  return <SessionDetail detail={detail} today={today} />;
+
+  // Where to run it — for sessions still ahead (today or future, not yet run).
+  let routes: RouteSuggestion[] = [];
+  if (detail.planned && detail.status === "planned" && detail.date >= today) {
+    routes = await routesForWorkout(userId, {
+      workoutType: detail.planned.type,
+      description: detail.planned.description,
+      plannedDistanceKm: detail.planned.plannedDistanceKm,
+      plannedDurationMin: detail.planned.plannedDurationMin,
+      targetElevationGainM: detail.planned.targetElevationGainM,
+      structure: detail.planned.structure,
+    });
+  }
+
+  return <SessionDetail detail={detail} today={today} routes={routes} />;
 }

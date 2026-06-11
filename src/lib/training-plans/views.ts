@@ -7,6 +7,8 @@ import {
 import { stripCitations } from "@/lib/coach/strip-citations";
 import { buildRunDetail, type RunDetailView } from "@/lib/runs/detail";
 import { groupFragments, toStartMs } from "@/lib/runs/sessions";
+import { routesForWorkout } from "@/lib/routes/for-workout";
+import type { RouteSuggestion } from "@/lib/routes/recommend";
 import { todayInTimeZone } from "@/lib/time";
 import { getPlanWeeks, type PlanWeek } from "@/lib/training-plans/macro-store";
 import {
@@ -181,7 +183,13 @@ async function fetchActivityStats(ids: string[]) {
 
 async function loadUserHeat(userId: string): Promise<Map<string, DayHeat>> {
   const profile = await getUserProfileByUserId(userId);
-  const loc = await resolveLocation(profile?.postalCode ?? null);
+  // Prefer the OneMap-geocoded home base (building-precise; Open-Meteo's
+  // geocoder can't resolve SG postal codes and used to fall back to the
+  // island centre). resolveLocation remains the fallback for older profiles.
+  const loc =
+    profile?.latitude != null && profile?.longitude != null
+      ? { lat: profile.latitude, lon: profile.longitude, label: "your area" }
+      : await resolveLocation(profile?.postalCode ?? null);
   return getDailyHeat(loc);
 }
 
@@ -293,6 +301,7 @@ export type TodayView = {
   upcoming: WorkoutView[];
   macro: MacroSummary | null;
   todayRunDetail: RunDetailView | null;
+  todayRoutes: RouteSuggestion[];
 };
 
 export async function getTodayView(userId: string): Promise<TodayView> {
@@ -304,6 +313,7 @@ export async function getTodayView(userId: string): Promise<TodayView> {
       upcoming: [],
       macro: null,
       todayRunDetail: null,
+      todayRoutes: [],
     };
   }
   const ids = plan.workouts
@@ -328,12 +338,22 @@ export async function getTodayView(userId: string): Promise<TodayView> {
         })
       : null;
 
+  // Where to run it — only while the session is still ahead of the athlete.
+  const todayWorkout =
+    todayView && todayView.status !== "completed"
+      ? plan.workouts.find((w) => w.id === todayView.id)
+      : null;
+  const todayRoutes = todayWorkout
+    ? await routesForWorkout(userId, todayWorkout)
+    : [];
+
   return {
     planStatus: plan.plan.status,
     today: todayView,
     upcoming: views.filter((v) => v.date > today).slice(0, 6),
     macro: buildMacroSummary(weeks, today),
     todayRunDetail,
+    todayRoutes,
   };
 }
 

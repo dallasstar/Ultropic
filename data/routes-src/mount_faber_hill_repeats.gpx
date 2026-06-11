@@ -1,0 +1,82 @@
+<?xml version="1.0" ?>
+<gpx xmlns="http://www.topografix.com/GPX/1/1">
+ <trk>
+  <name>Mt Faber Hill Repeats</name>
+  <trkseg>
+   <trkpt lat="1.26671" lon="103.82118"/>
+   <trkpt lat="1.26735" lon="103.82124"/>
+   <trkpt lat="1.26773" lon="103.82129"/>
+   <trkpt lat="1.26785" lon="103.82132"/>
+   <trkpt lat="1.26795" lon="103.82136"/>
+   <trkpt lat="1.26802" lon="103.82136"/>
+   <trkpt lat="1.26808" lon="103.82135"/>
+   <trkpt lat="1.26814" lon="103.82128"/>
+   <trkpt lat="1.2682" lon="103.82117"/>
+   <trkpt lat="1.26826" lon="103.82118"/>
+   <trkpt lat="1.2683" lon="103.82123"/>
+   <trkpt lat="1.26837" lon="103.82125"/>
+   <trkpt lat="1.26843" lon="103.82127"/>
+   <trkpt lat="1.26843" lon="103.82127"/>
+   <trkpt lat="1.26845" lon="103.82125"/>
+   <trkpt lat="1.26845" lon="103.82122"/>
+   <trkpt lat="1.26851" lon="103.82121"/>
+   <trkpt lat="1.26856" lon="103.82119"/>
+   <trkpt lat="1.26863" lon="103.8212"/>
+   <trkpt lat="1.26868" lon="103.82122"/>
+   <trkpt lat="1.26874" lon="103.82121"/>
+   <trkpt lat="1.26887" lon="103.82118"/>
+   <trkpt lat="1.26891" lon="103.82114"/>
+   <trkpt lat="1.26894" lon="103.82115"/>
+   <trkpt lat="1.26897" lon="103.82118"/>
+   <trkpt lat="1.26907" lon="103.82127"/>
+   <trkpt lat="1.26914" lon="103.82132"/>
+   <trkpt lat="1.26916" lon="103.82144"/>
+   <trkpt lat="1.26918" lon="103.82153"/>
+   <trkpt lat="1.2692" lon="103.82154"/>
+   <trkpt lat="1.26927" lon="103.82156"/>
+   <trkpt lat="1.26956" lon="103.82152"/>
+   <trkpt lat="1.26966" lon="103.82152"/>
+   <trkpt lat="1.26973" lon="103.82155"/>
+   <trkpt lat="1.26977" lon="103.82158"/>
+   <trkpt lat="1.26988" lon="103.82158"/>
+   <trkpt lat="1.27005" lon="103.82161"/>
+   <trkpt lat="1.27005" lon="103.82161"/>
+   <trkpt lat="1.26988" lon="103.82158"/>
+   <trkpt lat="1.26977" lon="103.82158"/>
+   <trkpt lat="1.26973" lon="103.82155"/>
+   <trkpt lat="1.26966" lon="103.82152"/>
+   <trkpt lat="1.26956" lon="103.82152"/>
+   <trkpt lat="1.26927" lon="103.82156"/>
+   <trkpt lat="1.2692" lon="103.82154"/>
+   <trkpt lat="1.26918" lon="103.82153"/>
+   <trkpt lat="1.26916" lon="103.82144"/>
+   <trkpt lat="1.26914" lon="103.82132"/>
+   <trkpt lat="1.26907" lon="103.82127"/>
+   <trkpt lat="1.26897" lon="103.82118"/>
+   <trkpt lat="1.26894" lon="103.82115"/>
+   <trkpt lat="1.26891" lon="103.82114"/>
+   <trkpt lat="1.26887" lon="103.82118"/>
+   <trkpt lat="1.26874" lon="103.82121"/>
+   <trkpt lat="1.26868" lon="103.82122"/>
+   <trkpt lat="1.26863" lon="103.8212"/>
+   <trkpt lat="1.26856" lon="103.82119"/>
+   <trkpt lat="1.26851" lon="103.82121"/>
+   <trkpt lat="1.26845" lon="103.82122"/>
+   <trkpt lat="1.26845" lon="103.82125"/>
+   <trkpt lat="1.26843" lon="103.82127"/>
+   <trkpt lat="1.26843" lon="103.82127"/>
+   <trkpt lat="1.26837" lon="103.82125"/>
+   <trkpt lat="1.2683" lon="103.82123"/>
+   <trkpt lat="1.26826" lon="103.82118"/>
+   <trkpt lat="1.2682" lon="103.82117"/>
+   <trkpt lat="1.26814" lon="103.82128"/>
+   <trkpt lat="1.26808" lon="103.82135"/>
+   <trkpt lat="1.26802" lon="103.82136"/>
+   <trkpt lat="1.26795" lon="103.82136"/>
+   <trkpt lat="1.26785" lon="103.82132"/>
+   <trkpt lat="1.26773" lon="103.82129"/>
+   <trkpt lat="1.26735" lon="103.82124"/>
+   <trkpt lat="1.26671" lon="103.82118"/>
+  </trkseg>
+ </trk>
+</gpx>

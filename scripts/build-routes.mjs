@@ -1,0 +1,467 @@
+// Build the curated-routes dataset: data/routes-src/* -> src/data/routes.json
+//
+// Reads the owner's curation spreadsheet (Running Paths.xlsx), the GPX traces,
+// and the NParks park-connector GeoJSON; computes distance and elevation gain
+// ourselves (GPX <ele> is untrusted and often absent); and emits one compact
+// JSON asset the app imports. Re-run whenever curation changes:
+//
+//   node scripts/build-routes.mjs
+//
+// Elevation comes from the SRTM 30 m DEM via Open Topo Data (free, ~1 req/s,
+// 100 points/req), cached in data/routes-src/.elevation-cache.json so re-runs
+// are instant. Gain uses a small hysteresis threshold — accurate but not
+// oversmoothed — and hill paths get uphill-leg stats (length/gain/grade of the
+// outbound climb), since every hill is traced up AND down.
+
+import { execFileSync } from "node:child_process";
+import { readFileSync, writeFileSync, existsSync, readdirSync } from "node:fs";
+import path from "node:path";
+
+const SRC = "data/routes-src";
+const OUT = "src/data/routes.json";
+const SUMMARY = "data/routes-summary.md";
+const CACHE_FILE = path.join(SRC, ".elevation-cache.json");
+
+const RESAMPLE_M = 20; // metric computation spacing
+const RUNTIME_PT_M = 50; // stored geometry spacing (proximity math)
+const PROFILE_STEP_M = 100; // cumulative distance/gain profile spacing
+const HYSTERESIS_M = 2; // climb counts once cumulative rise exceeds this
+const PCN_TOLERANCE_M = 18; // Douglas-Peucker tolerance for connectors
+
+// Per-file curation overrides the spreadsheet doesn't carry yet. The xlsx will
+// grow `lit`/`hours`/`notes` columns later; until then this map fills the gaps
+// the owner called out.
+const OVERRIDES = {
+  "pulau_ubin.gpx": { notes: "Island route — short bumboat ride from Changi Point" },
+  "rail_corridor.gpx": { tempoSuitable: true },
+  "east_coast_park.gpx": { tempoSuitable: true },
+};
+
+// ---------------------------------------------------------------- geometry
+
+const R = 6371000;
+function haversineM(a, b) {
+  const dLat = ((b[0] - a[0]) * Math.PI) / 180;
+  const dLon = ((b[1] - a[1]) * Math.PI) / 180;
+  const la1 = (a[0] * Math.PI) / 180;
+  const la2 = (b[0] * Math.PI) / 180;
+  const h =
+    Math.sin(dLat / 2) ** 2 + Math.cos(la1) * Math.cos(la2) * Math.sin(dLon / 2) ** 2;
+  return 2 * R * Math.asin(Math.sqrt(h));
+}
+
+function resample(points, stepM) {
+  if (points.length < 2) return points.slice();
+  const out = [points[0]];
+  let carry = 0;
+  for (let i = 1; i < points.length; i++) {
+    let prev = points[i - 1];
+    const cur = points[i];
+    let seg = haversineM(prev, cur);
+    while (carry + seg >= stepM) {
+      const t = (stepM - carry) / seg;
+      const p = [prev[0] + (cur[0] - prev[0]) * t, prev[1] + (cur[1] - prev[1]) * t];
+      out.push(p);
+      seg = haversineM(p, cur);
+      prev = p;
+      carry = 0;
+    }
+    carry += seg;
+  }
+  out.push(points[points.length - 1]);
+  return out;
+}
+
+function pathLengthM(points) {
+  let d = 0;
+  for (let i = 1; i < points.length; i++) d += haversineM(points[i - 1], points[i]);
+  return d;
+}
+
+// Perpendicular distance (m) from p to segment a-b on an equirectangular plane
+// — fine at Singapore extents.
+function perpDistM(p, a, b) {
+  const k = Math.cos((a[0] * Math.PI) / 180) * 111320;
+  const ax = a[1] * k, ay = a[0] * 110540;
+  const bx = b[1] * k, by = b[0] * 110540;
+  const px = p[1] * k, py = p[0] * 110540;
+  const dx = bx - ax, dy = by - ay;
+  const len2 = dx * dx + dy * dy;
+  const t = len2 === 0 ? 0 : Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / len2));
+  const cx = ax + t * dx, cy = ay + t * dy;
+  return Math.hypot(px - cx, py - cy);
+}
+
+function douglasPeucker(points, toleranceM) {
+  if (points.length <= 2) return points.slice();
+  let maxD = 0, idx = 0;
+  for (let i = 1; i < points.length - 1; i++) {
+    const d = perpDistM(points[i], points[0], points[points.length - 1]);
+    if (d > maxD) { maxD = d; idx = i; }
+  }
+  if (maxD <= toleranceM) return [points[0], points[points.length - 1]];
+  const left = douglasPeucker(points.slice(0, idx + 1), toleranceM);
+  const right = douglasPeucker(points.slice(idx), toleranceM);
+  return left.slice(0, -1).concat(right);
+}
+
+const round5 = (n) => Math.round(n * 1e5) / 1e5;
+
+// ------------------------------------------------------------------- xlsx
+
+function unzipEntry(zipPath, entry) {
+  return execFileSync("unzip", ["-p", zipPath, entry], {
+    maxBuffer: 64 * 1024 * 1024,
+  }).toString("utf8");
+}
+
+function parseXlsx(zipPath) {
+  const wb = unzipEntry(zipPath, "xl/workbook.xml");
+  const rels = unzipEntry(zipPath, "xl/_rels/workbook.xml.rels");
+  let shared = [];
+  try {
+    const ss = unzipEntry(zipPath, "xl/sharedStrings.xml");
+    shared = [...ss.matchAll(/<si>([\s\S]*?)<\/si>/g)].map((m) =>
+      [...m[1].matchAll(/<t[^>]*>([\s\S]*?)<\/t>/g)].map((t) => t[1]).join(""),
+    );
+  } catch {
+    // workbook with no shared strings
+  }
+  const relMap = {};
+  for (const m of rels.matchAll(/Id="([^"]+)"[^>]*Target="([^"]+)"/g)) {
+    relMap[m[1]] = m[2];
+  }
+  const sheets = {};
+  for (const m of wb.matchAll(/<sheet[^>]*name="([^"]+)"[^>]*r:id="([^"]+)"/g)) {
+    const target = relMap[m[2]].replace(/^\//, "").replace(/^xl\//, "");
+    const xml = unzipEntry(zipPath, "xl/" + target);
+    const rows = [];
+    for (const rm of xml.matchAll(/<row[^>]*>([\s\S]*?)<\/row>/g)) {
+      const cells = [];
+      for (const cm of rm[1].matchAll(/<c([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g)) {
+        const attrs = cm[1] ?? "";
+        const body = cm[2] ?? "";
+        const v = body.match(/<v>([\s\S]*?)<\/v>/)?.[1] ?? body.match(/<t[^>]*>([\s\S]*?)<\/t>/)?.[1] ?? "";
+        cells.push(/t="s"/.test(attrs) && v !== "" ? shared[Number(v)] : v);
+      }
+      rows.push(
+        cells.map((c) =>
+          (c ?? "")
+            .toString()
+            .replaceAll("&amp;", "&")
+            .replaceAll("&lt;", "<")
+            .replaceAll("&gt;", ">")
+            .replaceAll("&quot;", '"')
+            .replaceAll("&#39;", "'")
+            .trim(),
+        ),
+      );
+    }
+    sheets[m[1]] = rows;
+  }
+  return sheets;
+}
+
+// -------------------------------------------------------------------- gpx
+
+function parseGpx(file) {
+  const xml = readFileSync(path.join(SRC, file), "utf8");
+  const pts = [];
+  for (const m of xml.matchAll(/<(?:trkpt|rtept)\s+lat="([-\d.]+)"\s+lon="([-\d.]+)"/g)) {
+    pts.push([Number(m[1]), Number(m[2])]);
+  }
+  if (pts.length < 2) throw new Error(`No track/route points in ${file}`);
+  return pts;
+}
+
+// -------------------------------------------------- open location code (+)
+
+const OLC_ALPHABET = "23456789CFGHJMPQRVWX";
+function decodePlusCode(shortCode, refLat, refLon) {
+  // Recover the 4 leading chars from the reference (all of Singapore sits in
+  // one 1°x1° cell, so simple prefixing is exact here), then decode.
+  const clean = shortCode.toUpperCase().replace(/\s.*$/, "");
+  const prefix = encodeOlcPrefix(refLat, refLon);
+  const full = (prefix + clean).replace("+", "");
+  let lat = -90, lon = -180, res = 20;
+  for (let i = 0; i + 1 < full.length; i += 2) {
+    lat += OLC_ALPHABET.indexOf(full[i]) * res;
+    lon += OLC_ALPHABET.indexOf(full[i + 1]) * res;
+    res /= 20;
+  }
+  // centre of the final cell
+  res *= 20;
+  return { lat: lat + res / 2, lon: lon + res / 2 };
+}
+function encodeOlcPrefix(lat, lon) {
+  let la = lat + 90, lo = lon + 180, out = "", res = 20;
+  for (let i = 0; i < 2; i++) {
+    const li = Math.floor(la / res), oi = Math.floor(lo / res);
+    out += OLC_ALPHABET[li] + OLC_ALPHABET[oi];
+    la -= li * res; lo -= oi * res; res /= 20;
+  }
+  return out;
+}
+
+// -------------------------------------------------------------- elevation
+
+function loadCache() {
+  return existsSync(CACHE_FILE) ? JSON.parse(readFileSync(CACHE_FILE, "utf8")) : {};
+}
+const cacheKey = (p) => `${p[0].toFixed(6)},${p[1].toFixed(6)}`;
+
+// Global pacing across ALL calls (the public API allows ~1 req/s; per-call
+// pacing alone let consecutive routes' batches fire back-to-back) + 429 retry.
+let lastFetchAt = 0;
+async function pacedFetch(url) {
+  for (let attempt = 0; attempt < 4; attempt++) {
+    const wait = lastFetchAt + 1200 - Date.now();
+    if (wait > 0) await new Promise((r) => setTimeout(r, wait));
+    lastFetchAt = Date.now();
+    const res = await fetch(url, {
+      headers: { "User-Agent": "ultropic-route-builder (one-time seed)" },
+    });
+    if (res.status === 429) {
+      await new Promise((r) => setTimeout(r, 5000 * (attempt + 1)));
+      continue;
+    }
+    return res;
+  }
+  throw new Error("Elevation API: rate-limited after retries");
+}
+
+async function fetchElevations(points) {
+  const cache = loadCache();
+  const missing = points.filter((p) => cache[cacheKey(p)] === undefined);
+  const unique = [...new Map(missing.map((p) => [cacheKey(p), p])).values()];
+  if (unique.length) {
+    console.log(`Fetching elevation for ${unique.length} points (SRTM 30m via Open Topo Data)...`);
+    for (let i = 0; i < unique.length; i += 100) {
+      const batch = unique.slice(i, i + 100);
+      const locs = batch.map((p) => `${p[0].toFixed(6)},${p[1].toFixed(6)}`).join("|");
+      const res = await pacedFetch(`https://api.opentopodata.org/v1/srtm30m?locations=${locs}`);
+      if (!res.ok) throw new Error(`Elevation API ${res.status}: ${await res.text()}`);
+      const data = await res.json();
+      data.results.forEach((r, j) => {
+        if (typeof r.elevation !== "number") throw new Error(`No DEM coverage at ${locs.split("|")[j]}`);
+        cache[cacheKey(batch[j])] = r.elevation;
+      });
+      writeFileSync(CACHE_FILE, JSON.stringify(cache));
+      process.stdout.write(`  ${Math.min(i + 100, unique.length)}/${unique.length}\r`);
+    }
+    console.log("");
+  }
+  return points.map((p) => cache[cacheKey(p)]);
+}
+
+// SRTM is a surface model: tree canopy and structures read as terrain, which
+// inflates gain on flat, tree-lined routes (East Coast Park "climbs" hundreds
+// of metres of palm trees). A short MEDIAN filter (~100 m window) removes
+// those 1–2-sample spikes while leaving real climbs — which span hundreds of
+// metres — intact. Median is edge-preserving: this is noise removal, not the
+// oversmoothing the curation explicitly forbids.
+function medianFilter(values, k = 5) {
+  const half = Math.floor(k / 2);
+  return values.map((_, i) => {
+    const w = values
+      .slice(Math.max(0, i - half), Math.min(values.length, i + half + 1))
+      .slice()
+      .sort((a, b) => a - b);
+    return w[Math.floor(w.length / 2)];
+  });
+}
+
+// Gain with hysteresis: a climb registers once the cumulative rise since the
+// last counted low exceeds HYSTERESIS_M; descents reset the anchor. Kills DEM
+// noise without flattening genuine rollers. Returns total gain + a cumulative
+// gain series aligned to the points.
+// Short, steep hand-curated hill features (stairs!) sit at the same length
+// scale as the default filter window — they get a gentler median so a real
+// 120 m staircase isn't clipped like canopy noise.
+function gainSeries(rawElevations, medianK = 5) {
+  const elevations = medianFilter(rawElevations, medianK);
+  return gainSeriesInner(elevations);
+}
+
+function gainSeriesInner(elevations) {
+  let gain = 0;
+  let anchor = elevations[0];
+  const cum = [0];
+  for (let i = 1; i < elevations.length; i++) {
+    const e = elevations[i];
+    if (e < anchor) {
+      anchor = e;
+    } else if (e - anchor >= HYSTERESIS_M) {
+      gain += e - anchor;
+      anchor = e;
+    }
+    cum.push(gain);
+  }
+  return { totalGain: gain, cum };
+}
+
+// Loop vs out-and-back: both close (end ≈ start); an out-and-back's second
+// half retraces its first half.
+function classifyShape(pts) {
+  const closes = haversineM(pts[0], pts[pts.length - 1]) < 120;
+  const half = Math.floor(pts.length / 2);
+  const first = pts.slice(0, half);
+  let retraced = 0;
+  const sampled = pts.slice(half).filter((_, i) => i % 3 === 0);
+  for (const p of sampled) {
+    let best = Infinity;
+    for (let i = 0; i < first.length; i += 2) {
+      const d = haversineM(p, first[i]);
+      if (d < best) best = d;
+      if (best < 30) break;
+    }
+    if (best < 30) retraced++;
+  }
+  const frac = sampled.length ? retraced / sampled.length : 0;
+  if (frac > 0.6) return "out_and_back";
+  return closes ? "loop" : "out_and_back";
+}
+
+// ------------------------------------------------------------------- main
+
+async function main() {
+  const sheets = parseXlsx(path.join(SRC, "Running Paths.xlsx"));
+  const tabNames = Object.keys(sheets);
+  const findTab = (frag) => tabNames.find((n) => n.toLowerCase().includes(frag));
+  const pathsTab = sheets[findTab("running")];
+  const hillsTab = sheets[findTab("hill")];
+  const tracksTab = sheets[findTab("track")];
+  console.log("Tabs:", tabNames.join(" | "));
+
+  const rows = (tab) =>
+    tab.slice(1).map((r) => r.filter((c) => c !== "")).filter((r) => r.length >= 2);
+
+  // ---- curated paths ----
+  const paths = [];
+  for (const r of rows(pathsTab)) {
+    const [name, surface, file] = r;
+    if (!file?.endsWith(".gpx")) continue;
+    const raw = parseGpx(file);
+    const pts = resample(raw, RESAMPLE_M);
+    const elev = await fetchElevations(pts);
+    const { totalGain, cum } = gainSeries(elev);
+    const distanceM = pathLengthM(pts);
+    const kind = classifyShape(pts);
+    // cumulative [distM, gainM] profile so partial distances get honest gain
+    const profile = [];
+    for (let d = PROFILE_STEP_M; d < distanceM; d += PROFILE_STEP_M) {
+      const idx = Math.min(cum.length - 1, Math.round(d / RESAMPLE_M));
+      profile.push([Math.round(d), Math.round(cum[idx])]);
+    }
+    profile.push([Math.round(distanceM), Math.round(totalGain)]);
+    const o = OVERRIDES[file] ?? {};
+    paths.push({
+      id: file.replace(/\.gpx$/, ""),
+      name,
+      surface: /trail/i.test(surface) ? "trail" : /road/i.test(surface) ? "road" : "mixed",
+      kind,
+      distanceM: Math.round(distanceM),
+      gainM: Math.round(totalGain),
+      start: [round5(raw[0][0]), round5(raw[0][1])],
+      pts: resample(raw, RUNTIME_PT_M).map(([a, b]) => [round5(a), round5(b)]),
+      profile,
+      ...(o.tempoSuitable ? { tempoSuitable: true } : {}),
+      ...(o.notes ? { notes: o.notes } : {}),
+    });
+  }
+
+  // ---- hill repeat paths ----
+  const hills = [];
+  for (const r of rows(hillsTab)) {
+    const [name, file] = r;
+    if (!file?.endsWith(".gpx")) continue;
+    const raw = parseGpx(file);
+    const pts = resample(raw, RESAMPLE_M);
+    const elev = await fetchElevations(pts);
+    const { totalGain } = gainSeries(elev, 3);
+    const distanceM = pathLengthM(pts);
+    // Hills are traced up then down — the outbound half is the climb.
+    const halfIdx = Math.floor(pts.length / 2);
+    const upLengthM = pathLengthM(pts.slice(0, halfIdx + 1));
+    const up = gainSeries(elev.slice(0, halfIdx + 1), 3);
+    const o = OVERRIDES[file] ?? {};
+    hills.push({
+      id: file.replace(/\.gpx$/, ""),
+      name,
+      distanceM: Math.round(distanceM),
+      gainM: Math.round(totalGain),
+      uphill: {
+        lengthM: Math.round(upLengthM),
+        gainM: Math.round(up.totalGain),
+        avgGradePct: Math.round((up.totalGain / upLengthM) * 1000) / 10,
+      },
+      start: [round5(raw[0][0]), round5(raw[0][1])],
+      pts: resample(raw, RUNTIME_PT_M).map(([a, b]) => [round5(a), round5(b)]),
+      ...(o.notes ? { notes: o.notes } : {}),
+    });
+  }
+
+  // ---- flat interval tracks (plus codes -> coordinates) ----
+  const tracks = [];
+  for (const r of rows(tracksTab)) {
+    const [name, plusCode] = r;
+    if (!plusCode || !plusCode.includes("+")) continue;
+    const { lat, lon } = decodePlusCode(plusCode, 1.3521, 103.8198);
+    if (lat < 1.1 || lat > 1.5 || lon < 103.5 || lon > 104.2) {
+      throw new Error(`Plus code ${plusCode} (${name}) decoded outside Singapore: ${lat},${lon}`);
+    }
+    tracks.push({ id: name.toLowerCase().replace(/[^a-z0-9]+/g, "-"), name, lat: round5(lat), lon: round5(lon) });
+  }
+
+  // ---- park connectors (names + simplified geometry; v1 = naming/proximity) ----
+  const geo = JSON.parse(readFileSync(path.join(SRC, "sg_park_connectors.geojson"), "utf8"));
+  const pcn = [];
+  for (const f of geo.features) {
+    const park = f.properties?.PARK ?? "Park Connector";
+    const loop = f.properties?.PCN_LOOP ?? null;
+    const lines =
+      f.geometry.type === "LineString" ? [f.geometry.coordinates]
+      : f.geometry.type === "MultiLineString" ? f.geometry.coordinates
+      : [];
+    for (const line of lines) {
+      const latlon = line.map(([lon, lat]) => [lat, lon]);
+      if (latlon.length < 2 || pathLengthM(latlon) < 60) continue;
+      pcn.push({
+        park,
+        loop,
+        pts: douglasPeucker(latlon, PCN_TOLERANCE_M).map(([a, b]) => [round5(a), round5(b)]),
+      });
+    }
+  }
+
+  const out = {
+    generatedAt: new Date().toISOString().slice(0, 10),
+    dem: "SRTM 30m via Open Topo Data",
+    attribution: "Park connector data © NParks via data.gov.sg (Singapore Open Data Licence)",
+    paths,
+    hills,
+    tracks,
+    pcn,
+  };
+  writeFileSync(OUT, JSON.stringify(out));
+  const kb = Math.round(Buffer.byteLength(JSON.stringify(out)) / 1024);
+
+  // ---- summary for the owner's eyeball pass ----
+  const fmtKm = (m) => (m / 1000).toFixed(1);
+  let md = `# Curated routes — computed metrics (${out.generatedAt})\n\nDEM: ${out.dem}; hysteresis ${HYSTERESIS_M} m. Distances from track geometry.\n\n## Running paths\n\n| Path | Surface | Shape | Distance | Gain |\n|---|---|---|---|---|\n`;
+  for (const p of paths) {
+    md += `| ${p.name} | ${p.surface} | ${p.kind.replaceAll("_", "-")} | ${fmtKm(p.distanceM)} km | ${p.gainM} m |\n`;
+  }
+  md += `\n## Hill repeat paths\n\n| Path | Full | Gain | Uphill leg | Up gain | Avg grade |\n|---|---|---|---|---|---|\n`;
+  for (const h of hills) {
+    md += `| ${h.name} | ${fmtKm(h.distanceM)} km | ${h.gainM} m | ${(h.uphill.lengthM / 1000).toFixed(2)} km | ${h.uphill.gainM} m | ${h.uphill.avgGradePct}% |\n`;
+  }
+  md += `\n## Tracks (${tracks.length})\n\n${tracks.map((t) => `- ${t.name} (${t.lat}, ${t.lon})`).join("\n")}\n\nPCN segments: ${pcn.length}. Output: ${kb} KB → ${OUT}\n`;
+  writeFileSync(SUMMARY, md);
+  console.log(md);
+}
+
+main().catch((e) => {
+  console.error(e);
+  process.exit(1);
+});

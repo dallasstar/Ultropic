@@ -5,12 +5,14 @@ import {
   groupSegments,
   terrainLabel,
 } from "@/lib/coach/session-format";
+import type { RouteSuggestion } from "@/lib/routes/recommend";
 import type { WorkoutSegment } from "@/lib/training-plans/store";
 import type { RunDetailView } from "@/lib/runs/detail";
 
 import ActualRunPanel from "./actual-run-panel";
 import AskRunButton from "./ask-run-button";
 import LogRunControl from "./log-run-form";
+import RouteSuggestions from "./route-suggestions";
 
 function longDate(date: string) {
   return new Intl.DateTimeFormat("en", {
@@ -27,9 +29,11 @@ function longDate(date: string) {
 export default function SessionDetail({
   detail,
   today,
+  routes = [],
 }: {
   detail: RunDetailView;
   today?: string;
+  routes?: RouteSuggestion[];
 }) {
   const { planned, actual, status } = detail;
   const askText = actual ? "Ask about this run" : "Ask about this session";
@@ -153,6 +157,13 @@ export default function SessionDetail({
           </div>
         )}
       </div>
+
+      {routes.length > 0 ? (
+        <div className="run-routes">
+          <div className="run-panel-h">Where to run it</div>
+          <RouteSuggestions routes={routes} />
+        </div>
+      ) : null}
 
       {planned && canLog ? (
         <div className="run-log">

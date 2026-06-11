@@ -6,6 +6,10 @@ export type UserProfile = {
   name: string | null;
   email: string | null;
   postalCode: string | null;
+  // Geocoded from the postal code via OneMap at save time (migration 021).
+  // NULL when geocoding hasn't run or failed; consumers must degrade.
+  latitude: number | null;
+  longitude: number | null;
   timezone: string;
   onboardingCompleted: boolean;
   createdAt: Date;
@@ -31,6 +35,8 @@ type UserProfileRow = {
   name: string | null;
   email: string | null;
   postal_code: string | null;
+  latitude: string | null;
+  longitude: string | null;
   timezone: string | null;
   onboarding_completed: boolean;
   created_at: Date;
@@ -51,12 +57,20 @@ type TrainingConfigurationRow = {
   updated_at: Date;
 };
 
+function numOrNull(value: string | null): number | null {
+  if (value === null) return null;
+  const n = Number.parseFloat(value);
+  return Number.isFinite(n) ? n : null;
+}
+
 function mapUserProfile(row: UserProfileRow): UserProfile {
   return {
     userId: row.user_id,
     name: row.name,
     email: row.email,
     postalCode: row.postal_code,
+    latitude: numOrNull(row.latitude),
+    longitude: numOrNull(row.longitude),
     timezone: row.timezone ?? DEFAULT_TIMEZONE,
     onboardingCompleted: row.onboarding_completed,
     createdAt: row.created_at,
@@ -91,7 +105,8 @@ function mapTrainingConfiguration(
 
 export async function getUserProfileByUserId(userId: string) {
   const result = await pool.query<UserProfileRow>(
-    `SELECT user_id, name, email, postal_code, timezone, onboarding_completed, created_at, updated_at
+    `SELECT user_id, name, email, postal_code, latitude, longitude, timezone,
+            onboarding_completed, created_at, updated_at
      FROM user_profiles
      WHERE user_id = $1`,
     [userId],
@@ -122,11 +137,30 @@ export async function upsertUserProfile(
        postal_code = EXCLUDED.postal_code,
        timezone = COALESCE($5, user_profiles.timezone),
        updated_at = NOW()
-     RETURNING user_id, name, email, postal_code, timezone, onboarding_completed, created_at, updated_at`,
+     RETURNING user_id, name, email, postal_code, latitude, longitude, timezone,
+               onboarding_completed, created_at, updated_at`,
     [userId, values.name, values.email, values.postalCode, values.timezone ?? null],
   );
 
   return mapUserProfile(result.rows[0]);
+}
+
+/**
+ * Store geocoded home-base coordinates (best-effort enrichment written after a
+ * postal-code save; never part of the main profile upsert so a failed geocode
+ * can't clobber a previously good fix with NULLs).
+ */
+export async function setUserCoordinates(
+  userId: string,
+  lat: number,
+  lon: number,
+) {
+  await pool.query(
+    `UPDATE user_profiles
+     SET latitude = $2, longitude = $3, updated_at = NOW()
+     WHERE user_id = $1`,
+    [userId, lat, lon],
+  );
 }
 
 export async function getUserTimezone(userId: string): Promise<string> {

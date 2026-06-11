@@ -5,6 +5,7 @@ import {
 } from "@/lib/coach/session-format";
 import { pool } from "@/lib/db";
 import { loadSessionActual } from "@/lib/runs/sessions";
+import { routesForWorkout } from "@/lib/routes/for-workout";
 import type { WorkoutSegment } from "@/lib/training-plans/store";
 
 // Compact planned-vs-actual snapshot of ONE workout/run, used to focus the coach
@@ -140,6 +141,31 @@ export async function buildWorkoutContext(
       "",
       `Feedback already given to the athlete on this run: ${row.coach_feedback}`,
     );
+  }
+
+  // For sessions still ahead: the same route options the UI shows, so "where
+  // should I run this?" gets a concrete, consistent answer. Best-effort.
+  if (row.status !== "completed") {
+    try {
+      const routes = await routesForWorkout(userId, {
+        workoutType: row.workout_type,
+        description: row.description,
+        plannedDistanceKm: num(row.planned_distance_km),
+        plannedDurationMin: row.planned_duration_min,
+        targetElevationGainM: row.planned_elev,
+        structure: Array.isArray(row.structure) ? row.structure : [],
+      });
+      if (routes.length) {
+        lines.push(
+          "Suggested places to run it (already shown to the athlete — reference by name):",
+          ...routes.map(
+            (r) => `- ${r.title}: ${r.detail}${r.note ? ` (${r.note})` : ""}`,
+          ),
+        );
+      }
+    } catch {
+      // route suggestions are enrichment, never break the chat
+    }
   }
 
   return lines.filter((l) => l !== "").join("\n");
