@@ -74,6 +74,11 @@ export default function RouteSuggestions({
                 <span className="rs-title">{s.title}</span>
                 <span className="rs-links">
                   {s.gpxId ? (
+                    <a className="rs-map" href={`/routes/${s.gpxId}/map`}>
+                      Map ↗
+                    </a>
+                  ) : null}
+                  {s.gpxId ? (
                     <a
                       className="rs-map"
                       href={`/api/routes/gpx/${s.gpxId}`}

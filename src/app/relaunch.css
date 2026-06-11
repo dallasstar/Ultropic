@@ -3903,6 +3903,49 @@
 .run-routes .run-panel-h {
   margin-bottom: 8px;
 }
+/* Route map page (Leaflet + OSM). */
+.route-map-view {
+  margin: 0 auto;
+  max-width: 980px;
+  padding: 26px 28px 60px;
+}
+.route-map-view .top {
+  align-items: flex-start;
+  display: flex;
+  gap: 14px;
+  justify-content: space-between;
+  margin-bottom: 14px;
+}
+.route-map-view h1 {
+  font-size: 22px;
+  margin: 4px 0 2px;
+}
+.route-map-view .meta {
+  color: var(--u-t3);
+  font-size: 13px;
+  margin: 0;
+}
+.route-map-canvas {
+  border: 1px solid var(--u-border);
+  border-radius: 14px;
+  height: min(68vh, 640px);
+  overflow: hidden;
+  width: 100%;
+}
+.route-map-attr {
+  color: var(--u-t3);
+  font-size: 11px;
+  margin: 8px 0 0;
+}
+@media (max-width: 760px) {
+  .route-map-view {
+    padding: 18px 16px 60px;
+  }
+  .route-map-canvas {
+    height: 62vh;
+  }
+}
+
 /* Per-run start-point override under the suggestions. */
 .rs-origin {
   align-items: center;

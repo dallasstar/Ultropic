@@ -160,7 +160,7 @@ export default function SessionDetail({
 
       {routes.length > 0 && planned ? (
         <div className="run-routes">
-          <div className="run-panel-h">Where to run it</div>
+          <div className="run-panel-h">Suggested routes</div>
           <RouteOptions workoutId={planned.workoutId} initial={routes} />
         </div>
       ) : null}

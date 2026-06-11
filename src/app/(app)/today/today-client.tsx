@@ -258,7 +258,7 @@ export default function TodayClient({ view }: { view: TodayView }) {
           ) : null}
           {view.todayRoutes.length > 0 ? (
             <div className="route">
-              <div className="rn">Where to run it</div>
+              <div className="rn">Suggested routes</div>
               <RouteSuggestions routes={view.todayRoutes} compact />
             </div>
           ) : null}
