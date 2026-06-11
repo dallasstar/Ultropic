@@ -1,36 +1,36 @@
 # Curated routes — computed metrics (2026-06-11)
 
-DEM: SRTM 30m via Open Topo Data; hysteresis 2 m. Distances from track geometry.
+DEM: SRTM 30m via Open Topo Data; median filter + ADAPTIVE hysteresis (2 m hilly → 7 m flat, by macro relief). Distances from track geometry.
 
 ## Running paths
 
-| Path | Surface | Shape | Distance | Gain |
-|---|---|---|---|---|
-| MacRitchie | trail | loop | 19.6 km | 377 m |
-| Rifle Range Link | trail | out-and-back | 3.2 km | 90 m |
-| BTH Mountain Goat Path | trail | loop | 6.0 km | 349 m |
-| Rifle Range | trail | loop | 4.4 km | 89 m |
-| Rail Corridor | road | out-and-back | 38.9 km | 678 m |
-| Chestnut | trail | loop | 3.6 km | 70 m |
-| Mandai T15 | trail | out-and-back | 11.1 km | 216 m |
-| Lower and Upper Pierce Reservoir | road | loop | 12.9 km | 216 m |
-| Pipeline Trail North & Zhenghua Nature Park | trail | out-and-back | 5.6 km | 142 m |
-| Pipeline Trail South | trail | out-and-back | 3.8 km | 104 m |
-| Bukit Batok Nature Park | road | loop | 2.9 km | 100 m |
-| Botanic Gardens | road | loop | 8.0 km | 234 m |
-| Kent Ridge Park and Hort Park | road | loop | 5.7 km | 216 m |
-| Mount Faber and Henderson Waves | road | out-and-back | 4.7 km | 210 m |
-| Labrador Park and Bukit Chermin Boardwalk | road | loop | 7.6 km | 200 m |
-| West Coast Park | road | loop | 5.5 km | 126 m |
-| Gardens By The Bay and Kallang Riverside Park | road | loop | 8.7 km | 96 m |
-| East Coast Park | road | out-and-back | 25.4 km | 394 m |
-| Pasir Ris Park | road | loop | 7.7 km | 79 m |
-| Coney Island | mixed | loop | 6.5 km | 61 m |
-| Pulau Ubin | road | out-and-back | 23.0 km | 581 m |
-| Fort Canning Park Loop | road | loop | 1.2 km | 51 m |
-| Bedok Reservoir | road | loop | 4.6 km | 76 m |
-| Jurong Lake Gardens | road | loop | 11.5 km | 245 m |
-| Bishan Ang Mo Kio Park | road | loop | 2.6 km | 34 m |
+| Path | Surface | Shape | Distance | Gain | Gain/km | Relief | Hyst |
+|---|---|---|---|---|---|---|---|
+| MacRitchie | trail | loop | 19.6 km | 377 m | 19.3 | 10.4 | 2 m |
+| Rifle Range Link | trail | out-and-back | 3.2 km | 90 m | 27.7 | 14 | 2 m |
+| BTH Mountain Goat Path | trail | loop | 6.0 km | 349 m | 58.4 | 42 | 2 m |
+| Rifle Range | trail | loop | 4.4 km | 89 m | 20.0 | 11.8 | 2 m |
+| Rail Corridor | road | out-and-back | 38.9 km | 496 m | 12.7 | 5.8 | 5.1 m |
+| Chestnut | trail | loop | 3.6 km | 70 m | 19.4 | 11.8 | 2 m |
+| Mandai T15 | trail | out-and-back | 11.1 km | 216 m | 19.5 | 9.7 | 2 m |
+| Lower and Upper Pierce Reservoir | road | loop | 12.9 km | 167 m | 13.0 | 6.3 | 4.5 m |
+| Pipeline Trail North & Zhenghua Nature Park | trail | out-and-back | 5.6 km | 119 m | 21.1 | 6.3 | 4.4 m |
+| Pipeline Trail South | trail | out-and-back | 3.8 km | 104 m | 27.6 | 10.3 | 2 m |
+| Bukit Batok Nature Park | road | loop | 2.9 km | 100 m | 35.0 | 19.7 | 2 m |
+| Botanic Gardens | road | loop | 8.0 km | 234 m | 29.3 | 11.4 | 2 m |
+| Kent Ridge Park and Hort Park | road | loop | 5.7 km | 216 m | 38.0 | 17.4 | 2 m |
+| Mount Faber and Henderson Waves | road | out-and-back | 4.7 km | 210 m | 44.4 | 19.3 | 2 m |
+| Labrador Park and Bukit Chermin Boardwalk | road | loop | 7.6 km | 200 m | 26.4 | 8.7 | 2 m |
+| West Coast Park | road | loop | 5.5 km | 85 m | 15.6 | 5.5 | 5.5 m |
+| Gardens By The Bay and Kallang Riverside Park | road | loop | 8.7 km | 64 m | 7.3 | 4 | 7 m |
+| East Coast Park | road | out-and-back | 25.4 km | 232 m | 9.2 | 3.7 | 7 m |
+| Pasir Ris Park | road | loop | 7.7 km | 36 m | 4.7 | 2.5 | 7 m |
+| Coney Island | mixed | loop | 6.5 km | 45 m | 6.9 | 4.1 | 7 m |
+| Pulau Ubin | road | out-and-back | 23.0 km | 581 m | 25.3 | 9.4 | 2 m |
+| Fort Canning Park Loop | road | loop | 1.2 km | 51 m | 42.9 | 13.3 | 2 m |
+| Bedok Reservoir | road | loop | 4.6 km | 43 m | 9.4 | 3.5 | 7 m |
+| Jurong Lake Gardens | road | loop | 11.5 km | 173 m | 15.0 | 5.6 | 5.4 m |
+| Bishan Ang Mo Kio Park | road | loop | 2.6 km | 14 m | 5.4 | 3 | 7 m |
 
 ## Hill repeat paths
 

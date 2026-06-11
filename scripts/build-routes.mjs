@@ -280,10 +280,12 @@ function medianFilter(values, k = 5) {
 // 120 m staircase isn't clipped like canopy noise.
 function gainSeries(rawElevations, medianK = 5) {
   const elevations = medianFilter(rawElevations, medianK);
-  return gainSeriesInner(elevations);
+  const { hysteresisM, reliefPerKm } = adaptiveHysteresis(elevations);
+  const counted = gainSeriesInner(elevations, hysteresisM);
+  return { ...counted, hysteresisM, reliefPerKm };
 }
 
-function gainSeriesInner(elevations) {
+function gainSeriesInner(elevations, hysteresisM = HYSTERESIS_M) {
   let gain = 0;
   let anchor = elevations[0];
   const cum = [0];
@@ -291,13 +293,63 @@ function gainSeriesInner(elevations) {
     const e = elevations[i];
     if (e < anchor) {
       anchor = e;
-    } else if (e - anchor >= HYSTERESIS_M) {
+    } else if (e - anchor >= hysteresisM) {
       gain += e - anchor;
       anchor = e;
     }
     cum.push(gain);
   }
   return { totalGain: gain, cum };
+}
+
+// Wide moving average — the macro profile. A ~±200 m window preserves any
+// real hill (they span hundreds of metres) while canopy texture averages out.
+function movingAvg(values, k) {
+  const half = Math.floor(k / 2);
+  return values.map((_, i) => {
+    const lo = Math.max(0, i - half);
+    const hi = Math.min(values.length, i + half + 1);
+    let sum = 0;
+    for (let j = lo; j < hi; j++) sum += values[j];
+    return sum / (hi - lo);
+  });
+}
+
+// ADAPTIVE hysteresis: the counting threshold must sit above the local noise
+// floor, and the noise floor is only visible relative to the route's real
+// relief. Relief = gain/km of the macro (strongly smoothed) profile:
+//   - rolling/hilly terrain (relief ≥ 8 m/km): keep the sensitive 2 m — the
+//     texture there is real running terrain (MacRitchie's rollers);
+//   - engineered-flat corridors (relief ≤ 3 m/km): 6 m — on a railway grade
+//     or a beach park, sub-6 m wiggles are canopy/DSM artifact, not climbing;
+//   - linear in between.
+// Fixes the ~15–20 m/km phantom vert on Rail Corridor / East Coast / JLG
+// without touching genuinely hilly routes (their relief keeps them at 2 m).
+// Tuned against the library: relief ≥ 8 (every real trail/hill route) keeps
+// full 2 m sensitivity; the 4.5–8 band (engineered corridors whose LONG-
+// wavelength DSM artifact masquerades as mild rolling) gets pushed harder.
+const HYSTERESIS_FLAT_M = 7;
+const FLAT_RELIEF_PER_KM = 4.5;
+const HILLY_RELIEF_PER_KM = 8;
+
+function adaptiveHysteresis(elevations) {
+  const distKm = ((elevations.length - 1) * RESAMPLE_M) / 1000;
+  if (distKm <= 0.3) {
+    // Too short to estimate relief (stairs!) — stay sensitive.
+    return { hysteresisM: HYSTERESIS_M, reliefPerKm: null };
+  }
+  const macro = movingAvg(elevations, 21);
+  const macroGain = gainSeriesInner(macro, 1).totalGain;
+  const relief = macroGain / distKm;
+  let h;
+  if (relief <= FLAT_RELIEF_PER_KM) h = HYSTERESIS_FLAT_M;
+  else if (relief >= HILLY_RELIEF_PER_KM) h = HYSTERESIS_M;
+  else
+    h =
+      HYSTERESIS_FLAT_M -
+      ((relief - FLAT_RELIEF_PER_KM) / (HILLY_RELIEF_PER_KM - FLAT_RELIEF_PER_KM)) *
+        (HYSTERESIS_FLAT_M - HYSTERESIS_M);
+  return { hysteresisM: Math.round(h * 10) / 10, reliefPerKm: Math.round(relief * 10) / 10 };
 }
 
 // Loop vs out-and-back: both close (end ≈ start); an out-and-back's second
@@ -337,6 +389,7 @@ async function main() {
     tab.slice(1).map((r) => r.filter((c) => c !== "")).filter((r) => r.length >= 2);
 
   // ---- curated paths ----
+  const buildDiag = new Map(); // file -> { hysteresisM, reliefPerKm } for the summary
   const paths = [];
   for (const r of rows(pathsTab)) {
     const [name, surface, file] = r;
@@ -344,9 +397,10 @@ async function main() {
     const raw = parseGpx(file);
     const pts = resample(raw, RESAMPLE_M);
     const elev = await fetchElevations(pts);
-    const { totalGain, cum } = gainSeries(elev);
+    const { totalGain, cum, hysteresisM, reliefPerKm } = gainSeries(elev);
     const distanceM = pathLengthM(pts);
     const kind = classifyShape(pts);
+    buildDiag.set(file, { hysteresisM, reliefPerKm });
     // cumulative [distM, gainM] profile so partial distances get honest gain
     const profile = [];
     for (let d = PROFILE_STEP_M; d < distanceM; d += PROFILE_STEP_M) {
@@ -378,8 +432,9 @@ async function main() {
     const raw = parseGpx(file);
     const pts = resample(raw, RESAMPLE_M);
     const elev = await fetchElevations(pts);
-    const { totalGain } = gainSeries(elev, 3);
+    const { totalGain, hysteresisM, reliefPerKm } = gainSeries(elev, 3);
     const distanceM = pathLengthM(pts);
+    buildDiag.set(file, { hysteresisM, reliefPerKm });
     // Hills are traced up then down — the outbound half is the climb.
     const halfIdx = Math.floor(pts.length / 2);
     const upLengthM = pathLengthM(pts.slice(0, halfIdx + 1));
@@ -587,9 +642,10 @@ async function main() {
 
   // ---- summary for the owner's eyeball pass ----
   const fmtKm = (m) => (m / 1000).toFixed(1);
-  let md = `# Curated routes — computed metrics (${out.generatedAt})\n\nDEM: ${out.dem}; hysteresis ${HYSTERESIS_M} m. Distances from track geometry.\n\n## Running paths\n\n| Path | Surface | Shape | Distance | Gain |\n|---|---|---|---|---|\n`;
+  let md = `# Curated routes — computed metrics (${out.generatedAt})\n\nDEM: ${out.dem}; median filter + ADAPTIVE hysteresis (2 m hilly → ${HYSTERESIS_FLAT_M} m flat, by macro relief). Distances from track geometry.\n\n## Running paths\n\n| Path | Surface | Shape | Distance | Gain | Gain/km | Relief | Hyst |\n|---|---|---|---|---|---|---|---|\n`;
   for (const p of paths) {
-    md += `| ${p.name} | ${p.surface} | ${p.kind.replaceAll("_", "-")} | ${fmtKm(p.distanceM)} km | ${p.gainM} m |\n`;
+    const d = buildDiag.get(`${p.id}.gpx`) ?? {};
+    md += `| ${p.name} | ${p.surface} | ${p.kind.replaceAll("_", "-")} | ${fmtKm(p.distanceM)} km | ${p.gainM} m | ${(p.gainM / (p.distanceM / 1000)).toFixed(1)} | ${d.reliefPerKm ?? "—"} | ${d.hysteresisM ?? "—"} m |\n`;
   }
   md += `\n## Hill repeat paths\n\n| Path | Full | Gain | Uphill leg | Up gain | Avg grade |\n|---|---|---|---|---|---|\n`;
   for (const h of hills) {
