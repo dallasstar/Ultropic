@@ -10,7 +10,7 @@ DEM: SRTM 30m via Open Topo Data; median filter + ADAPTIVE hysteresis (2 m hilly
 | Rifle Range Link | trail | out-and-back | 3.2 km | 90 m | 27.7 | 14 | 2 m |
 | BTH Mountain Goat Path | trail | loop | 6.0 km | 349 m | 58.4 | 42 | 2 m |
 | Rifle Range | trail | loop | 4.4 km | 89 m | 20.0 | 11.8 | 2 m |
-| Rail Corridor | road | out-and-back | 38.9 km | 496 m | 12.7 | 5.8 | 5.1 m |
+| Rail Corridor | road | out-and-back | 38.9 km | 171 m | 4.4 | 5.8 | override |
 | Chestnut | trail | loop | 3.6 km | 70 m | 19.4 | 11.8 | 2 m |
 | Mandai T15 | trail | out-and-back | 11.1 km | 216 m | 19.5 | 9.7 | 2 m |
 | Lower and Upper Pierce Reservoir | road | loop | 12.9 km | 167 m | 13.0 | 6.3 | 4.5 m |
@@ -23,10 +23,10 @@ DEM: SRTM 30m via Open Topo Data; median filter + ADAPTIVE hysteresis (2 m hilly
 | Labrador Park and Bukit Chermin Boardwalk | road | loop | 7.6 km | 200 m | 26.4 | 8.7 | 2 m |
 | West Coast Park | road | loop | 5.5 km | 85 m | 15.6 | 5.5 | 5.5 m |
 | Gardens By The Bay and Kallang Riverside Park | road | loop | 8.7 km | 64 m | 7.3 | 4 | 7 m |
-| East Coast Park | road | out-and-back | 25.4 km | 232 m | 9.2 | 3.7 | 7 m |
+| East Coast Park | road | out-and-back | 25.4 km | 110 m | 4.3 | 3.7 | override |
 | Pasir Ris Park | road | loop | 7.7 km | 36 m | 4.7 | 2.5 | 7 m |
 | Coney Island | mixed | loop | 6.5 km | 45 m | 6.9 | 4.1 | 7 m |
-| Pulau Ubin | road | out-and-back | 23.0 km | 581 m | 25.3 | 9.4 | 2 m |
+| Pulau Ubin | road | out-and-back | 23.0 km | 271 m | 11.8 | 9.4 | override |
 | Fort Canning Park Loop | road | loop | 1.2 km | 51 m | 42.9 | 13.3 | 2 m |
 | Bedok Reservoir | road | loop | 4.6 km | 43 m | 9.4 | 3.5 | 7 m |
 | Jurong Lake Gardens | road | loop | 11.5 km | 173 m | 15.0 | 5.6 | 5.4 m |

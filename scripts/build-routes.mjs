@@ -136,16 +136,26 @@ function parseXlsx(zipPath) {
     const target = relMap[m[2]].replace(/^\//, "").replace(/^xl\//, "");
     const xml = unzipEntry(zipPath, "xl/" + target);
     const rows = [];
+    const colIdx = (letters) => {
+      let n = 0;
+      for (const ch of letters) n = n * 26 + (ch.charCodeAt(0) - 64);
+      return n - 1;
+    };
     for (const rm of xml.matchAll(/<row[^>]*>([\s\S]*?)<\/row>/g)) {
       const cells = [];
       for (const cm of rm[1].matchAll(/<c([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g)) {
         const attrs = cm[1] ?? "";
         const body = cm[2] ?? "";
         const v = body.match(/<v>([\s\S]*?)<\/v>/)?.[1] ?? body.match(/<t[^>]*>([\s\S]*?)<\/t>/)?.[1] ?? "";
-        cells.push(/t="s"/.test(attrs) && v !== "" ? shared[Number(v)] : v);
+        const val = /t="s"/.test(attrs) && v !== "" ? shared[Number(v)] : v;
+        // Place by the cell's r= reference — sparse columns (gain_override is
+        // filled for only some rows) must land at their true index, not be
+        // compacted into whatever position the row happens to emit.
+        const ref = attrs.match(/r="([A-Z]+)\d+"/)?.[1];
+        cells[ref ? colIdx(ref) : cells.length] = val;
       }
       rows.push(
-        cells.map((c) =>
+        Array.from(cells, (c) =>
           (c ?? "")
             .toString()
             .replaceAll("&amp;", "&")
@@ -385,22 +395,62 @@ async function main() {
   const tracksTab = sheets[findTab("track")];
   console.log("Tabs:", tabNames.join(" | "));
 
-  const rows = (tab) =>
-    tab.slice(1).map((r) => r.filter((c) => c !== "")).filter((r) => r.length >= 2);
+  // Header-indexed access: columns are found by name, so the owner can add
+  // curation columns (gain_override today; lit/hours/notes later) in any order.
+  const headerOf = (tab) => {
+    const map = {};
+    (tab[0] ?? []).forEach((h, i) => {
+      if (h) map[h.toLowerCase().trim()] = i;
+    });
+    return map;
+  };
+  const dataRows = (tab) => tab.slice(1).filter((r) => r.some((c) => c !== ""));
 
   // ---- curated paths ----
-  const buildDiag = new Map(); // file -> { hysteresisM, reliefPerKm } for the summary
+  const buildDiag = new Map(); // file -> { hysteresisM, reliefPerKm, override } for the summary
   const paths = [];
-  for (const r of rows(pathsTab)) {
-    const [name, surface, file] = r;
+  const pathsHdr = headerOf(pathsTab);
+  for (const r of dataRows(pathsTab)) {
+    const name = r[pathsHdr["name of path"] ?? 0];
+    const surface = r[pathsHdr["surface"] ?? 1];
+    const file = r[pathsHdr["file"] ?? 2];
     if (!file?.endsWith(".gpx")) continue;
+    const overrideRaw =
+      pathsHdr["gain_override"] != null ? r[pathsHdr["gain_override"]] : "";
+    const gainOverride = Number.parseFloat(overrideRaw);
     const raw = parseGpx(file);
     const pts = resample(raw, RESAMPLE_M);
     const elev = await fetchElevations(pts);
-    const { totalGain, cum, hysteresisM, reliefPerKm } = gainSeries(elev);
+    let { totalGain, cum, hysteresisM, reliefPerKm } = gainSeries(elev);
     const distanceM = pathLengthM(pts);
     const kind = classifyShape(pts);
-    buildDiag.set(file, { hysteresisM, reliefPerKm });
+
+    // gain_override: the owner's ground truth beats the DEM (the escape hatch
+    // for long-wavelength DSM artifact the adaptive threshold can't separate —
+    // Rail Corridor). Applied to the PROFILE, not just the headline: the error
+    // model is a uniform per-km artifact, so strip (computed − override)/km
+    // along the cumulative curve (clamped non-decreasing, tail normalised) —
+    // real hills keep their lumps, partial turnarounds and lap multiples stay
+    // consistent with the corrected total.
+    const hasOverride =
+      Number.isFinite(gainOverride) && gainOverride > 0 && totalGain > 0;
+    if (hasOverride) {
+      const rate = (totalGain - gainOverride) / distanceM;
+      const corrected = [];
+      let prev = 0;
+      for (let i = 0; i < cum.length; i++) {
+        const d = Math.min(i * RESAMPLE_M, distanceM);
+        let v = cum[i] - rate * d;
+        if (v < prev) v = prev;
+        if (v < 0) v = 0;
+        corrected.push(v);
+        prev = v;
+      }
+      const tail = corrected[corrected.length - 1] || 1;
+      cum = corrected.map((v) => (v * gainOverride) / tail);
+      totalGain = gainOverride;
+    }
+    buildDiag.set(file, { hysteresisM, reliefPerKm, override: hasOverride });
     // cumulative [distM, gainM] profile so partial distances get honest gain
     const profile = [];
     for (let d = PROFILE_STEP_M; d < distanceM; d += PROFILE_STEP_M) {
@@ -426,8 +476,10 @@ async function main() {
 
   // ---- hill repeat paths ----
   const hills = [];
-  for (const r of rows(hillsTab)) {
-    const [name, file] = r;
+  const hillsHdr = headerOf(hillsTab);
+  for (const r of dataRows(hillsTab)) {
+    const name = r[hillsHdr["path"] ?? 0];
+    const file = r[hillsHdr["file"] ?? 1];
     if (!file?.endsWith(".gpx")) continue;
     const raw = parseGpx(file);
     const pts = resample(raw, RESAMPLE_M);
@@ -458,8 +510,10 @@ async function main() {
 
   // ---- flat interval tracks (plus codes -> coordinates) ----
   const tracks = [];
-  for (const r of rows(tracksTab)) {
-    const [name, plusCode] = r;
+  const tracksHdr = headerOf(tracksTab);
+  for (const r of dataRows(tracksTab)) {
+    const name = r[tracksHdr["name"] ?? 0];
+    const plusCode = r[tracksHdr["plus code"] ?? 1];
     if (!plusCode || !plusCode.includes("+")) continue;
     const { lat, lon } = decodePlusCode(plusCode, 1.3521, 103.8198);
     if (lat < 1.1 || lat > 1.5 || lon < 103.5 || lon > 104.2) {
@@ -645,7 +699,7 @@ async function main() {
   let md = `# Curated routes — computed metrics (${out.generatedAt})\n\nDEM: ${out.dem}; median filter + ADAPTIVE hysteresis (2 m hilly → ${HYSTERESIS_FLAT_M} m flat, by macro relief). Distances from track geometry.\n\n## Running paths\n\n| Path | Surface | Shape | Distance | Gain | Gain/km | Relief | Hyst |\n|---|---|---|---|---|---|---|---|\n`;
   for (const p of paths) {
     const d = buildDiag.get(`${p.id}.gpx`) ?? {};
-    md += `| ${p.name} | ${p.surface} | ${p.kind.replaceAll("_", "-")} | ${fmtKm(p.distanceM)} km | ${p.gainM} m | ${(p.gainM / (p.distanceM / 1000)).toFixed(1)} | ${d.reliefPerKm ?? "—"} | ${d.hysteresisM ?? "—"} m |\n`;
+    md += `| ${p.name} | ${p.surface} | ${p.kind.replaceAll("_", "-")} | ${fmtKm(p.distanceM)} km | ${p.gainM} m | ${(p.gainM / (p.distanceM / 1000)).toFixed(1)} | ${d.reliefPerKm ?? "—"} | ${d.override ? "override" : `${d.hysteresisM ?? "—"} m`} |\n`;
   }
   md += `\n## Hill repeat paths\n\n| Path | Full | Gain | Uphill leg | Up gain | Avg grade |\n|---|---|---|---|---|---|\n`;
   for (const h of hills) {
