@@ -33,6 +33,7 @@ export default async function WorkoutDetailPage({
       plannedDurationMin: detail.planned.plannedDurationMin,
       targetElevationGainM: detail.planned.targetElevationGainM,
       structure: detail.planned.structure,
+      date: detail.date,
     });
   }
 

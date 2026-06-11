@@ -12,7 +12,7 @@ import type { RunDetailView } from "@/lib/runs/detail";
 import ActualRunPanel from "./actual-run-panel";
 import AskRunButton from "./ask-run-button";
 import LogRunControl from "./log-run-form";
-import RouteSuggestions from "./route-suggestions";
+import RouteOptions from "./route-options";
 
 function longDate(date: string) {
   return new Intl.DateTimeFormat("en", {
@@ -158,10 +158,10 @@ export default function SessionDetail({
         )}
       </div>
 
-      {routes.length > 0 ? (
+      {routes.length > 0 && planned ? (
         <div className="run-routes">
           <div className="run-panel-h">Where to run it</div>
-          <RouteSuggestions routes={routes} />
+          <RouteOptions workoutId={planned.workoutId} initial={routes} />
         </div>
       ) : null}
 

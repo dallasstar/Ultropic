@@ -59,4 +59,4 @@ DEM: SRTM 30m via Open Topo Data; hysteresis 2 m. Distances from track geometry.
 - Yio Chu Kang Stadium (1.38306, 103.84656)
 - Yishun Stadium (1.41256, 103.83181)
 
-PCN segments: 659. Output: 219 KB → src/data/routes.json
+PCN segments: 659. Output: 524 KB → src/data/routes.json

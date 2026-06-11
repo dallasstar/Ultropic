@@ -12,6 +12,7 @@ import { pool } from "@/lib/db";
 import { withUserLock } from "@/lib/locks";
 import { createOpenAIClient } from "@/lib/openai/client";
 import { getOpenAIConfig } from "@/lib/openai/config";
+import { matchStartToRoute } from "@/lib/routes/match-activity";
 import { loadSessionActual, type SessionActual } from "@/lib/runs/sessions";
 import { shiftDays, todayInTimeZone } from "@/lib/time";
 import type { WorkoutSegment } from "@/lib/training-plans/store";
@@ -115,6 +116,9 @@ function buildPrompt(row: PendingRow, s: SessionActual): string {
       ? `- Elevation gain: ↑${Math.round(s.elevationGainM)} m`
       : "",
     s.load != null ? `- Training load: ${s.load}` : "",
+    s.startLatLon && matchStartToRoute(s.startLatLon)
+      ? `- Where: likely ${matchStartToRoute(s.startLatLon)} (matched from the start point)`
+      : "",
     ...(actualIntervals.length ? ["", ...actualIntervals] : []),
     "",
     "Give the athlete short feedback on this run.",

@@ -3830,11 +3830,28 @@
 }
 .route-sugg {
   border-top: 1px solid var(--u-border);
+  display: flex;
+  gap: 12px;
+  justify-content: space-between;
   padding: 8px 0 2px;
 }
 .route-sugg:first-child {
   border-top: 0;
   padding-top: 2px;
+}
+.rs-body {
+  flex: 1;
+  min-width: 0;
+}
+.rs-preview {
+  color: var(--u-teal);
+  flex: none;
+  opacity: 0.85;
+}
+.rs-links {
+  display: inline-flex;
+  gap: 10px;
+  white-space: nowrap;
 }
 .rs-head {
   align-items: baseline;
@@ -3885,6 +3902,59 @@
 }
 .run-routes .run-panel-h {
   margin-bottom: 8px;
+}
+/* Per-run start-point override under the suggestions. */
+.rs-origin {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 10px;
+}
+.rs-origin-toggle,
+.rs-origin-tag button {
+  background: none;
+  border: 0;
+  color: var(--u-teal);
+  cursor: pointer;
+  font: inherit;
+  font-size: 12px;
+  padding: 0;
+  text-decoration: underline;
+}
+.rs-origin-tag {
+  color: var(--u-t3);
+  font-size: 12px;
+}
+.rs-origin-form {
+  display: inline-flex;
+  gap: 8px;
+}
+.rs-origin-form input {
+  border: 1px solid var(--u-border);
+  border-radius: 7px;
+  font: inherit;
+  font-size: 12.5px;
+  padding: 5px 8px;
+  width: 110px;
+}
+.rs-origin-form button {
+  background: var(--u-surface);
+  border: 1px solid var(--u-border);
+  border-radius: 7px;
+  color: var(--u-t1);
+  cursor: pointer;
+  font: inherit;
+  font-size: 12px;
+  padding: 5px 10px;
+}
+.rs-origin-form button:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+.rs-origin-err {
+  color: #b91c1c;
+  font-size: 12px;
 }
 
 /* Manual run logging — actual-panel note/tag + the log control + form. */

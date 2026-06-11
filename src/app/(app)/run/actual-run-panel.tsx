@@ -102,6 +102,9 @@ export default function ActualRunPanel({
         </p>
       )}
       {actual.note ? <p className="run-note">“{actual.note}”</p> : null}
+      {actual.likelyRoute ? (
+        <p className="run-manual-tag">Looks like: {actual.likelyRoute}</p>
+      ) : null}
       {actual.parts > 1 ? (
         <p className="run-manual-tag">
           Recorded in {actual.parts} parts (a stop/restart) — shown here as one

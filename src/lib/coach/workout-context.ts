@@ -6,6 +6,7 @@ import {
 import { pool } from "@/lib/db";
 import { loadSessionActual } from "@/lib/runs/sessions";
 import { routesForWorkout } from "@/lib/routes/for-workout";
+import { matchStartToRoute } from "@/lib/routes/match-activity";
 import type { WorkoutSegment } from "@/lib/training-plans/store";
 
 // Compact planned-vs-actual snapshot of ONE workout/run, used to focus the coach
@@ -130,6 +131,9 @@ export async function buildWorkoutContext(
       session.isManual
         ? "- (Logged manually — no device data, so treat these as approximate.)"
         : "",
+      session.startLatLon && matchStartToRoute(session.startLatLon)
+        ? `- Where (matched from the run's start point): likely ${matchStartToRoute(session.startLatLon)}`
+        : "",
       ...(actualIntervals.length ? actualIntervals : []),
     );
   } else {
@@ -154,12 +158,14 @@ export async function buildWorkoutContext(
         plannedDurationMin: row.planned_duration_min,
         targetElevationGainM: row.planned_elev,
         structure: Array.isArray(row.structure) ? row.structure : [],
+        date: ymd(row.workout_date),
       });
       if (routes.length) {
         lines.push(
           "Suggested places to run it (already shown to the athlete — reference by name):",
           ...routes.map(
-            (r) => `- ${r.title}: ${r.detail}${r.note ? ` (${r.note})` : ""}`,
+            (r) =>
+              `- ${r.title}: ${r.detail}${r.approach ? `. ${r.approach}` : ""}${r.note ? ` (${r.note})` : ""}`,
           ),
         );
       }
@@ -268,6 +274,9 @@ export async function buildActivityContext(
     session.note ? `- Athlete's note: ${session.note}` : "",
     session.isManual
       ? "- (Logged manually — no device data, so treat these as approximate.)"
+      : "",
+    session.startLatLon && matchStartToRoute(session.startLatLon)
+      ? `- Where (matched from the run's start point): likely ${matchStartToRoute(session.startLatLon)}`
       : "",
     ...(actualIntervals.length ? actualIntervals : []),
   );

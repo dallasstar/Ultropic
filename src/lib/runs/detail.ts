@@ -2,6 +2,7 @@ import { formatPace } from "@/lib/coach/session-format";
 import { stripCitations } from "@/lib/coach/strip-citations";
 import { pool } from "@/lib/db";
 import type { ActivityLap } from "@/lib/intervals/activity-detail";
+import { matchStartToRoute } from "@/lib/routes/match-activity";
 import { loadSessionActual, type SessionActual } from "@/lib/runs/sessions";
 import type { WorkoutSegment, WorkoutStatus } from "@/lib/training-plans/store";
 
@@ -30,6 +31,8 @@ export type RunDetailActual = {
   note: string | null;
   /** How many activities make up this session (>1 = a stop/restart, merged). */
   parts: number;
+  /** Curated route the run's start point sits on, when one matches. */
+  likelyRoute: string | null;
   laps: ActivityLap[];
 };
 
@@ -112,6 +115,7 @@ function toActual(s: SessionActual | null): RunDetailActual | null {
     rpe: s.rpe,
     note: s.note,
     parts: s.fragmentCount,
+    likelyRoute: s.startLatLon ? matchStartToRoute(s.startLatLon) : null,
     laps: Array.isArray(s.intervals?.laps) ? s.intervals.laps : [],
   };
 }

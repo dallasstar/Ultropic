@@ -416,6 +416,7 @@ async function main() {
   // ---- park connectors (names + simplified geometry; v1 = naming/proximity) ----
   const geo = JSON.parse(readFileSync(path.join(SRC, "sg_park_connectors.geojson"), "utf8"));
   const pcn = [];
+  const rawSegs = []; // { park, latlon (full res), lenM } for the graph
   for (const f of geo.features) {
     const park = f.properties?.PARK ?? "Park Connector";
     const loop = f.properties?.PCN_LOOP ?? null;
@@ -426,12 +427,149 @@ async function main() {
     for (const line of lines) {
       const latlon = line.map(([lon, lat]) => [lat, lon]);
       if (latlon.length < 2 || pathLengthM(latlon) < 60) continue;
+      rawSegs.push({ park, latlon, lenM: pathLengthM(latlon) });
       pcn.push({
         park,
         loop,
         pts: douglasPeucker(latlon, PCN_TOLERANCE_M).map(([a, b]) => [round5(a), round5(b)]),
       });
     }
+  }
+
+  // ---- PCN connectivity graph ----
+  // NParks lines meet at T-junctions mid-polyline, not at shared endpoints
+  // (endpoint-only snapping left 157 islands). So: snap EVERY vertex into
+  // grid-clustered nodes (~20 m) and emit an edge between consecutive distinct
+  // nodes along each line — segments then split naturally wherever another
+  // line's vertex lands in the same cluster. Lengths accumulate from the
+  // full-resolution geometry. A* runs over this at request time.
+  const SNAP_M_GRAPH = 20;
+  const KX = 111320 * Math.cos((1.35 * Math.PI) / 180);
+  const KY = 110540;
+  const nodes = [];
+  const grid = new Map();
+  const cellOf = (p) =>
+    `${Math.round((p[0] * KY) / SNAP_M_GRAPH)},${Math.round((p[1] * KX) / SNAP_M_GRAPH)}`;
+  const nodeFor = (p) => {
+    const cy = Math.round((p[0] * KY) / SNAP_M_GRAPH);
+    const cx = Math.round((p[1] * KX) / SNAP_M_GRAPH);
+    let best = -1;
+    let bestD = SNAP_M_GRAPH + 2;
+    for (let dy = -1; dy <= 1; dy++) {
+      for (let dx = -1; dx <= 1; dx++) {
+        const bucket = grid.get(`${cy + dy},${cx + dx}`);
+        if (!bucket) continue;
+        for (const i of bucket) {
+          const d = haversineM(nodes[i], p);
+          if (d < bestD) {
+            bestD = d;
+            best = i;
+          }
+        }
+      }
+    }
+    if (best >= 0) return best;
+    const idx = nodes.push([round5(p[0]), round5(p[1])]) - 1;
+    const key = cellOf(p);
+    if (!grid.has(key)) grid.set(key, []);
+    grid.get(key).push(idx);
+    return idx;
+  };
+  const parkNames = [];
+  const parkIdx = new Map();
+  const edgeMap = new Map(); // "a-b" -> [a, b, lenM, parkIdx] (keep shortest)
+  for (const seg of rawSegs) {
+    let pi = parkIdx.get(seg.park);
+    if (pi === undefined) {
+      pi = parkNames.length;
+      parkNames.push(seg.park);
+      parkIdx.set(seg.park, pi);
+    }
+    let prevNode = nodeFor(seg.latlon[0]);
+    let acc = 0;
+    for (let i = 1; i < seg.latlon.length; i++) {
+      acc += haversineM(seg.latlon[i - 1], seg.latlon[i]);
+      const n = nodeFor(seg.latlon[i]);
+      if (n !== prevNode) {
+        const [a, b] = n < prevNode ? [n, prevNode] : [prevNode, n];
+        const key = `${a}-${b}`;
+        const lenM = Math.max(1, Math.round(acc));
+        const existing = edgeMap.get(key);
+        if (!existing || existing[2] > lenM) {
+          edgeMap.set(key, [a, b, lenM, pi]);
+        }
+        prevNode = n;
+        acc = 0;
+      }
+    }
+  }
+  let edges = [...edgeMap.values()];
+
+  // Bridge pass: the data stops at kerbs and resumes across the junction, so
+  // the raw network is hundreds of islands. Runners cross roads — connect
+  // nodes in DIFFERENT components within BRIDGE_M, park index -1 (a road
+  // crossing shouldn't appear in "via the X" copy). 90 m covers dual
+  // carriageways; the copy is park-level + approximate distance (never
+  // turn-by-turn), so an occasional over-eager link is tolerable, while true
+  // islands (Coney, Ubin) stay unbridged.
+  const BRIDGE_M = 90;
+  {
+    const parent = nodes.map((_, i) => i);
+    const find = (x) => {
+      while (parent[x] !== x) {
+        parent[x] = parent[parent[x]];
+        x = parent[x];
+      }
+      return x;
+    };
+    const union = (a, b) => {
+      const ra = find(a);
+      const rb = find(b);
+      if (ra !== rb) parent[ra] = rb;
+    };
+    for (const [a, b] of edges) union(a, b);
+
+    const rings = Math.ceil(BRIDGE_M / SNAP_M_GRAPH) + 1;
+    const bridges = [];
+    // Iterate: each pass collects the nearest cross-component pair per node,
+    // applies them shortest-first (skipping ones an earlier application
+    // already connected), and repeats until no pass adds anything — so a
+    // component can stitch to neighbours at every junction it truly meets.
+    for (let pass = 0; pass < 12; pass++) {
+      const candidates = [];
+      for (let i = 0; i < nodes.length; i++) {
+        const cy = Math.round((nodes[i][0] * KY) / SNAP_M_GRAPH);
+        const cx = Math.round((nodes[i][1] * KX) / SNAP_M_GRAPH);
+        let best = -1;
+        let bestD = BRIDGE_M + 1;
+        for (let dy = -rings; dy <= rings; dy++) {
+          for (let dx = -rings; dx <= rings; dx++) {
+            const bucket = grid.get(`${cy + dy},${cx + dx}`);
+            if (!bucket) continue;
+            for (const j of bucket) {
+              if (j === i || find(i) === find(j)) continue;
+              const d = haversineM(nodes[i], nodes[j]);
+              if (d < bestD) {
+                bestD = d;
+                best = j;
+              }
+            }
+          }
+        }
+        if (best >= 0) candidates.push([bestD, i, best]);
+      }
+      candidates.sort((a, b) => a[0] - b[0]);
+      let added = 0;
+      for (const [d, i, j] of candidates) {
+        if (find(i) === find(j)) continue;
+        bridges.push([Math.min(i, j), Math.max(i, j), Math.max(1, Math.round(d)), -1]);
+        union(i, j);
+        added++;
+      }
+      if (added === 0) break;
+    }
+    edges = edges.concat(bridges);
+    console.log(`PCN graph: ${nodes.length} nodes, ${edges.length} edges (${bridges.length} road-crossing bridges)`);
   }
 
   const out = {
@@ -442,6 +580,7 @@ async function main() {
     hills,
     tracks,
     pcn,
+    pcnGraph: { nodes, edges, parks: parkNames },
   };
   writeFileSync(OUT, JSON.stringify(out));
   const kb = Math.round(Buffer.byteLength(JSON.stringify(out)) / 1024);

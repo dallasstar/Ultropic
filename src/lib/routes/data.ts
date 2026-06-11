@@ -36,6 +36,13 @@ export type TrackVenue = { id: string; name: string; lat: number; lon: number };
 
 export type PcnSegment = { park: string; loop: string | null; pts: LatLon[] };
 
+export type PcnGraph = {
+  nodes: LatLon[];
+  /** [aIdx, bIdx, lengthM, parkIdx] — parkIdx -1 = road-crossing bridge. */
+  edges: [number, number, number, number][];
+  parks: string[];
+};
+
 type RoutesData = {
   generatedAt: string;
   dem: string;
@@ -44,6 +51,7 @@ type RoutesData = {
   hills: HillPath[];
   tracks: TrackVenue[];
   pcn: PcnSegment[];
+  pcnGraph: PcnGraph;
 };
 
 export const routesData = routesJson as unknown as RoutesData;

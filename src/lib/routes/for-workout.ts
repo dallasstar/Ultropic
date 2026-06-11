@@ -21,7 +21,9 @@ export async function routesForWorkout(
     plannedDurationMin: number | null;
     targetElevationGainM: number | null;
     structure: WorkoutSegment[];
+    date?: string | null;
   },
+  origin?: { lat: number; lon: number } | null,
 ): Promise<RouteSuggestion[]> {
   const [profile, config] = await Promise.all([
     getUserProfileByUserId(userId),
@@ -35,10 +37,11 @@ export async function routesForWorkout(
       plannedDurationMin: workout.plannedDurationMin,
       targetElevationGainM: workout.targetElevationGainM,
       structure: workout.structure,
+      date: workout.date ?? null,
     },
     {
-      lat: profile?.latitude ?? null,
-      lon: profile?.longitude ?? null,
+      lat: origin?.lat ?? profile?.latitude ?? null,
+      lon: origin?.lon ?? profile?.longitude ?? null,
       prefersTrail:
         config?.targetSurface === "technical_trail" ||
         config?.targetSurface === "runnable_trail",

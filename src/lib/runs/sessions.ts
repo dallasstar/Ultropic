@@ -42,6 +42,8 @@ export type SessionActual = {
   load: number | null;
   decoupling: number | null;
   hardZoneSecs: number | null;
+  /** GPS start of the session's first fragment, when the payload carries it. */
+  startLatLon: [number, number] | null;
   /** Merged per-lap breakdown across all fragments (re-labelled 1..n). */
   intervals: ActivityIntervals | null;
 };
@@ -65,12 +67,38 @@ type FragmentRow = {
   rpe: number | null;
   notes: string | null;
   intervals: ActivityIntervals | null;
+  raw: Record<string, unknown> | null;
 };
 
 const FRAG_COLS = `id, start_date, start_time, elapsed_time_s, moving_time_s,
   distance_m, total_elevation_gain_m, average_heartrate, max_heartrate,
   average_pace_s_per_km, icu_training_load, decoupling, type, name, source,
-  rpe, notes, intervals`;
+  rpe, notes, intervals, raw`;
+
+// Start coordinates from the synced payload — defensive across the key shapes
+// Intervals/Strava-style exports use. Null when the payload carries none
+// (manual logs, privacy-zoned starts); everything downstream degrades.
+function extractStartLatLon(
+  raw: Record<string, unknown> | null,
+): [number, number] | null {
+  if (!raw || typeof raw !== "object") return null;
+  const toNum = (v: unknown): number | null => {
+    const n = typeof v === "number" ? v : Number.parseFloat(String(v));
+    return Number.isFinite(n) ? n : null;
+  };
+  const fromPair = (v: unknown): [number, number] | null => {
+    if (!Array.isArray(v) || v.length < 2) return null;
+    const lat = toNum(v[0]);
+    const lon = toNum(v[1]);
+    return lat !== null && lon !== null ? [lat, lon] : null;
+  };
+  const pair = fromPair(raw.start_latlng) ?? fromPair(raw.start_position);
+  if (pair) return pair;
+  const lat = toNum(raw.start_lat) ?? toNum(raw.start_position_lat) ?? toNum(raw.lat);
+  const lon =
+    toNum(raw.start_lng) ?? toNum(raw.start_position_long) ?? toNum(raw.lng);
+  return lat !== null && lon !== null ? [lat, lon] : null;
+}
 
 function num(value: string | number | null): number | null {
   if (value === null) return null;
@@ -248,6 +276,7 @@ function aggregate(ordered: FragmentRow[], primary: FragmentRow): SessionActual 
   return {
     primaryId: primary.id,
     fragmentCount: ordered.length,
+    startLatLon: extractStartLatLon(ordered[0].raw),
     date: ymd(primary.start_date),
     type: primary.type,
     name: primary.name,

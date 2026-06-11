@@ -10,6 +10,7 @@ import {
   type CuratedPath,
   type LatLon,
 } from "./data";
+import { pcnRoute } from "./pcn-graph";
 
 // Route recommendations for a prescribed session. Pure: workout + user origin
 // in → 1–3 ranked options out. Selection rules (owner-specified):
@@ -36,6 +37,12 @@ export type RouteSuggestion = {
   start: LatLon | null;
   note?: string;
   pcnHint?: string;
+  /** "Get there" line routed over the park-connector network. */
+  approach?: string;
+  /** Downsampled trace for the inline shape preview. */
+  preview?: LatLon[];
+  /** Curated route id for the GPX download (paths/hills only). */
+  gpxId?: string;
 };
 
 export type WorkoutForRoutes = {
@@ -45,6 +52,8 @@ export type WorkoutForRoutes = {
   plannedDurationMin: number | null;
   targetElevationGainM: number | null;
   structure: WorkoutSegment[];
+  /** Workout date (YYYY-MM-DD) — seeds deterministic variety rotation. */
+  date?: string | null;
 };
 
 export type RouteUser = {
@@ -89,6 +98,55 @@ function proximityLabel(km: number | null): string {
   if (km < 0.15) return " · right by you";
   if (km <= 4) return ` · ${km.toFixed(1)} km away`;
   return ` · ${km.toFixed(0)} km away (short ride)`;
+}
+
+/**
+ * "Get there" line: route from the user's origin to the destination over the
+ * park-connector network. Null at the doorstep, off the network, when no path
+ * exists (the network has islands), or when the PCN detour is absurd versus
+ * the straight line — callers then keep the plain proximity label.
+ */
+function approachFor(user: LatLon | null, dest: LatLon): string | null {
+  if (!user) return null;
+  const straight = haversineM(user, dest);
+  if (straight < 250) return null;
+  const r = pcnRoute(user, dest);
+  if (!r || r.parks.length === 0) return null;
+  if (straight > 800 && r.distM > straight * 2.2) return null;
+  const via = r.parks.slice(0, 2).join(" → ");
+  return `Get there: ~${(r.distM / 1000).toFixed(1)} km via the ${via}`;
+}
+
+/** Warm-up-aware variant: frames the approach as the session's warm-up when
+ * it fits inside the prescribed warm-up duration. */
+function approachWithWarmup(
+  user: LatLon | null,
+  dest: LatLon,
+  structure: WorkoutSegment[],
+): string | null {
+  const plain = approachFor(user, dest);
+  if (!plain) return null;
+  const warm = structure.find((s) => /warm/i.test(s.label));
+  if (!warm) return plain;
+  const warmMin = Math.round(segSeconds(warm) / 60);
+  const km = Number.parseFloat(plain.match(/~([\d.]+) km/)?.[1] ?? "");
+  // Comfortable warm-up coverage at an easy ~6:30/km.
+  if (Number.isFinite(km) && warmMin > 0 && km <= (warmMin / 6.5) * 1.25) {
+    return plain.replace("Get there:", `Warm up ${warmMin} min there:`);
+  }
+  return plain;
+}
+
+function downsample(pts: LatLon[], maxN: number): LatLon[] {
+  if (pts.length <= maxN) return pts;
+  const step = (pts.length - 1) / (maxN - 1);
+  return Array.from({ length: maxN }, (_, i) => pts[Math.round(i * step)]);
+}
+
+function hashStr(s: string): number {
+  let h = 0;
+  for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0;
+  return Math.abs(h);
 }
 
 // ----------------------------------------------------------- easy / long
@@ -166,7 +224,7 @@ function scorePathOption(
   return wV * vertScore + wP * proxScore + wL * lengthScore + wS * surfaceScore;
 }
 
-function describePathOption(o: PathOption): RouteSuggestion {
+function describePathOption(o: PathOption, user: LatLon | null): RouteSuggestion {
   const p = o.path;
   const shape = p.kind === "loop" ? "loop" : "out-and-back";
   let composition: string;
@@ -177,7 +235,13 @@ function describePathOption(o: PathOption): RouteSuggestion {
   } else {
     composition = `${o.totalKm.toFixed(1)} km ${shape}`;
   }
-  const pcn = nearestPcn(p.start);
+  // When the trace passes the athlete's doorstep but the marked start is
+  // further away, the approach is optional — don't contradict "right by you".
+  let approach = approachFor(user, p.start) ?? undefined;
+  if (approach && o.proximityKm != null && o.proximityKm < 0.25) {
+    approach = approach.replace("Get there:", "Prefer the marked start?");
+  }
+  const pcn = approach ? null : nearestPcn(p.start);
   return {
     kind: "path",
     title: o.laps > 1 ? `${p.name} ×${o.laps}` : p.name,
@@ -188,6 +252,9 @@ function describePathOption(o: PathOption): RouteSuggestion {
     proximityKm: o.proximityKm,
     start: p.start,
     note: p.notes,
+    approach,
+    preview: downsample(p.pts, 60),
+    gpxId: p.id,
     pcnHint:
       pcn && pcn.distM < 250 ? `starts near the ${pcn.park}` : undefined,
   };
@@ -231,7 +298,19 @@ function recommendPaths(
   });
   options.sort((a, b) => b.score - a.score);
 
-  const picks = options.slice(0, 3).map(describePathOption);
+  // Variety: easy days rotate the lead among near-tied options (seeded by the
+  // workout date, so it's stable per day and SSR-safe). Long runs stay put —
+  // familiarity is a feature on a 30 km day.
+  if (easyish && w.date) {
+    const band = options.filter((o) => o.score >= options[0].score - 0.05).slice(0, 3);
+    if (band.length > 1) {
+      const lead = band[hashStr(w.date) % band.length];
+      const rest = options.filter((o) => o !== lead);
+      options.splice(0, options.length, lead, ...rest);
+    }
+  }
+
+  const picks = options.slice(0, 3).map((o) => describePathOption(o, user));
 
   // Combo: when even the best single option misses the distance badly, try
   // chaining two routes whose traces come within ~400 m of each other.
@@ -275,6 +354,9 @@ function recommendPaths(
             proximityKm,
             start: a.start,
             note: a.notes ?? b.notes,
+            approach: approachFor(user, a.start) ?? undefined,
+            preview: downsample(a.pts.concat(b.pts), 60),
+            gpxId: a.id,
             pcnHint:
               pcn && pcn.distM < 250 ? `linked via the ${pcn.park}` : undefined,
           };
@@ -307,6 +389,9 @@ function recommendPaths(
       proximityKm: proximityOf(user, h.pts),
       start: h.start,
       note: h.notes,
+      approach: approachFor(user, h.start) ?? undefined,
+      preview: downsample(h.pts, 60),
+      gpxId: h.id,
     });
   }
 
@@ -372,6 +457,9 @@ function recommendHills(
         proximityKm: longest.proximityKm,
         start: longest.h.start,
         note: `Your ${Math.round(repS / 60)}-min reps exceed this climb (~${capMin} min at your pace) — cap reps there or split them.`,
+        approach: approachWithWarmup(user, longest.h.start, w.structure) ?? undefined,
+        preview: downsample(longest.h.pts, 60),
+        gpxId: longest.h.id,
       },
     ];
   }
@@ -385,8 +473,8 @@ function recommendHills(
   };
   fitting.sort((a, b) => effective(a) - effective(b));
 
-  return fitting.slice(0, 3).map(({ h, proximityKm }) => ({
-    kind: "hills",
+  return fitting.slice(0, 3).map(({ h, proximityKm }, i) => ({
+    kind: "hills" as const,
     title: h.name,
     detail: `${reps}× up: climb is ${h.uphill.lengthM} m at ${h.uphill.avgGradePct}% (↑${h.uphill.gainM} m), jog back down to recover${proximityLabel(proximityKm)}`,
     distanceKm: h.distanceM / 1000,
@@ -395,6 +483,11 @@ function recommendHills(
     proximityKm,
     start: h.start,
     note: h.notes,
+    // Routing is the costly bit — only narrate the approach for the top pick.
+    approach:
+      i === 0 ? (approachWithWarmup(user, h.start, w.structure) ?? undefined) : undefined,
+    preview: downsample(h.pts, 60),
+    gpxId: h.id,
   }));
 }
 
@@ -411,15 +504,19 @@ function recommendTracks(
     }))
     .sort((a, b) => (a.proximityKm ?? 99) - (b.proximityKm ?? 99));
 
-  const picks: RouteSuggestion[] = tracks.slice(0, 2).map(({ t, proximityKm }) => ({
-    kind: "track",
+  const picks: RouteSuggestion[] = tracks.slice(0, 2).map(({ t, proximityKm }, i) => ({
+    kind: "track" as const,
     title: t.name,
     detail: `Public 400 m track — laps make pacing exact${proximityLabel(proximityKm)}`,
     distanceKm: null,
     gainM: null,
     surface: "track",
     proximityKm,
-    start: [t.lat, t.lon],
+    start: [t.lat, t.lon] as LatLon,
+    approach:
+      i === 0
+        ? (approachWithWarmup(user, [t.lat, t.lon], w.structure) ?? undefined)
+        : undefined,
   }));
 
   // Tempo-friendly flat paths (Rail Corridor / East Coast Park) as the third
@@ -443,6 +540,8 @@ function recommendTracks(
       surface: p.surface,
       proximityKm,
       start: p.start,
+      preview: downsample(p.pts, 60),
+      gpxId: p.id,
     };
     if (tempoish) {
       picks.splice(1, 0, alt);
