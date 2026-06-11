@@ -427,27 +427,27 @@ async function main() {
 
     // gain_override: the owner's ground truth beats the DEM (the escape hatch
     // for long-wavelength DSM artifact the adaptive threshold can't separate —
-    // Rail Corridor). Applied to the PROFILE, not just the headline: the error
-    // model is a uniform per-km artifact, so strip (computed − override)/km
-    // along the cumulative curve (clamped non-decreasing, tail normalised) —
-    // real hills keep their lumps, partial turnarounds and lap multiples stay
-    // consistent with the corrected total.
+    // Rail Corridor). Applied to the PROFILE, not just the headline, via a
+    // TRUST-WEIGHTED blend: α = override/computed is the fraction of the
+    // computed signal that was real. The corrected curve is
+    //   g'(d) = α · (g(d) · override/computed)  +  (1 − α) · (override · d/L)
+    // — when the override is close to computed (α→1) the route keeps its
+    // measured shape (real hills keep their lumps); when artifact dominates
+    // (α small, the very reason the owner overrode) the distribution leans
+    // uniform-by-distance instead of trusting noise concentrations. A naive
+    // per-km subtraction concentrated the surviving gain wherever the artifact
+    // was densest (the urban south end of the Rail Corridor), crediting a
+    // 5.5 km partial with half the whole route's climbing. Monotone by
+    // construction; hits the override exactly at full distance.
     const hasOverride =
       Number.isFinite(gainOverride) && gainOverride > 0 && totalGain > 0;
     if (hasOverride) {
-      const rate = (totalGain - gainOverride) / distanceM;
-      const corrected = [];
-      let prev = 0;
-      for (let i = 0; i < cum.length; i++) {
+      const alpha = Math.min(1, gainOverride / totalGain);
+      const ratio = gainOverride / totalGain;
+      cum = cum.map((g, i) => {
         const d = Math.min(i * RESAMPLE_M, distanceM);
-        let v = cum[i] - rate * d;
-        if (v < prev) v = prev;
-        if (v < 0) v = 0;
-        corrected.push(v);
-        prev = v;
-      }
-      const tail = corrected[corrected.length - 1] || 1;
-      cum = corrected.map((v) => (v * gainOverride) / tail);
+        return alpha * (g * ratio) + (1 - alpha) * ((gainOverride * d) / distanceM);
+      });
       totalGain = gainOverride;
     }
     buildDiag.set(file, { hysteresisM, reliefPerKm, override: hasOverride });
