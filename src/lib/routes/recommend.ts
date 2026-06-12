@@ -5,11 +5,16 @@ import {
   gainAtDistanceM,
   haversineM,
   inSingapore,
+  nearestPcn,
   routesData,
   type CuratedPath,
   type LatLon,
 } from "./data";
-import { pcnRoute } from "./pcn-graph";
+import {
+  maxReachM,
+  nearestNodeWithin,
+  pcnRoute,
+} from "./pcn-graph";
 
 // Route recommendations for a prescribed session. Pure: workout + user origin
 // in → 1–3 ranked options out. Selection rules (owner-specified):
@@ -26,7 +31,7 @@ import { pcnRoute } from "./pcn-graph";
 // - strides need no venue (they ride along on the easy-run route).
 
 export type RouteSuggestion = {
-  kind: "path" | "combo" | "hills" | "track";
+  kind: "path" | "combo" | "hills" | "track" | "pcn";
   title: string;
   detail: string;
   distanceKm: number | null;
@@ -37,10 +42,12 @@ export type RouteSuggestion = {
   note?: string;
   /** "Get there" line routed over the park-connector network. */
   approach?: string;
-  /** Downsampled trace for the inline shape preview. */
+  /** Downsampled trace for the inline shape preview (curated only). */
   preview?: LatLon[];
-  /** Curated route id for the GPX download + map (paths/hills only). */
+  /** Curated route id for the GPX download (paths/hills only; PCNs have none). */
   gpxId?: string;
+  /** In-app map link (curated → /routes/[id]/map; PCN → /routes/pcn/map?n=). */
+  mapHref?: string;
 };
 
 export type WorkoutForRoutes = {
@@ -285,6 +292,7 @@ function describePathOption(
     approach,
     preview: downsample(p.pts, 60),
     gpxId: p.id,
+    mapHref: `/routes/${p.id}/map`,
   };
 }
 
@@ -384,6 +392,7 @@ function recommendPaths(
             approach: approachFor(user, a.start) ?? undefined,
             preview: downsample(a.pts.concat(b.pts), 60),
             gpxId: a.id,
+            mapHref: `/routes/${a.id}/map`,
           };
         }
       }
@@ -417,6 +426,7 @@ function recommendPaths(
       approach: approachFor(user, h.start) ?? undefined,
       preview: downsample(h.pts, 60),
       gpxId: h.id,
+      mapHref: `/routes/${h.id}/map`,
     });
   }
 
@@ -485,6 +495,7 @@ function recommendHills(
         approach: approachWithWarmup(user, longest.h.start, w.structure) ?? undefined,
         preview: downsample(longest.h.pts, 60),
         gpxId: longest.h.id,
+        mapHref: `/routes/${longest.h.id}/map`,
       },
     ];
   }
@@ -513,6 +524,7 @@ function recommendHills(
       i === 0 ? (approachWithWarmup(user, h.start, w.structure) ?? undefined) : undefined,
     preview: downsample(h.pts, 60),
     gpxId: h.id,
+    mapHref: `/routes/${h.id}/map`,
   }));
 }
 
@@ -611,7 +623,92 @@ export function recommendRoutes(
   }
 
   if (EASY_TYPES.has(type) || QUALITY_TYPES.has(type)) {
-    return recommendPaths(w, origin, user.prefersTrail ?? false);
+    const prefersTrail = user.prefersTrail ?? false;
+    const picks = recommendPaths(w, origin, prefersTrail);
+    // A nearby park connector is eligible for flat, road-acceptable easy/long
+    // runs — but ranked BELOW curated routes (a proximity penalty), so it only
+    // surfaces when no curated route is comparably close.
+    if (EASY_TYPES.has(type)) {
+      return mergePcn(picks, w, origin, prefersTrail);
+    }
+    return picks;
   }
   return [];
+}
+
+// ------------------------------------------------------- park connectors
+
+const PCN_MAX_ACCESS_M = 1500; // must be near the network to count
+const PCN_FLAT_MAX_M = 20; // "flat" prescription (gain unset or minimal)
+
+/**
+ * A park-connector out-and-back from the user's nearest access point, when the
+ * run is flat and road-acceptable. PCNs are an undifferentiated paved network,
+ * so: no GPX (just a map of the network around them), the name is the nearest
+ * connector segment, and it's a time-based out-and-back (pick a direction at
+ * forks, turn at half-time). Assumed flat — PCNs are designed level and we
+ * don't DEM-sample them. Null unless eligible.
+ */
+function recommendPcn(
+  w: WorkoutForRoutes,
+  origin: LatLon | null,
+): RouteSuggestion | null {
+  if (!origin) return null;
+  if (w.targetElevationGainM != null && w.targetElevationGainM > PCN_FLAT_MAX_M) {
+    return null;
+  }
+  const node = nearestNodeWithin(origin, PCN_MAX_ACCESS_M);
+  if (!node) return null;
+
+  const targetM =
+    w.plannedDistanceKm != null && w.plannedDistanceKm > 0
+      ? w.plannedDistanceKm * 1000
+      : w.plannedDurationMin != null
+        ? (w.plannedDurationMin / paceMinPerKm(w)) * 1000
+        : 8000;
+  // Need a connected stretch long enough to run out ~half the distance.
+  const reach = maxReachM(node.idx, Math.max(targetM, 3000));
+  if (reach < (targetM / 2) * 0.9) return null;
+
+  const name = nearestPcn(origin)?.park ?? "Park connector";
+  const totalKm = targetM / 1000;
+  const totalMin = Math.max(2, Math.round(totalKm * paceMinPerKm(w)));
+  const turnMin = Math.max(1, Math.round(totalMin / 2));
+
+  return {
+    kind: "pcn",
+    title: name,
+    detail: `Run out ~${turnMin} min along it, then turn back. About ~${fmtDur(totalMin)} in all.`,
+    distanceKm: totalKm,
+    gainM: null,
+    surface: "park connector",
+    proximityKm: node.distM / 1000,
+    start: node.coord,
+    approach: approachFor(origin, node.coord) ?? undefined,
+    mapHref: `/routes/pcn/map?n=${node.idx}`,
+  };
+}
+
+/**
+ * Fold a PCN candidate into the curated picks, ranked below curated by a
+ * proximity penalty (larger for trail-goal runners). Any curated route closer
+ * than the penalised PCN stays above it; the PCN only displaces clearly-
+ * farther curated routes. Capped at 3.
+ */
+function mergePcn(
+  picks: RouteSuggestion[],
+  w: WorkoutForRoutes,
+  origin: LatLon | null,
+  prefersTrail: boolean,
+): RouteSuggestion[] {
+  const pcn = recommendPcn(w, origin);
+  if (!pcn || pcn.proximityKm == null) return picks;
+  const penalty = prefersTrail ? 3 : 1.2;
+  const adjusted = pcn.proximityKm + penalty;
+  const insertAt = picks.findIndex(
+    (p) => (p.proximityKm ?? 99) > adjusted,
+  );
+  const merged = [...picks];
+  merged.splice(insertAt === -1 ? merged.length : insertAt, 0, pcn);
+  return merged.slice(0, 3);
 }

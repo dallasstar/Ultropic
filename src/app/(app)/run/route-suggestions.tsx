@@ -66,18 +66,22 @@ export default function RouteSuggestions({
             <div className="rs-body">
               <div className="rs-head">
                 <span className="rs-title">{s.title}</span>
-                {s.gpxId ? (
+                {s.mapHref || s.gpxId ? (
                   <span className="rs-links">
-                    <a className="rs-map" href={`/routes/${s.gpxId}/map`}>
-                      Map ↗
-                    </a>
-                    <a
-                      className="rs-map"
-                      href={`/api/routes/gpx/${s.gpxId}`}
-                      download
-                    >
-                      GPX ↓
-                    </a>
+                    {s.mapHref ? (
+                      <a className="rs-map" href={s.mapHref}>
+                        Map ↗
+                      </a>
+                    ) : null}
+                    {s.gpxId ? (
+                      <a
+                        className="rs-map"
+                        href={`/api/routes/gpx/${s.gpxId}`}
+                        download
+                      >
+                        GPX ↓
+                      </a>
+                    ) : null}
                   </span>
                 ) : null}
               </div>

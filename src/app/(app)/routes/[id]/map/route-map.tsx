@@ -2,62 +2,9 @@
 
 import { useEffect, useRef } from "react";
 
-// Leaflet from the CDN (pinned), initialised client-side: the route polyline
-// on OpenStreetMap tiles with a start marker. No npm dependency, no API key.
+import { loadLeaflet, type LeafletMap } from "../../leaflet";
 
-const LEAFLET_JS = "https://unpkg.com/leaflet@1.9.4/dist/leaflet.js";
-const LEAFLET_CSS = "https://unpkg.com/leaflet@1.9.4/dist/leaflet.css";
-
-type LeafletGlobal = {
-  map: (el: HTMLElement) => LeafletMap;
-  tileLayer: (url: string, opts: object) => { addTo: (m: LeafletMap) => void };
-  polyline: (
-    pts: [number, number][],
-    opts: object,
-  ) => { addTo: (m: LeafletMap) => void; getBounds: () => unknown };
-  circleMarker: (
-    p: [number, number],
-    opts: object,
-  ) => { addTo: (m: LeafletMap) => void };
-};
-
-type LeafletMap = {
-  fitBounds: (b: unknown, opts?: object) => void;
-  remove: () => void;
-};
-
-declare global {
-  interface Window {
-    L?: LeafletGlobal;
-  }
-}
-
-function loadLeaflet(): Promise<LeafletGlobal> {
-  return new Promise((resolve, reject) => {
-    if (window.L) {
-      resolve(window.L);
-      return;
-    }
-    if (!document.querySelector(`link[href="${LEAFLET_CSS}"]`)) {
-      const css = document.createElement("link");
-      css.rel = "stylesheet";
-      css.href = LEAFLET_CSS;
-      document.head.appendChild(css);
-    }
-    const existing = document.querySelector(`script[src="${LEAFLET_JS}"]`);
-    if (existing) {
-      existing.addEventListener("load", () => resolve(window.L as LeafletGlobal));
-      existing.addEventListener("error", reject);
-      return;
-    }
-    const script = document.createElement("script");
-    script.src = LEAFLET_JS;
-    script.async = true;
-    script.onload = () => resolve(window.L as LeafletGlobal);
-    script.onerror = reject;
-    document.head.appendChild(script);
-  });
-}
+// The route polyline on OpenStreetMap tiles with a start marker, fit to bounds.
 
 export default function RouteMap({
   pts,

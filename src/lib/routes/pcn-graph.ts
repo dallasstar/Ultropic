@@ -85,6 +85,56 @@ class Heap {
   }
 }
 
+/** Nearest network node within `maxM` of a point (for PCN-as-route eligibility). */
+export function nearestNodeWithin(
+  point: LatLon,
+  maxM: number,
+): { idx: number; distM: number; coord: LatLon } | null {
+  const nodes = routesData.pcnGraph.nodes;
+  let best = -1;
+  let bestD = maxM + 1;
+  for (let i = 0; i < nodes.length; i++) {
+    const d = haversineM(point, nodes[i]);
+    if (d < bestD) {
+      bestD = d;
+      best = i;
+    }
+  }
+  return best >= 0
+    ? { idx: best, distM: bestD, coord: nodes[best] }
+    : null;
+}
+
+/**
+ * Farthest point reachable from a node by shortest path, capped at `capM`.
+ * An out-and-back of total length T needs a point ~T/2 away, so this gates
+ * "is the connector network here long enough to run on?" — a tiny isolated
+ * stub returns a small number and is rejected.
+ */
+export function maxReachM(startIdx: number, capM: number): number {
+  const adj = getAdjacency();
+  const dist = new Map<number, number>();
+  const heap = new Heap();
+  dist.set(startIdx, 0);
+  heap.push(0, startIdx);
+  let max = 0;
+  while (heap.size > 0) {
+    const cur = heap.pop();
+    const dCur = dist.get(cur) as number;
+    if (dCur > capM) continue;
+    if (dCur > max) max = dCur;
+    for (const e of adj[cur]) {
+      const nd = dCur + e.lenM;
+      const known = dist.get(e.node);
+      if ((known === undefined || nd < known) && nd <= capM) {
+        dist.set(e.node, nd);
+        heap.push(nd, e.node);
+      }
+    }
+  }
+  return max;
+}
+
 export type PcnRoute = {
   /** Total: walk to the network + path + walk off the network (m). */
   distM: number;
