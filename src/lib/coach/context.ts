@@ -104,6 +104,7 @@ export async function buildCoachContext(userId: string): Promise<string> {
     const time = formatRaceTime(config.targetRaceTimeMinutes);
     if (time) parts.push(`target ${time}`);
     if (config.targetSurface) parts.push(config.targetSurface.replaceAll("_", " "));
+    if (config.raceAmbition) parts.push(`ambition: ${config.raceAmbition.replaceAll("_", " ")}`);
     lines.push(`Goal: ${parts.join(", ")}.`);
     if (config.goalsDescription) {
       lines.push(`Goal notes: ${config.goalsDescription}`);

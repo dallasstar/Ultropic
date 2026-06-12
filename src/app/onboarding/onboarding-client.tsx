@@ -11,6 +11,7 @@ export type OnboardingTraining = {
   targetElevationUnit: "m" | "ft";
   targetRaceTime: string;
   targetSurface: "" | "technical_trail" | "runnable_trail" | "pavement";
+  raceAmbition: "" | "finish" | "finish_strong" | "personal_best";
   raceDate: string;
 };
 
@@ -113,6 +114,7 @@ export default function OnboardingClient({
       !(Number(training.targetElevationGain) >= 0) ||
       !raceTimeOk ||
       !training.targetSurface ||
+      !training.raceAmbition ||
       !training.raceDate
     ) {
       setError("Please complete every field. Use HH:MM for target time.");
@@ -322,6 +324,23 @@ export default function OnboardingClient({
                 <option value="technical_trail">Technical trail</option>
                 <option value="runnable_trail">Runnable trail</option>
                 <option value="pavement">Pavement</option>
+              </select>
+            </label>
+            <label>
+              Race ambition
+              <select
+                onChange={(e) =>
+                  set(
+                    "raceAmbition",
+                    e.target.value as OnboardingTraining["raceAmbition"],
+                  )
+                }
+                value={training.raceAmbition}
+              >
+                <option value="">Select ambition</option>
+                <option value="finish">Just finish</option>
+                <option value="finish_strong">Finish strong</option>
+                <option value="personal_best">Personal best</option>
               </select>
             </label>
           </div>

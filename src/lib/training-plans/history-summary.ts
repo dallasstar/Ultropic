@@ -236,3 +236,25 @@ export async function buildAthleteHistorySummary(
 
   return lines.join("\n");
 }
+
+/**
+ * The athlete's recent weekly running volume in km, as a single number for the
+ * deterministic volume ramp's starting point. Trailing 28 days ÷ 4 — a stable
+ * baseline that smooths over a light or heavy single week. Returns null when
+ * there's no recent running to anchor to.
+ */
+export async function getRecentWeeklyVolumeKm(
+  userId: string,
+): Promise<number | null> {
+  const result = await pool.query<{ total_m: string | null }>(
+    `SELECT SUM(distance_m) AS total_m
+     FROM intervals_activities
+     WHERE user_id = $1
+       AND start_date >= CURRENT_DATE - 28
+       AND distance_m IS NOT NULL`,
+    [userId],
+  );
+  const totalM = num(result.rows[0]?.total_m ?? null);
+  if (totalM == null || totalM <= 0) return null;
+  return totalM / 1000 / 4;
+}

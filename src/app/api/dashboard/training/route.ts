@@ -19,6 +19,11 @@ const SURFACES = new Set([
   "runnable_trail",
   "pavement",
 ] as const);
+const AMBITIONS = new Set([
+  "finish",
+  "finish_strong",
+  "personal_best",
+] as const);
 
 function parseNumber(value: unknown) {
   if (typeof value === "number" && Number.isFinite(value)) {
@@ -127,6 +132,7 @@ export async function GET() {
       targetElevationUnit: training?.targetElevationUnit ?? "m",
       targetRaceTime: formatRaceTime(training?.targetRaceTimeMinutes),
       targetSurface: training?.targetSurface ?? "",
+      raceAmbition: training?.raceAmbition ?? "",
       raceDate: training?.raceDate ?? "",
     },
     trainingPlan: toPublicTrainingPlan(trainingPlan),
@@ -169,6 +175,13 @@ export async function PUT(request: Request) {
     )
       ? (payload.targetSurface as "technical_trail" | "runnable_trail" | "pavement")
       : null;
+  const raceAmbition =
+    typeof payload?.raceAmbition === "string" &&
+    AMBITIONS.has(
+      payload.raceAmbition as "finish" | "finish_strong" | "personal_best",
+    )
+      ? (payload.raceAmbition as "finish" | "finish_strong" | "personal_best")
+      : null;
   const raceDate =
     typeof payload?.raceDate === "string" && payload.raceDate
       ? payload.raceDate
@@ -185,6 +198,7 @@ export async function PUT(request: Request) {
     targetRaceTimeMinutes === null ||
     targetRaceTimeMinutes <= 0 ||
     !targetSurface ||
+    !raceAmbition ||
     !raceDate
   ) {
     return NextResponse.json(
@@ -204,6 +218,7 @@ export async function PUT(request: Request) {
     targetElevationUnit,
     targetRaceTimeMinutes,
     targetSurface,
+    raceAmbition,
     raceDate,
   });
 
@@ -215,6 +230,7 @@ export async function PUT(request: Request) {
     targetElevationUnit: training.targetElevationUnit ?? "m",
     targetRaceTime: formatRaceTime(training.targetRaceTimeMinutes),
     targetSurface: training.targetSurface ?? "",
+    raceAmbition: training.raceAmbition ?? "",
     raceDate: training.raceDate ?? "",
   };
 
@@ -246,6 +262,7 @@ export async function PUT(request: Request) {
       targetElevationUnit: training.targetElevationUnit ?? "m",
       targetRaceTime: formatRaceTime(training.targetRaceTimeMinutes),
       targetSurface: training.targetSurface ?? "",
+      raceAmbition: training.raceAmbition ?? "",
       raceDate: training.raceDate ?? "",
     },
     trainingPlan: toPublicTrainingPlan(queuedPlan),

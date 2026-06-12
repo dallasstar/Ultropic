@@ -77,6 +77,7 @@ export type TrainingForm = {
   targetElevationUnit: "m" | "ft";
   targetRaceTime: string;
   targetSurface: "" | "technical_trail" | "runnable_trail" | "pavement";
+  raceAmbition: "" | "finish" | "finish_strong" | "personal_best";
   raceDate: string;
 };
 
@@ -517,6 +518,23 @@ export default function DashboardClient({
               <option value="technical_trail">Technical trail</option>
               <option value="runnable_trail">Runnable trail</option>
               <option value="pavement">Pavement</option>
+            </select>
+          </label>
+          <label>
+            Race ambition
+            <select
+              onChange={(e) =>
+                setTraining((c) => ({
+                  ...c,
+                  raceAmbition: e.target.value as TrainingForm["raceAmbition"],
+                }))
+              }
+              value={training.raceAmbition}
+            >
+              <option value="">Select ambition</option>
+              <option value="finish">Just finish</option>
+              <option value="finish_strong">Finish strong</option>
+              <option value="personal_best">Personal best</option>
             </select>
           </label>
           <label>

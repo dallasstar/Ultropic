@@ -25,6 +25,7 @@ export type TrainingConfiguration = {
   targetElevationUnit: "m" | "ft" | null;
   targetRaceTimeMinutes: number | null;
   targetSurface: "technical_trail" | "runnable_trail" | "pavement" | null;
+  raceAmbition: "finish" | "finish_strong" | "personal_best" | null;
   raceDate: string | null;
   createdAt: Date;
   updatedAt: Date;
@@ -52,6 +53,7 @@ type TrainingConfigurationRow = {
   target_elevation_unit: "m" | "ft" | null;
   target_race_time_minutes: number | null;
   target_surface: "technical_trail" | "runnable_trail" | "pavement" | null;
+  race_ambition: "finish" | "finish_strong" | "personal_best" | null;
   race_date: string | Date | null;
   created_at: Date;
   updated_at: Date;
@@ -94,6 +96,7 @@ function mapTrainingConfiguration(
     targetElevationUnit: row.target_elevation_unit,
     targetRaceTimeMinutes: row.target_race_time_minutes,
     targetSurface: row.target_surface,
+    raceAmbition: row.race_ambition,
     raceDate:
       row.race_date instanceof Date
         ? row.race_date.toISOString().slice(0, 10)
@@ -193,6 +196,7 @@ export async function getTrainingConfigurationByUserId(userId: string) {
        target_elevation_unit,
        target_race_time_minutes,
        target_surface,
+       race_ambition,
        race_date,
        created_at,
        updated_at
@@ -218,6 +222,7 @@ export async function upsertTrainingConfiguration(
     targetElevationUnit: "m" | "ft" | null;
     targetRaceTimeMinutes: number | null;
     targetSurface: "technical_trail" | "runnable_trail" | "pavement" | null;
+    raceAmbition: "finish" | "finish_strong" | "personal_best" | null;
     raceDate: string | null;
   },
 ) {
@@ -231,8 +236,9 @@ export async function upsertTrainingConfiguration(
        target_elevation_unit,
        target_race_time_minutes,
        target_surface,
+       race_ambition,
        race_date
-     ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+     ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
      ON CONFLICT (user_id) DO UPDATE SET
        goals_description = EXCLUDED.goals_description,
        target_distance = EXCLUDED.target_distance,
@@ -241,6 +247,7 @@ export async function upsertTrainingConfiguration(
        target_elevation_unit = EXCLUDED.target_elevation_unit,
        target_race_time_minutes = EXCLUDED.target_race_time_minutes,
        target_surface = EXCLUDED.target_surface,
+       race_ambition = EXCLUDED.race_ambition,
        race_date = EXCLUDED.race_date,
        updated_at = NOW()
      RETURNING
@@ -252,6 +259,7 @@ export async function upsertTrainingConfiguration(
        target_elevation_unit,
        target_race_time_minutes,
        target_surface,
+       race_ambition,
        race_date,
        created_at,
        updated_at`,
@@ -264,6 +272,7 @@ export async function upsertTrainingConfiguration(
       values.targetElevationUnit,
       values.targetRaceTimeMinutes,
       values.targetSurface,
+      values.raceAmbition,
       values.raceDate,
     ],
   );
@@ -289,6 +298,7 @@ export function isTrainingConfigurationComplete(training: {
   targetElevationUnit: "m" | "ft" | null;
   targetRaceTimeMinutes: number | null;
   targetSurface: "technical_trail" | "runnable_trail" | "pavement" | null;
+  raceAmbition: "finish" | "finish_strong" | "personal_best" | null;
   raceDate: string | null;
 }) {
   return Boolean(
@@ -302,6 +312,7 @@ export function isTrainingConfigurationComplete(training: {
       training.targetRaceTimeMinutes !== null &&
       training.targetRaceTimeMinutes > 0 &&
       training.targetSurface &&
+      training.raceAmbition &&
       training.raceDate,
   );
 }

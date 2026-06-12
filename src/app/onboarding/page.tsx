@@ -49,6 +49,12 @@ export default async function OnboardingPage({
       training?.targetSurface === "pavement"
         ? training.targetSurface
         : "",
+    raceAmbition:
+      training?.raceAmbition === "finish" ||
+      training?.raceAmbition === "finish_strong" ||
+      training?.raceAmbition === "personal_best"
+        ? training.raceAmbition
+        : "",
     raceDate: training?.raceDate ?? "",
   };
 
