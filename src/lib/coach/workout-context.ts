@@ -163,10 +163,19 @@ export async function buildWorkoutContext(
       if (routes.length) {
         lines.push(
           "Suggested places to run it (already shown to the athlete — reference by name):",
-          ...routes.map(
-            (r) =>
-              `- ${r.title}: ${r.detail}${r.approach ? `. ${r.approach}` : ""}${r.note ? ` (${r.note})` : ""}`,
-          ),
+          ...routes.map((r) => {
+            const facts = [
+              r.distanceKm != null ? `${r.distanceKm.toFixed(1)} km` : null,
+              r.surface,
+              r.proximityKm != null
+                ? `~${r.proximityKm.toFixed(r.proximityKm < 10 ? 1 : 0)} km away`
+                : null,
+            ]
+              .filter(Boolean)
+              .join(", ");
+            const how = [r.detail, r.approach].filter(Boolean).join(". ");
+            return `- ${r.title}${facts ? ` (${facts})` : ""}${how ? `: ${how}` : ""}${r.note ? ` — ${r.note}` : ""}`;
+          }),
         );
       }
     } catch {

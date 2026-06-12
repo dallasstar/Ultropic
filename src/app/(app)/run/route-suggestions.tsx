@@ -1,13 +1,8 @@
 import type { RouteSuggestion } from "@/lib/routes/recommend";
 
 // Presentational list of route options for a session — used inline on Today
-// and in the run-detail "Where to run it" block. No hooks/server deps, so it
+// and in the run-detail "Suggested routes" block. No hooks/server deps, so it
 // renders from both server and client components.
-
-function mapsHref(s: RouteSuggestion): string | null {
-  if (!s.start) return null;
-  return `https://www.google.com/maps/dir/?api=1&destination=${s.start[0]},${s.start[1]}`;
-}
 
 // Inline route-shape thumbnail: the trace as an SVG polyline (equirectangular
 // projection, auto-fit). No map tiles, no keys — runners recognise MacRitchie
@@ -66,19 +61,16 @@ export default function RouteSuggestions({
   return (
     <ul className="route-suggs">
       {shown.map((s, i) => {
-        const href = mapsHref(s);
         return (
           <li className="route-sugg" key={i}>
             <div className="rs-body">
               <div className="rs-head">
                 <span className="rs-title">{s.title}</span>
-                <span className="rs-links">
-                  {s.gpxId ? (
+                {s.gpxId ? (
+                  <span className="rs-links">
                     <a className="rs-map" href={`/routes/${s.gpxId}/map`}>
                       Map ↗
                     </a>
-                  ) : null}
-                  {s.gpxId ? (
                     <a
                       className="rs-map"
                       href={`/api/routes/gpx/${s.gpxId}`}
@@ -86,24 +78,11 @@ export default function RouteSuggestions({
                     >
                       GPX ↓
                     </a>
-                  ) : null}
-                  {href ? (
-                    <a
-                      className="rs-map"
-                      href={href}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                    >
-                      Start point ↗
-                    </a>
-                  ) : null}
-                </span>
+                  </span>
+                ) : null}
               </div>
-              <div className="rs-detail">{s.detail}</div>
+              {s.detail ? <div className="rs-detail">{s.detail}</div> : null}
               {s.approach ? <div className="rs-hint">{s.approach}</div> : null}
-              {!s.approach && s.pcnHint ? (
-                <div className="rs-hint">{s.pcnHint}</div>
-              ) : null}
               {s.note ? <div className="rs-note">{s.note}</div> : null}
             </div>
             {!compact && s.preview ? <ShapePreview pts={s.preview} /> : null}

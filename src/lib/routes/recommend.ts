@@ -5,7 +5,6 @@ import {
   gainAtDistanceM,
   haversineM,
   inSingapore,
-  nearestPcn,
   routesData,
   type CuratedPath,
   type LatLon,
@@ -36,12 +35,11 @@ export type RouteSuggestion = {
   proximityKm: number | null;
   start: LatLon | null;
   note?: string;
-  pcnHint?: string;
   /** "Get there" line routed over the park-connector network. */
   approach?: string;
   /** Downsampled trace for the inline shape preview. */
   preview?: LatLon[];
-  /** Curated route id for the GPX download (paths/hills only). */
+  /** Curated route id for the GPX download + map (paths/hills only). */
   gpxId?: string;
 };
 
@@ -84,8 +82,13 @@ function isHillSession(w: WorkoutForRoutes): boolean {
   return /\bhill|uphill|stairs|incline|climb/i.test(text);
 }
 
-function fmtKm(m: number): string {
-  return `${(m / 1000).toFixed(1)} km`;
+// Approximate running duration for the "finish in ~X" instruction.
+function fmtDur(min: number): string {
+  if (min < 60) return `${Math.round(min / 5) * 5 || min} min`;
+  const h = Math.floor(min / 60);
+  const m = Math.round((min % 60) / 5) * 5;
+  if (m === 0 || m === 60) return `${m === 60 ? h + 1 : h} hr`;
+  return `${h} hr ${m} min`;
 }
 
 // Prescribed pace in min/km — from the workout's own duration÷distance when
@@ -115,13 +118,6 @@ function paceMinPerKm(w: WorkoutForRoutes): number {
 function proximityOf(user: LatLon | null, pts: LatLon[]): number | null {
   if (!user) return null;
   return closestPointDistM(user, pts) / 1000;
-}
-
-function proximityLabel(km: number | null): string {
-  if (km === null) return "";
-  if (km < 0.15) return " · right by you";
-  if (km <= 4) return ` · ${km.toFixed(1)} km away`;
-  return ` · ${km.toFixed(0)} km away (short ride)`;
 }
 
 /**
@@ -254,17 +250,21 @@ function describePathOption(
   w: WorkoutForRoutes,
 ): RouteSuggestion {
   const p = o.path;
-  const shape = p.kind === "loop" ? "loop" : "out-and-back";
-  let composition: string;
+  // Plain-language instruction only — no distance/surface/gain math. Rep counts
+  // carry "~" because they're a guide, not a target (a bad day = fewer reps,
+  // and that's fine). A single full traversal needs no comment (run as-is).
+  let instruction = "";
   if (o.turnaroundKm != null) {
-    // Runners glance at elapsed time, not odometer: a half-way turnaround at
-    // the prescribed pace is simply half the running time.
-    const turnMin = Math.max(1, Math.round(o.totalKm * paceMinPerKm(w) * 0.5));
-    composition = `out-and-back — turn around after ~${turnMin} min (${o.totalKm.toFixed(1)} km total)`;
+    // Time-based turnaround: robust to pace (a slow day just covers less
+    // ground in the same time). Half the running time out, then back.
+    const totalMin = Math.max(2, Math.round(o.totalKm * paceMinPerKm(w)));
+    const turnMin = Math.max(1, Math.round(totalMin / 2));
+    instruction = `Run ~${turnMin} min, then turn around. Finish in ~${fmtDur(totalMin)}.`;
   } else if (o.laps > 1) {
-    composition = `${fmtKm(p.distanceM)} ${shape} ×${o.laps} = ${o.totalKm.toFixed(1)} km`;
-  } else {
-    composition = `${o.totalKm.toFixed(1)} km ${shape}`;
+    instruction =
+      p.kind === "loop"
+        ? `Complete the loop ~${o.laps}×.`
+        : `Run out and back ~${o.laps}×.`;
   }
   // When the trace passes the athlete's doorstep but the marked start is
   // further away, the approach is optional — don't contradict "right by you".
@@ -272,11 +272,10 @@ function describePathOption(
   if (approach && o.proximityKm != null && o.proximityKm < 0.25) {
     approach = approach.replace("Get there:", "Prefer the marked start?");
   }
-  const pcn = approach ? null : nearestPcn(p.start);
   return {
     kind: "path",
-    title: o.laps > 1 ? `${p.name} ×${o.laps}` : p.name,
-    detail: `${composition} · ${p.surface}${proximityLabel(o.proximityKm)}`,
+    title: p.name,
+    detail: instruction,
     distanceKm: o.totalKm,
     gainM: o.gainM,
     surface: p.surface,
@@ -286,8 +285,6 @@ function describePathOption(
     approach,
     preview: downsample(p.pts, 60),
     gpxId: p.id,
-    pcnHint:
-      pcn && pcn.distM < 250 ? `starts near the ${pcn.park}` : undefined,
   };
 }
 
@@ -374,11 +371,10 @@ function recommendPaths(
         const score = lengthScore + (proximityKm != null ? Math.max(0, 1 - proximityKm / 6) : 0.5);
         if (score > comboScore) {
           comboScore = score;
-          const pcn = nearestPcn(a.start);
           combo = {
             kind: "combo",
             title: `${a.name} + ${b.name}`,
-            detail: `${fmtKm(totalM)} combined · traces meet within ${Math.round(gapM)} m${proximityLabel(proximityKm)}`,
+            detail: "Run the two back to back.",
             distanceKm: totalM / 1000,
             gainM,
             surface: a.surface === b.surface ? a.surface : "mixed",
@@ -388,8 +384,6 @@ function recommendPaths(
             approach: approachFor(user, a.start) ?? undefined,
             preview: downsample(a.pts.concat(b.pts), 60),
             gpxId: a.id,
-            pcnHint:
-              pcn && pcn.distM < 250 ? `linked via the ${pcn.park}` : undefined,
           };
         }
       }
@@ -412,8 +406,8 @@ function recommendPaths(
     const laps = Math.max(2, Math.ceil(targetGain / Math.max(h.gainM, 1)));
     picks.splice(2, 1, {
       kind: "hills",
-      title: `${h.name} ×${laps}`,
-      detail: `Today's climbing target needs repeats — loop this hill ×${laps} (${fmtKm(laps * h.distanceM)} total)${proximityLabel(proximityOf(user, h.pts))}`,
+      title: h.name,
+      detail: `Loop this hill ~${laps}× for the climbing.`,
       distanceKm: (laps * h.distanceM) / 1000,
       gainM: laps * h.gainM,
       surface: null,
@@ -481,7 +475,7 @@ function recommendHills(
       {
         kind: "hills",
         title: longest.h.name,
-        detail: `Longest continuous climb available: ${longest.h.uphill.lengthM} m at ${longest.h.uphill.avgGradePct}%${proximityLabel(longest.proximityKm)}`,
+        detail: "Singapore's longest continuous climb — fit as many reps as you can.",
         distanceKm: longest.h.distanceM / 1000,
         gainM: longest.h.gainM,
         surface: null,
@@ -507,7 +501,7 @@ function recommendHills(
   return fitting.slice(0, 3).map(({ h, proximityKm }, i) => ({
     kind: "hills" as const,
     title: h.name,
-    detail: `${reps}× up: the climb is ${h.uphill.lengthM} m at ${h.uphill.avgGradePct}% — jog back down to recover${proximityLabel(proximityKm)}`,
+    detail: `Repeat the climb ~${reps}×, jogging down to recover.`,
     distanceKm: h.distanceM / 1000,
     gainM: h.gainM,
     surface: null,
@@ -538,7 +532,7 @@ function recommendTracks(
   const picks: RouteSuggestion[] = tracks.slice(0, 2).map(({ t, proximityKm }, i) => ({
     kind: "track" as const,
     title: t.name,
-    detail: `Public 400 m track — laps make pacing exact${proximityLabel(proximityKm)}`,
+    detail: "400 m track — every lap is measured for exact pacing.",
     distanceKm: null,
     gainM: null,
     surface: "track",
@@ -565,7 +559,7 @@ function recommendTracks(
     const alt: RouteSuggestion = {
       kind: "path",
       title: p.name,
-      detail: `Flat, uninterrupted ${fmtKm(p.distanceM)} ${p.kind === "loop" ? "loop" : "out-and-back"} — good for sustained efforts${proximityLabel(proximityKm)}`,
+      detail: "Flat and uninterrupted — good for sustained efforts.",
       distanceKm: p.distanceM / 1000,
       gainM: p.gainM,
       surface: p.surface,
