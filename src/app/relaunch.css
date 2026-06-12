@@ -27,6 +27,15 @@
   flex-direction: column;
   gap: 2px;
   padding: 18px 14px;
+  /* Pin the sidebar to the viewport so the race card, profile, and Account
+     section at the bottom stay on screen instead of drifting down with page
+     scroll. align-self:start stops the grid cell stretching past 100vh, and
+     the internal scroll keeps everything reachable on shorter screens. */
+  position: sticky;
+  top: 0;
+  align-self: start;
+  height: 100vh;
+  overflow-y: auto;
 }
 .app-root .brand {
   align-items: center;
