@@ -3852,11 +3852,6 @@
   flex: 1;
   min-width: 0;
 }
-.rs-preview {
-  color: var(--u-teal);
-  flex: none;
-  opacity: 0.85;
-}
 .rs-links {
   display: inline-flex;
   gap: 10px;
@@ -3904,13 +3899,22 @@
 .today-view .route .rn {
   margin-bottom: 6px;
 }
+/* Run-detail suggestions mirror the Today card: teal panel + sentence-case
+   teal heading + clean stacked rows (no shape thumbnails). */
 .run-routes {
-  border-top: 1px solid var(--u-border);
+  background: var(--u-teal-bg);
+  border: 1px solid var(--u-teal-border);
+  border-radius: 10px;
   margin-top: 18px;
-  padding-top: 16px;
+  padding: 11px 13px;
 }
 .run-routes .run-panel-h {
-  margin-bottom: 8px;
+  color: var(--u-teal);
+  font-size: 13.5px;
+  font-weight: 500;
+  letter-spacing: normal;
+  margin-bottom: 6px;
+  text-transform: none;
 }
 /* Route map page (Leaflet + OSM). */
 .route-map-view {
