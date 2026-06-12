@@ -53,6 +53,9 @@ function macroContext(weeks: PlanWeek[]): string | null {
       const parts = [`Week ${w.weekNumber} (${w.phase || "training"})`];
       if (w.targetKm != null) parts.push(`target ${Math.round(w.targetKm)}km`);
       if (w.longRunKm != null) parts.push(`long run ${Math.round(w.longRunKm)}km`);
+      if (w.targetElevationGainM != null && w.targetElevationGainM > 0) {
+        parts.push(`↑${w.targetElevationGainM}m climbing`);
+      }
       const head = parts.join(", ");
       return w.focus ? `${head} — ${w.focus}` : head;
     })

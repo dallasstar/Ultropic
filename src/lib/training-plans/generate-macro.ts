@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import {
   getTrainingConfigurationByUserId,
   getUserTimezone,
+  type TrainingConfiguration,
 } from "@/lib/dashboard/user-settings";
 import { createOpenAIClient } from "@/lib/openai/client";
 import { getOpenAIConfig } from "@/lib/openai/config";
@@ -63,6 +64,91 @@ type RawWeek = {
 
 function hashUserId(userId: string) {
   return createHash("sha256").update(userId).digest("hex");
+}
+
+// --- Deterministic vertical ramp -------------------------------------------
+// The macro LLM treats weekly climbing as optional, so a steep race could come
+// back with no vertical at all. We instead COMPUTE the weekly ascent so a
+// hilly/trail goal always trains its climbing, grounded on Jason Koop's
+// "Training Essentials for Ultrarunning":
+//   • Match the race's average elevation change per distance in a week's
+//     training (Ch. 5) — a RATE (gain per km) applied to that week's volume,
+//     not a flat total. So weeklyGain = weeklyKm × raceGainPerKm × specificity.
+//   • Make the most specific work last (Ch. 8 / Appendix): the climb-rate is
+//     general early and ramps to fully race-specific ~3 weeks out, then HOLDS
+//     through the taper ("maintain specificity; reduce volume", Ch. 9) — the
+//     taper's lower weekly volume then carries the weekly ascent down on its
+//     own.
+//   • Singapore is "vertically deprived" (Ch. 5): we still prescribe the real
+//     target; the prose keeps the hill-reps/stairs/treadmill guidance for HOW.
+// Constants isolated for calibration against the book.
+const VERT = {
+  hillyGainPerKm: 12, // ≥12 m/km of climbing ⇒ a meaningfully hilly course
+  baseSpecificity: 0.5, // earliest week sits at half the race's climb-rate
+  specificWeeksOut: 3, // race-specific climb-rate reached ~3 weeks out, then held
+  peakWeeklyCapMult: 2, // sanity: a week never exceeds ~2× the race's total climb
+};
+
+function raceVertMetres(t: TrainingConfiguration): number | null {
+  if (t.targetElevationGain == null) return null;
+  const m =
+    t.targetElevationUnit === "ft"
+      ? t.targetElevationGain * 0.3048
+      : t.targetElevationGain;
+  return Number.isFinite(m) && m > 0 ? m : null;
+}
+
+function raceDistanceKm(t: TrainingConfiguration): number | null {
+  if (t.targetDistance == null || t.targetDistance <= 0) return null;
+  return t.targetDistanceUnit === "mi" ? t.targetDistance * 1.609344 : t.targetDistance;
+}
+
+function isVertGoal(t: TrainingConfiguration): boolean {
+  if (t.targetSurface === "technical_trail" || t.targetSurface === "runnable_trail") {
+    return true;
+  }
+  const v = raceVertMetres(t);
+  const d = raceDistanceKm(t);
+  return v != null && d != null && d > 0 && v / d >= VERT.hillyGainPerKm;
+}
+
+/**
+ * Overwrite each week's target_elevation_gain_m with the deterministic ramp for
+ * hilly/trail goals (flat-road goals keep the LLM value / null). The LLM still
+ * authors phase/focus/coach_note — only the climbing number is made reliable.
+ */
+function applyVertRamp(
+  weeks: PlanWeekInput[],
+  t: TrainingConfiguration,
+): PlanWeekInput[] {
+  if (!isVertGoal(t)) return weeks;
+  const raceVertM = raceVertMetres(t);
+  const distKm = raceDistanceKm(t);
+  if (raceVertM == null || distKm == null) return weeks;
+  const raceGainPerKm = raceVertM / distKm;
+  const cap = raceVertM * VERT.peakWeeklyCapMult;
+  const n = weeks.length;
+  const specStart = Math.max(1, n - VERT.specificWeeksOut); // week# at full specificity
+
+  return weeks.map((w, idx) => {
+    const wk = idx + 1;
+    const specificity =
+      wk >= specStart
+        ? 1
+        : VERT.baseSpecificity +
+          (1 - VERT.baseSpecificity) * ((wk - 1) / Math.max(1, specStart - 1));
+    // Weekly volume basis: prefer the week's target km; fall back to ~3× the
+    // long run when the LLM left target km null.
+    const weeklyKm =
+      w.targetKm != null && w.targetKm > 0
+        ? w.targetKm
+        : w.longRunKm != null && w.longRunKm > 0
+          ? w.longRunKm * 3
+          : null;
+    if (weeklyKm == null) return w;
+    const gain = Math.min(cap, weeklyKm * raceGainPerKm * specificity);
+    return { ...w, targetElevationGainM: Math.round(gain) };
+  });
 }
 
 function parseUTC(date: string) {
@@ -203,9 +289,13 @@ export async function buildMacroPlan(userId: string): Promise<MacroResult> {
     coachNote: typeof w.coach_note === "string" ? w.coach_note.trim() : null,
   }));
 
+  // Make the climbing reliable: compute the weekly vertical ramp ourselves for
+  // hilly/trail goals rather than trusting the model to have set it.
+  const ramped = applyVertRamp(weeks, training);
+
   const planId = await getOrCreatePlanId(userId);
   await setPlanMacro(planId, startDate, totalWeeks);
-  await replacePlanWeeks(planId, userId, weeks);
+  await replacePlanWeeks(planId, userId, ramped);
 
   return { ok: true, planId, totalWeeks, startDate };
 }
