@@ -249,7 +249,7 @@ export default function DashboardClient({
         throw new Error(data?.error ?? "Failed to save training configuration.");
       if (data?.training) setTraining(data.training);
       if (data && "trainingPlan" in data) setPlan(toPlanView(data.trainingPlan ?? null));
-      setTrainingMsg("Saved. Building your two-week plan…");
+      setTrainingMsg("Saved. Rebuilding your plan…");
     } catch (e) {
       setTrainingMsg(
         e instanceof Error ? e.message : "Failed to save training configuration.",

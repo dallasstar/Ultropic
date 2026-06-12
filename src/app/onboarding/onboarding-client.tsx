@@ -374,7 +374,7 @@ export default function OnboardingClient({
           <div className="ob-body">
             <h1>Build my plan</h1>
             <p>
-              We will create your two-week plan from your goal
+              We will create your plan from your goal
               {isLinked ? " and your recent training" : ""}, with heat-aware
               pacing. You can adjust anything afterwards.
             </p>

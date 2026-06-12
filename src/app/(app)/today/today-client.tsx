@@ -92,7 +92,7 @@ export default function TodayClient({ view }: { view: TodayView }) {
             <>
               <h2>Building your plan…</h2>
               <p>
-                Your two-week plan is generating. It will appear here shortly.
+                Your plan is generating. It will appear here shortly.
               </p>
             </>
           ) : failed ? (

@@ -61,7 +61,7 @@ export async function postPlanMilestone(
   const lines: string[] = [
     kind === "rolled"
       ? "I've rolled your plan forward — your next two weeks are set."
-      : "Here's your plan for the next two weeks.",
+      : "Your plan is ready — I've scheduled the next two weeks to Intervals.",
   ];
 
   const current: PlanWeek | undefined = weeks.find(
