@@ -1,6 +1,9 @@
 import { notFound } from "next/navigation";
 
-import { getUserTimezone } from "@/lib/dashboard/user-settings";
+import {
+  getUserProfileByUserId,
+  getUserTimezone,
+} from "@/lib/dashboard/user-settings";
 import { buildWorkoutDetail } from "@/lib/runs/detail";
 import { routesForWorkout } from "@/lib/routes/for-workout";
 import type { RouteSuggestion } from "@/lib/routes/recommend";
@@ -25,6 +28,7 @@ export default async function WorkoutDetailPage({
 
   // Where to run it — for sessions still ahead (today or future, not yet run).
   let routes: RouteSuggestion[] = [];
+  let basePostal: string | null = null;
   if (detail.planned && detail.status === "planned" && detail.date >= today) {
     routes = await routesForWorkout(userId, {
       workoutType: detail.planned.type,
@@ -35,7 +39,15 @@ export default async function WorkoutDetailPage({
       structure: detail.planned.structure,
       date: detail.date,
     });
+    basePostal = (await getUserProfileByUserId(userId))?.postalCode ?? null;
   }
 
-  return <SessionDetail detail={detail} today={today} routes={routes} />;
+  return (
+    <SessionDetail
+      detail={detail}
+      today={today}
+      routes={routes}
+      basePostal={basePostal}
+    />
+  );
 }

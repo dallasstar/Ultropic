@@ -30,10 +30,12 @@ export default function SessionDetail({
   detail,
   today,
   routes = [],
+  basePostal = null,
 }: {
   detail: RunDetailView;
   today?: string;
   routes?: RouteSuggestion[];
+  basePostal?: string | null;
 }) {
   const { planned, actual, status } = detail;
   const askText = actual ? "Ask about this run" : "Ask about this session";
@@ -161,7 +163,11 @@ export default function SessionDetail({
       {routes.length > 0 && planned ? (
         <div className="run-routes">
           <div className="run-panel-h">Suggested routes</div>
-          <RouteOptions workoutId={planned.workoutId} initial={routes} />
+          <RouteOptions
+            workoutId={planned.workoutId}
+            initial={routes}
+            basePostal={basePostal}
+          />
         </div>
       ) : null}
 

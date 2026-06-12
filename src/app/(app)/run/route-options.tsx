@@ -6,23 +6,31 @@ import type { RouteSuggestion } from "@/lib/routes/recommend";
 
 import RouteSuggestions from "./route-suggestions";
 
-// "Where to run it" with a per-run start-point override: travelling or staying
-// elsewhere this week, enter a postal code and the options re-rank from there.
-// The stored home base is untouched.
+// Suggestions with a visible, editable start point. The caption states the
+// postal the routes are ranked from (the home base by default), and tapping it
+// re-ranks from a one-off postal — "I'm staying in Changi this week". The
+// override is per-view only; the stored home base is untouched.
 
 export default function RouteOptions({
   workoutId,
   initial,
+  basePostal = null,
+  compact = false,
 }: {
   workoutId: string;
   initial: RouteSuggestion[];
+  basePostal?: string | null;
+  compact?: boolean;
 }) {
   const [routes, setRoutes] = useState(initial);
   const [open, setOpen] = useState(false);
   const [postal, setPostal] = useState("");
   const [busy, setBusy] = useState(false);
-  const [origin, setOrigin] = useState<string | null>(null);
+  const [override, setOverride] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+
+  // The postal the current suggestions are ranked from (override wins).
+  const current = override ?? basePostal;
 
   async function update(postalCode: string) {
     setBusy(true);
@@ -41,8 +49,9 @@ export default function RouteOptions({
         return;
       }
       setRoutes(data.routes);
-      setOrigin(postalCode || null);
+      setOverride(postalCode || null);
       setOpen(false);
+      setPostal("");
     } finally {
       setBusy(false);
     }
@@ -50,16 +59,7 @@ export default function RouteOptions({
 
   return (
     <div>
-      <RouteSuggestions routes={routes} />
       <div className="rs-origin">
-        {origin ? (
-          <span className="rs-origin-tag">
-            From postal {origin} ·{" "}
-            <button type="button" onClick={() => void update("")}>
-              back to home base
-            </button>
-          </span>
-        ) : null}
         {open ? (
           <span className="rs-origin-form">
             <input
@@ -81,16 +81,31 @@ export default function RouteOptions({
             </button>
           </span>
         ) : (
-          <button
-            className="rs-origin-toggle"
-            type="button"
-            onClick={() => setOpen(true)}
-          >
-            Running from somewhere else?
-          </button>
+          <span className="rs-origin-tag">
+            {current ? `near postal ${current}` : "no start point set"}
+            {" · "}
+            <button
+              type="button"
+              onClick={() => {
+                setPostal(current ?? "");
+                setOpen(true);
+              }}
+            >
+              {current ? "change" : "set one"}
+            </button>
+            {override ? (
+              <>
+                {" · "}
+                <button type="button" onClick={() => void update("")}>
+                  reset to home
+                </button>
+              </>
+            ) : null}
+          </span>
         )}
         {error ? <span className="rs-origin-err">{error}</span> : null}
       </div>
+      <RouteSuggestions routes={routes} compact={compact} />
     </div>
   );
 }

@@ -3959,13 +3959,13 @@
   }
 }
 
-/* Per-run start-point override under the suggestions. */
+/* Editable start-point caption above the suggestions ("near postal …"). */
 .rs-origin {
   align-items: center;
   display: flex;
   flex-wrap: wrap;
   gap: 10px;
-  margin-top: 10px;
+  margin: 0 0 8px;
 }
 .rs-origin-toggle,
 .rs-origin-tag button {

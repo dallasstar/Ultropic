@@ -302,6 +302,8 @@ export type TodayView = {
   macro: MacroSummary | null;
   todayRunDetail: RunDetailView | null;
   todayRoutes: RouteSuggestion[];
+  todayWorkoutId: string | null;
+  homePostal: string | null;
 };
 
 export async function getTodayView(userId: string): Promise<TodayView> {
@@ -314,16 +316,19 @@ export async function getTodayView(userId: string): Promise<TodayView> {
       macro: null,
       todayRunDetail: null,
       todayRoutes: [],
+      todayWorkoutId: null,
+      homePostal: null,
     };
   }
   const ids = plan.workouts
     .map((w) => w.completedActivityId)
     .filter((id): id is string => Boolean(id));
-  const [completed, heatMap, weeks, tz] = await Promise.all([
+  const [completed, heatMap, weeks, tz, profile] = await Promise.all([
     fetchActivityStats(ids),
     loadUserHeat(userId),
     getPlanWeeks(userId),
     getUserTimezone(userId),
+    getUserProfileByUserId(userId),
   ]);
   const today = todayInTimeZone(tz);
   const views = plan.workouts.map((w) =>
@@ -354,6 +359,8 @@ export async function getTodayView(userId: string): Promise<TodayView> {
     macro: buildMacroSummary(weeks, today),
     todayRunDetail,
     todayRoutes,
+    todayWorkoutId: todayWorkout?.id ?? null,
+    homePostal: profile?.postalCode ?? null,
   };
 }
 
