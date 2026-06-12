@@ -81,6 +81,9 @@ export default async function PlanPage() {
                     {w.longRunKm != null
                       ? ` · long ${Math.round(w.longRunKm)} km`
                       : ""}
+                    {w.targetElevationGainM != null && w.targetElevationGainM > 0
+                      ? ` · ↑${w.targetElevationGainM.toLocaleString()} m`
+                      : ""}
                   </span>
                 </div>
                 {w.focus ? <div className="wk-focus">{w.focus}</div> : null}

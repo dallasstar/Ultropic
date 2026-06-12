@@ -591,6 +591,24 @@ export async function getWeekView(
   );
   const avgHr = hrResult.rows[0]?.avg ? Math.round(Number(hrResult.rows[0].avg)) : null;
 
+  // Weekly climbing: the macro target for the VIEWED week (vert/trail goals
+  // only) + the ascent actually logged this week, so the runner can track it.
+  const vertWeek = weeks.find(
+    (w) => weekStart >= w.startDate && weekStart <= addDays(w.startDate, 6),
+  );
+  const weeklyVertTarget = vertWeek?.targetElevationGainM ?? null;
+  let weeklyVertActual = 0;
+  if (weeklyVertTarget != null && weeklyVertTarget > 0) {
+    const gainRes = await pool.query<{ sum: string | null }>(
+      `SELECT SUM(total_elevation_gain_m)::numeric AS sum
+       FROM intervals_activities
+       WHERE user_id = $1 AND start_date >= $2::date AND start_date <= $3::date`,
+      [userId, weekStart, weekEnd],
+    );
+    weeklyVertActual =
+      gainRes.rows[0]?.sum != null ? Math.round(Number(gainRes.rows[0].sum)) : 0;
+  }
+
   const nextKey = plan.workouts.find(
     (w) =>
       w.date >= today &&
@@ -616,6 +634,15 @@ export async function getWeekView(
       value: `${plannedKm.toFixed(0)} km`,
       sub: `${completedKm.toFixed(0)} km completed`,
     },
+    ...(weeklyVertTarget != null && weeklyVertTarget > 0
+      ? [
+          {
+            key: "Week climbing",
+            value: `↑${weeklyVertTarget.toLocaleString()} m`,
+            sub: `↑${weeklyVertActual.toLocaleString()} m so far`,
+          },
+        ]
+      : []),
     {
       key: "Avg HR · 7d",
       value: avgHr ? `${avgHr}` : "—",
