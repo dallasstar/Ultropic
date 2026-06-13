@@ -13,6 +13,8 @@ export type MarketingMeta = {
   nav: string;
   description: string;
   order: number;
+  // Footer-only pages (e.g. legal) appear in the footer but not the top nav.
+  footer: boolean;
 };
 
 export function listMarketingPages(): MarketingMeta[] {
@@ -33,6 +35,7 @@ export function listMarketingPages(): MarketingMeta[] {
         nav: (data.nav as string) ?? (data.title as string) ?? slug,
         description: (data.description as string) ?? "",
         order: typeof data.order === "number" ? data.order : 99,
+        footer: data.footer === true,
       };
     })
     .sort((a, b) => a.order - b.order || a.slug.localeCompare(b.slug));

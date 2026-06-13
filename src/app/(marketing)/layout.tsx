@@ -39,11 +39,13 @@ export default function MarketingLayout({
           <span>Ultropic</span>
         </Link>
         <nav className="mkt-links">
-          {pages.map((p) => (
-            <Link key={p.slug} href={`/${p.slug}`}>
-              {p.nav}
-            </Link>
-          ))}
+          {pages
+            .filter((p) => !p.footer)
+            .map((p) => (
+              <Link key={p.slug} href={`/${p.slug}`}>
+                {p.nav}
+              </Link>
+            ))}
           <Link className="mkt-signin" href="/login">
             Sign in
           </Link>
@@ -63,7 +65,6 @@ export default function MarketingLayout({
               {p.nav}
             </Link>
           ))}
-          <a href="/privacy.html">Privacy</a>
         </span>
       </footer>
     </div>
