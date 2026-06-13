@@ -939,6 +939,12 @@
   margin-top: 16px;
   padding: 20px;
 }
+.settings-view .card.danger {
+  border-color: rgba(239, 68, 68, 0.25);
+}
+.settings-view .card.danger h2 {
+  color: var(--u-red);
+}
 .settings-view .card h2 {
   font-size: 16px;
   font-weight: 500;

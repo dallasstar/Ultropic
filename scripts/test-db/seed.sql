@@ -6,7 +6,8 @@
 
 TRUNCATE training_plan_workouts, training_plan_weeks, training_plans,
          intervals_activities, intervals_wellness, intervals_connections,
-         training_configurations, user_profiles RESTART IDENTITY CASCADE;
+         coach_messages, user_billing, training_configurations,
+         user_profiles RESTART IDENTITY CASCADE;
 DELETE FROM "user" WHERE id = 'test-user';
 
 INSERT INTO "user" (id, name, email, "emailVerified", "createdAt", "updatedAt")
@@ -85,3 +86,20 @@ INSERT INTO intervals_wellness
   (user_id, date, ctl, atl, form, resting_hr, hrv)
 VALUES
   ('test-user', CURRENT_DATE, 42, 38, 4, 47, 65);
+
+-- The remaining user-data tables, so the account-deletion cascade test proves
+-- EVERY table is wiped (not just the read-path ones above).
+INSERT INTO intervals_connections
+  (user_id, athlete_id, access_token, refresh_token, expires_at)
+VALUES
+  ('test-user', 'ath-1', 'tok-access', 'tok-refresh', CURRENT_DATE + 365);
+
+INSERT INTO coach_messages (id, user_id, role, content)
+VALUES
+  ('msg-1', 'test-user', 'user', 'How hilly should my long run be?'),
+  ('msg-2', 'test-user', 'coach', 'Aim for around 600 m of climbing this week.');
+
+INSERT INTO user_billing
+  (user_id, stripe_customer_id, subscription_status, trial_ends_at)
+VALUES
+  ('test-user', 'cus_test123', 'none', CURRENT_DATE + 14);

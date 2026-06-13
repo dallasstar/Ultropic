@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 
+import { authClient } from "@/lib/auth-client";
 import type { Entitlement } from "@/lib/billing/entitlement";
 
 import BillingCard from "./billing-card";
@@ -186,6 +187,29 @@ export default function DashboardClient({
   const [regenerating, setRegenerating] = useState(false);
   const [syncing, setSyncing] = useState(false);
   const [unlinking, setUnlinking] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [deleteMsg, setDeleteMsg] = useState("");
+
+  async function handleDeleteAccount() {
+    const ok = window.confirm(
+      "Permanently delete your account and all your data? This can't be undone. We'll email you a link to confirm.",
+    );
+    if (!ok) return;
+    setDeleting(true);
+    setDeleteMsg("");
+    try {
+      const { error } = await authClient.deleteUser({ callbackURL: "/" });
+      setDeleteMsg(
+        error
+          ? (error.message ?? "Couldn't start account deletion. Please try again.")
+          : "Check your email for a link to confirm and permanently delete your account.",
+      );
+    } catch {
+      setDeleteMsg("Couldn't start account deletion. Please try again.");
+    } finally {
+      setDeleting(false);
+    }
+  }
 
   const planInFlight = inFlight(plan);
   useEffect(() => {
@@ -617,6 +641,25 @@ export default function DashboardClient({
             </button>
           </div>
         </form>
+      </section>
+
+      {/* Danger zone */}
+      <section className="card danger">
+        <h2>Delete account</h2>
+        <p className="note">
+          Permanently delete your account and everything in it — your profile,
+          training plans, synced activities, and coach history. This can&rsquo;t
+          be undone. We&rsquo;ll email you a link to confirm.
+        </p>
+        {deleteMsg ? <p className="note full">{deleteMsg}</p> : null}
+        <button
+          className="btn danger"
+          disabled={deleting}
+          onClick={() => void handleDeleteAccount()}
+          type="button"
+        >
+          {deleting ? "Starting…" : "Delete my account"}
+        </button>
       </section>
 
     </div>

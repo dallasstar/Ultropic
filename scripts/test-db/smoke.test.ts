@@ -74,6 +74,43 @@ test("routesForWorkout", async () => {
   });
 });
 
+// Deleting the user row must wipe ALL of their data via ON DELETE CASCADE — the
+// guarantee behind the account-deletion flow. Runs LAST: it destroys the seed.
+test("account deletion: removing the user row cascades to every table", async () => {
+  const { pool } = await import("@/lib/db");
+  const tables = [
+    "user_profiles",
+    "training_configurations",
+    "training_plans",
+    "training_plan_weeks",
+    "training_plan_workouts",
+    "intervals_activities",
+    "intervals_wellness",
+    "intervals_connections",
+    "coach_messages",
+    "user_billing",
+  ];
+  // Every table has a row for the user before deletion (fail loudly if the seed
+  // ever stops covering one — otherwise the cascade check below is vacuous).
+  for (const t of tables) {
+    const { rows } = await pool.query<{ n: number }>(
+      `SELECT COUNT(*)::int AS n FROM ${t} WHERE user_id = $1`,
+      [USER],
+    );
+    assert.ok(rows[0].n > 0, `seed missing rows in ${t}`);
+  }
+
+  await pool.query('DELETE FROM "user" WHERE id = $1', [USER]);
+
+  for (const t of tables) {
+    const { rows } = await pool.query<{ n: number }>(
+      `SELECT COUNT(*)::int AS n FROM ${t} WHERE user_id = $1`,
+      [USER],
+    );
+    assert.equal(rows[0].n, 0, `${t} still has rows after the user was deleted`);
+  }
+});
+
 // Release the shared pg pool so the process exits cleanly after the run.
 after(async () => {
   const { pool } = await import("@/lib/db");

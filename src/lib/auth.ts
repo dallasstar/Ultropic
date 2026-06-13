@@ -1,6 +1,10 @@
 import { betterAuth } from "better-auth";
 import { nextCookies } from "better-auth/next-js";
 
+import {
+  cleanupExternalAccounts,
+  sendAccountDeletionEmail,
+} from "@/lib/auth-account";
 import { pool } from "@/lib/db";
 
 // Social providers light up only when their credentials are present, so a
@@ -54,6 +58,21 @@ export const auth = betterAuth({
     accountLinking: {
       enabled: true,
       trustedProviders,
+    },
+  },
+  user: {
+    deleteUser: {
+      enabled: true,
+      // Confirm by emailed link — works for email and social accounts alike,
+      // and proves ownership without a password.
+      sendDeleteAccountVerification: async ({ user, url }) => {
+        await sendAccountDeletionEmail(user.email, user.name, url);
+      },
+      // Best-effort external cleanup (Stripe) before the row is removed; every
+      // app table then cascades via its ON DELETE CASCADE foreign key to user.
+      beforeDelete: async (user) => {
+        await cleanupExternalAccounts(user.id);
+      },
     },
   },
   plugins: [nextCookies()],
