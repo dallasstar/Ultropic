@@ -3,12 +3,58 @@ import { nextCookies } from "better-auth/next-js";
 
 import { pool } from "@/lib/db";
 
+// Social providers light up only when their credentials are present, so a
+// half-configured environment never renders a dead button or 500s on callback.
+// Redirect URIs to register: ${BETTER_AUTH_URL}/api/auth/callback/{google,apple}
+const googleConfigured = Boolean(
+  process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET,
+);
+const appleConfigured = Boolean(
+  process.env.APPLE_CLIENT_ID && process.env.APPLE_CLIENT_SECRET,
+);
+
+// Read by the login page (server) to render only the buttons that will work.
+export const socialProvidersEnabled = {
+  google: googleConfigured,
+  apple: appleConfigured,
+};
+
+// Google and Apple both return verified emails, so it's safe to auto-link a
+// social login to an existing email/password account with the same address.
+const trustedProviders: ("google" | "apple")[] = [];
+if (googleConfigured) trustedProviders.push("google");
+if (appleConfigured) trustedProviders.push("apple");
+
 export const auth = betterAuth({
   baseURL: process.env.BETTER_AUTH_URL,
   secret: process.env.BETTER_AUTH_SECRET,
   database: pool,
   emailAndPassword: {
     enabled: true,
+  },
+  socialProviders: {
+    ...(googleConfigured
+      ? {
+          google: {
+            clientId: process.env.GOOGLE_CLIENT_ID as string,
+            clientSecret: process.env.GOOGLE_CLIENT_SECRET as string,
+          },
+        }
+      : {}),
+    ...(appleConfigured
+      ? {
+          apple: {
+            clientId: process.env.APPLE_CLIENT_ID as string,
+            clientSecret: process.env.APPLE_CLIENT_SECRET as string,
+          },
+        }
+      : {}),
+  },
+  account: {
+    accountLinking: {
+      enabled: true,
+      trustedProviders,
+    },
   },
   plugins: [nextCookies()],
 });

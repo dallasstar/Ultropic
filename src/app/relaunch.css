@@ -1391,6 +1391,54 @@
   font-weight: 500;
   margin-bottom: 14px;
 }
+.land .social {
+  display: grid;
+  gap: 8px;
+}
+.land .social-btn {
+  align-items: center;
+  background: #fff;
+  border: 1px solid var(--u-border);
+  border-radius: 9px;
+  color: var(--u-t1);
+  cursor: pointer;
+  display: flex;
+  font-size: 14px;
+  font-weight: 500;
+  gap: 9px;
+  justify-content: center;
+  padding: 11px 12px;
+}
+.land .social-btn:hover {
+  background: var(--u-surface);
+}
+.land .social-btn.apple {
+  background: #000;
+  border-color: #000;
+  color: #fff;
+}
+.land .social-btn.apple:hover {
+  background: #1a1a1a;
+}
+.land .social-btn:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+.land .authdiv {
+  align-items: center;
+  color: var(--u-t3);
+  display: flex;
+  font-size: 12px;
+  gap: 10px;
+  margin: 14px 0;
+}
+.land .authdiv::before,
+.land .authdiv::after {
+  background: var(--u-border);
+  content: "";
+  flex: 1;
+  height: 1px;
+}
 .land .form {
   display: grid;
   gap: 12px;
