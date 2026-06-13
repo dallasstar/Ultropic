@@ -165,12 +165,12 @@ async function loadDayFragments(
   // anything that isn't contiguous, so the wider window changes nothing else.
   const res = await pool.query<FragmentRow>(
     `WITH anchor AS (
-       SELECT start_date FROM intervals_activities
+       SELECT start_date AS anchor_date FROM intervals_activities
        WHERE id = $2 AND user_id = $1
      )
      SELECT ${FRAG_COLS} FROM intervals_activities, anchor
      WHERE user_id = $1
-       AND start_date BETWEEN anchor.start_date - 1 AND anchor.start_date + 1
+       AND start_date BETWEEN anchor.anchor_date - 1 AND anchor.anchor_date + 1
        AND (type IS NULL OR type ILIKE '%run%')`,
     [userId, activityId],
   );
