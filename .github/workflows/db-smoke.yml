@@ -1,0 +1,44 @@
+name: DB smoke test
+
+# Runs the read-path queries against a throwaway Postgres so runtime SQL
+# regressions (ambiguous columns, syntax, missing/renamed columns) — the class
+# tsc and `next build` can't catch — fail here instead of in production.
+
+on:
+  push:
+    branches: [main, production]
+  pull_request:
+
+jobs:
+  db-smoke:
+    runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: ultropic_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+
+      - name: DB smoke test
+        run: npm run test:db
+        env:
+          TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/ultropic_test

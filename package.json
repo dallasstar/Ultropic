@@ -7,6 +7,7 @@
     "auth:generate": "npx auth@latest generate --config src/lib/auth.ts",
     "auth:migrate": "npx auth@latest migrate --config src/lib/auth.ts --yes",
     "db:migrate": "node scripts/run-migrations.mjs",
+    "test:db": "node scripts/test-db/run.mjs",
     "send-trial-emails": "tsx scripts/send-trial-emails.ts"
   },
   "dependencies": {
