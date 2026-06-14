@@ -33,7 +33,7 @@ export default function SubscribeClient({ expired }: { expired: boolean }) {
         onClick={() => void subscribe()}
         type="button"
       >
-        {busy ? "Opening checkout…" : "Subscribe — SGD 10/month"}
+        {busy ? "Opening checkout…" : "Subscribe — SGD 20/month"}
       </button>
       {error ? <p className="pay-error">{error}</p> : null}
       <button className="pay-link" onClick={() => void signOut()} type="button">

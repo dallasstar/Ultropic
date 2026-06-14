@@ -48,7 +48,7 @@ export default async function SubscribePage() {
         </p>
 
         <div className="pay-price">
-          <span className="pay-amount">SGD 10</span>
+          <span className="pay-amount">SGD 20</span>
           <span className="pay-per">/ month</span>
         </div>
         <ul className="pay-list">

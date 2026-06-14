@@ -56,7 +56,7 @@ export function welcomeEmail(o: { name: string | null; appUrl: string }): Email 
       bodyHtml:
         p("Your <strong>14-day free trial</strong> is live. Ultropic will build an adaptive, heat-aware plan around your goal race and write it to your calendar.") +
         p("Open today's session to get started — and check back through the week as your plan adapts to how your runs actually go.") +
-        p(`<span style="color:${MUTED};font-size:13px;">After your trial it's SGD 10/month. Cancel anytime.</span>`),
+        p(`<span style="color:${MUTED};font-size:13px;">After your trial it's SGD 20/month. Cancel anytime.</span>`),
       ctaLabel: "Open today's plan",
       ctaHref: `${o.appUrl}/today`,
     }),
@@ -76,7 +76,7 @@ export function trialHalfwayEmail(o: {
       bodyHtml:
         p(`You're partway through your free trial — <strong>${o.daysLeft} days</strong> to go.`) +
         p("If you've logged a few runs, your plan has already started adapting around them. If life got busy, your coach can reshape the week — just ask.") +
-        p(`<span style="color:${MUTED};font-size:13px;">After the trial it's SGD 10/month. Cancel anytime.</span>`),
+        p(`<span style="color:${MUTED};font-size:13px;">After the trial it's SGD 20/month. Cancel anytime.</span>`),
       ctaLabel: "See this week",
       ctaHref: `${o.appUrl}/week`,
     }),
@@ -96,7 +96,7 @@ export function trialEndingEmail(o: {
       heading: `Your free trial ends ${when}`,
       bodyHtml:
         p("To keep your adaptive plan, weekly re-planning, post-run feedback, and coach chat, subscribe before your trial ends.") +
-        p('<strong>SGD 10/month.</strong> Cancel anytime — your plan picks up right where you left off.'),
+        p('<strong>SGD 20/month.</strong> Cancel anytime — your plan picks up right where you left off.'),
       ctaLabel: "Subscribe now",
       ctaHref: `${o.appUrl}/dashboard`,
     }),
@@ -114,8 +114,8 @@ export function trialEndedEmail(o: {
       heading: "Your free trial has ended",
       bodyHtml:
         p("Your training plan is safe — subscribe to pick up right where you left off, with coaching that keeps adapting to your runs and the heat.") +
-        p("<strong>SGD 10/month.</strong> Cancel anytime."),
-      ctaLabel: "Subscribe — SGD 10/month",
+        p("<strong>SGD 20/month.</strong> Cancel anytime."),
+      ctaLabel: "Subscribe — SGD 20/month",
       ctaHref: `${o.appUrl}/subscribe`,
     }),
   };

@@ -16,7 +16,7 @@ export function getStripe(): Stripe {
   return client;
 }
 
-/** The SGD 10/month recurring price id (sandbox or live, set per environment). */
+/** The SGD 20/month recurring price id (sandbox or live, set per environment). */
 export const STRIPE_PRICE_MONTHLY = process.env.STRIPE_PRICE_MONTHLY ?? "";
 
 /** True when both the API key and price are configured (otherwise routes 503). */

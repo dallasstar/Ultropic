@@ -180,7 +180,7 @@ export default function AppShell({
               {trialDaysLeft === 1
                 ? "Last day of your free trial"
                 : `${trialDaysLeft} days left in your free trial`}
-              <span className="trial-sub"> · then SGD 10/month</span>
+              <span className="trial-sub"> · then SGD 20/month</span>
             </span>
             <button
               className="trial-cta"

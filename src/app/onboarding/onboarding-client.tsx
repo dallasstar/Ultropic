@@ -199,7 +199,7 @@ export default function OnboardingClient({
               Get started →
             </button>
             <p className="hint" style={{ textAlign: "center" }}>
-              Free for 14 days, then SGD 10/month · cancel anytime
+              Free for 14 days, then SGD 20/month · cancel anytime
             </p>
           </div>
         ) : null}

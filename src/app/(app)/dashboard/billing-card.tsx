@@ -52,7 +52,7 @@ export default function BillingCard({
         <>
           <p className="bill-line">
             <span className="bill-pill ok">Active</span>
-            Ultropic membership · SGD 10/month.
+            Ultropic membership · SGD 20/month.
           </p>
           <button
             className="bill-btn"
@@ -91,7 +91,7 @@ export default function BillingCard({
               ? "Last day"
               : `${daysLeftInTrial} days left`}
             {trialEndsAt ? ` · ends ${formatDate(trialEndsAt)}` : ""} · then SGD
-            10/month.
+            20/month.
           </p>
           <button
             className="bill-btn primary"
@@ -117,7 +117,7 @@ export default function BillingCard({
             onClick={() => void run(startCheckout)}
             type="button"
           >
-            {busy ? "Opening…" : "Subscribe — SGD 10/month"}
+            {busy ? "Opening…" : "Subscribe — SGD 20/month"}
           </button>
         </>
       ) : null}
