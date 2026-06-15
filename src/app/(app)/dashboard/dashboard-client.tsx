@@ -189,6 +189,31 @@ export default function DashboardClient({
   const [unlinking, setUnlinking] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [deleteMsg, setDeleteMsg] = useState("");
+  const [resetting, setResetting] = useState(false);
+  const [resetMsg, setResetMsg] = useState("");
+
+  async function handleResetAccount() {
+    const ok = window.confirm(
+      "Reset your account? This erases your plan, training answers, synced activities, coach history, and device connection, and restarts onboarding. Your account and login stay. This can't be undone.",
+    );
+    if (!ok) return;
+    setResetting(true);
+    setResetMsg("");
+    try {
+      const res = await fetch("/api/dashboard/account/reset", { method: "POST" });
+      if (!res.ok) {
+        const data = (await res.json().catch(() => null)) as { error?: string } | null;
+        setResetMsg(data?.error ?? "Couldn't reset your account. Please try again.");
+        setResetting(false);
+        return;
+      }
+      // Full reload so the server layout re-fetches (onboarding nudge returns).
+      window.location.href = "/today";
+    } catch {
+      setResetMsg("Couldn't reset your account. Please try again.");
+      setResetting(false);
+    }
+  }
 
   async function handleDeleteAccount() {
     const ok = window.confirm(
@@ -659,6 +684,24 @@ export default function DashboardClient({
           type="button"
         >
           {deleting ? "Starting…" : "Delete my account"}
+        </button>
+
+        <div className="danger-divider" />
+
+        <h2>Reset account</h2>
+        <p className="note">
+          Start over from zero without losing your account. Erases your plan,
+          training answers, synced activities, coach history, and device
+          connection, then restarts onboarding. Your login and subscription stay.
+        </p>
+        {resetMsg ? <p className="note full">{resetMsg}</p> : null}
+        <button
+          className="btn danger"
+          disabled={resetting}
+          onClick={() => void handleResetAccount()}
+          type="button"
+        >
+          {resetting ? "Resetting…" : "Reset my account"}
         </button>
       </section>
 
