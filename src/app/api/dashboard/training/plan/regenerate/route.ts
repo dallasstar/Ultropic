@@ -3,7 +3,7 @@ import { after, NextResponse } from "next/server";
 import { apiEntitlementGate } from "@/lib/billing/entitlement";
 import {
   getTrainingConfigurationByUserId,
-  isTrainingConfigurationComplete,
+  isPlannableConfiguration,
 } from "@/lib/dashboard/user-settings";
 import { requireSession } from "@/lib/session";
 import { runPlanGeneration } from "@/lib/training-plans/run";
@@ -40,7 +40,7 @@ export async function POST() {
   if (gate) return gate;
 
   const training = await getTrainingConfigurationByUserId(session.user.id);
-  if (!training || !isTrainingConfigurationComplete(training)) {
+  if (!training || !isPlannableConfiguration(training)) {
     return NextResponse.json(
       {
         error:

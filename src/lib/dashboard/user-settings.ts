@@ -368,6 +368,22 @@ export function isTrainingConfigurationComplete(training: {
   );
 }
 
+/**
+ * Whether a config has enough to generate a plan: EITHER a fully-specified race
+ * goal, OR a no-race "general improvement" goal (goal type + a priority distance
+ * + an ambition). Used to gate plan generation/regeneration so the no-race path
+ * isn't blocked by the race-only completeness check.
+ */
+export function isPlannableConfiguration(t: TrainingConfiguration): boolean {
+  if (isTrainingConfigurationComplete(t)) return true;
+  return Boolean(
+    t.goalType === "general" &&
+      t.priorityRaceDistanceKm != null &&
+      t.priorityRaceDistanceKm > 0 &&
+      t.raceAmbition,
+  );
+}
+
 // --- Progressive onboarding: survey capture + frozen reported metrics --------
 
 type Surface = "technical_trail" | "runnable_trail" | "pavement";

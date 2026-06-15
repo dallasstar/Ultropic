@@ -1,17 +1,21 @@
 import { createHash } from "node:crypto";
 
 import {
+  freezeReportedMetrics,
+  getOnboardingInputsByUserId,
   getTrainingConfigurationByUserId,
   getUserTimezone,
+  isPlannableConfiguration,
   type TrainingConfiguration,
 } from "@/lib/dashboard/user-settings";
 import { createOpenAIClient } from "@/lib/openai/client";
 import { getOpenAIConfig } from "@/lib/openai/config";
 import { todayInTimeZone } from "@/lib/time";
+import { buildAthleteHistorySummary } from "@/lib/training-plans/history-summary";
 import {
-  buildAthleteHistorySummary,
-  getRecentWeeklyVolumeKm,
-} from "@/lib/training-plans/history-summary";
+  getEffectiveWeeklyVolumeKm,
+  getEffectiveZone2PaceSPerKm,
+} from "@/lib/training-plans/reconcile";
 import {
   getOrCreatePlanId,
   replacePlanWeeks,
@@ -20,6 +24,9 @@ import {
 } from "@/lib/training-plans/macro-store";
 
 const MAX_WEEKS = 30;
+// No-race "general improvement" plans have no race to count back from, so they
+// run a fixed horizon of repeating build/recovery cycles; regeneration renews it.
+const GENERAL_PLAN_WEEKS = 16;
 
 const WEEK_PHASES = ["base", "build", "peak", "taper", "recovery"] as const;
 
@@ -106,6 +113,16 @@ function raceDistanceKm(t: TrainingConfiguration): number | null {
   return t.targetDistanceUnit === "mi" ? t.targetDistance * 1.609344 : t.targetDistance;
 }
 
+// The distance the plan is built around: the race distance for a race goal, or
+// the chosen priority distance for a no-race "general improvement" goal.
+function effectiveDistanceKm(t: TrainingConfiguration): number | null {
+  const race = raceDistanceKm(t);
+  if (race != null) return race;
+  return t.priorityRaceDistanceKm != null && t.priorityRaceDistanceKm > 0
+    ? t.priorityRaceDistanceKm
+    : null;
+}
+
 function isVertGoal(t: TrainingConfiguration): boolean {
   if (t.targetSurface === "technical_trail" || t.targetSurface === "runnable_trail") {
     return true;
@@ -173,15 +190,22 @@ function applyVertRamp(
 // The LLM still authors phase/focus/coach_note; only the numbers are made
 // reliable. Constants isolated for calibration.
 const VOL = {
-  // [raceKm, finishKm/wk, performKm/wk] from SoU ep.140 (mi→km).
+  // [distanceKm, finishKm/wk, performKm/wk]. The ≥50K rows are SoU ep.140
+  // (mi→km); the sub-50K rows are general road-endurance norms so a 5K/10K/half
+  // priority distance gets sensible volume instead of clamping to the 50K row.
   souAnchors: [
+    { km: 5, finish: 25, perform: 45 }, // 5K
+    { km: 10, finish: 30, perform: 52 }, // 10K
+    { km: 21.1, finish: 38, perform: 62 }, // half
+    { km: 42.2, finish: 48, perform: 75 }, // marathon
     { km: 50, finish: 48, perform: 80 }, // 50K: 30 / >50 mi
     { km: 80, finish: 64, perform: 97 }, // 50M: 40 / >60 mi
     { km: 100, finish: 64, perform: 97 }, // 100K: same row as 50M
     { km: 161, finish: 80, perform: 113 }, // 100M: 50 / >70 mi
   ],
-  // Weeks held at/near peak by race class, before the taper (SoU "≥N weeks").
+  // Weeks held at/near peak by distance class, before the taper (SoU "≥N weeks").
   peakBlockAnchors: [
+    { km: 10, wk: 2 },
     { km: 50, wk: 3 },
     { km: 100, wk: 5 },
     { km: 161, wk: 6 },
@@ -194,8 +218,7 @@ const VOL = {
   taperWeeks: 3, // 2–3 week taper ending on race week
   raceWeekMult: 0.4, // race-week volume ≈ 40% of peak
   longRunShareOfWeek: 0.4, // longest run ≤ ~40% of the week (SoU "within ~3×")
-  longRunRaceFrac: { finish: 0.55, finish_strong: 0.62, personal_best: 0.68 },
-  longRunRaceFracCap: 0.75, // Koop ceiling: up to 75% of race distance
+  longRunRaceFracCap: 0.75, // Koop ceiling: long run ≤ 75% of race distance (long races)
   minLongRunKm: 8,
 };
 
@@ -225,22 +248,26 @@ function interpAnchor<T extends { km: number }>(
 
 /**
  * Compute the deterministic weekly volume + long-run backbone and overwrite
- * the LLM's target_km / long_run_km. Always applied when the race distance is
- * known (the LLM is not trusted to scale volume to race demand). Must run
- * BEFORE applyVertRamp, which keys its per-week climbing off target_km.
+ * the LLM's target_km / long_run_km. Applied whenever the target distance is
+ * known — a race distance, OR the priority distance of a no-race "general
+ * improvement" goal. Race goals build → peak → taper to race week; no-race goals
+ * build to a sustainable peak then keep cycling (recovery weeks, no final taper)
+ * since there's no race to peak for. Must run BEFORE applyVertRamp, which keys
+ * its per-week climbing off target_km.
  */
 function applyVolumeRamp(
   weeks: PlanWeekInput[],
   t: TrainingConfiguration,
   currentWeeklyKm: number | null,
 ): PlanWeekInput[] {
-  const raceKm = raceDistanceKm(t);
+  const distKm = effectiveDistanceKm(t);
   const n = weeks.length;
-  if (raceKm == null || n < 2) return weeks;
+  if (distKm == null || n < 2) return weeks;
+  const hasRace = Boolean(t.raceDate);
 
   const ambition = raceAmbition(t);
-  const finishKm = interpAnchor(VOL.souAnchors, raceKm, (a) => a.finish);
-  const performKm = interpAnchor(VOL.souAnchors, raceKm, (a) => a.perform);
+  const finishKm = interpAnchor(VOL.souAnchors, distKm, (a) => a.finish);
+  const performKm = interpAnchor(VOL.souAnchors, distKm, (a) => a.perform);
   const peakByAmbition =
     ambition === "finish"
       ? finishKm
@@ -249,17 +276,31 @@ function applyVolumeRamp(
         : performKm;
 
   // Start from the athlete's recent volume; never prescribe below it, and never
-  // start a build above the race-demand peak.
+  // start a build above the demand peak.
   const start = Math.max(8, Math.min(currentWeeklyKm ?? peakByAmbition * 0.5, peakByAmbition));
   const peakTarget = Math.max(peakByAmbition, start);
 
-  // Phase boundaries by week index (1..n). Taper takes the tail; the peak block
-  // sits just before it; everything earlier is build.
-  const taper = Math.max(1, Math.min(VOL.taperWeeks, n - 3));
-  let peakBlock = Math.round(interpAnchor(VOL.peakBlockAnchors, raceKm, (a) => a.wk));
-  if (ambition === "personal_best") peakBlock += VOL.pbPeakBlockBonus;
-  peakBlock = Math.max(1, Math.min(peakBlock, n - taper - 1));
-  const buildEnd = Math.max(0, n - taper - peakBlock);
+  // Phase boundaries by week index (1..n).
+  // Race: build → peak block → taper to race week.
+  // No-race: ramp to peak at the safe rate, then sustain+cycle to the end.
+  let taper: number;
+  let buildEnd: number;
+  if (hasRace) {
+    taper = Math.max(1, Math.min(VOL.taperWeeks, n - 3));
+    let peakBlock = Math.round(interpAnchor(VOL.peakBlockAnchors, distKm, (a) => a.wk));
+    if (ambition === "personal_best") peakBlock += VOL.pbPeakBlockBonus;
+    peakBlock = Math.max(1, Math.min(peakBlock, n - taper - 1));
+    buildEnd = Math.max(0, n - taper - peakBlock);
+  } else {
+    taper = 0;
+    // Reach peak via the rate limit (not stretched over the whole plan), then
+    // sustain with recovery cycles — but never spend more than ~60% ramping up.
+    const natural =
+      peakTarget > start
+        ? Math.ceil(Math.log(peakTarget / start) / Math.log(1 + VOL.maxRampRate))
+        : 1;
+    buildEnd = Math.max(2, Math.min(natural, Math.floor(n * 0.6)));
+  }
 
   // Geometric build from start → peak, capped at the safe ramp rate.
   let rate = 1;
@@ -272,35 +313,42 @@ function applyVolumeRamp(
     peakReachable = Math.max(start, peakTarget);
   }
 
-  // Down weeks: honour the LLM's "recovery" labels within the build; fall back
-  // to a fixed cadence if it labelled none.
+  // Recovery weeks: honour the LLM's "recovery" labels within the build, else a
+  // fixed cadence. They dip the build, and (for no-race) the sustain block too —
+  // that oscillation IS the repeating build/recover cycle.
   const labelledRecovery = weeks.some(
     (w, i) => i + 1 <= buildEnd && w.phase === "recovery",
   );
-  const isDownWeek = (i: number) =>
-    i < buildEnd && // never suppress the final build week (it must reach peak)
-    (labelledRecovery
+  const recoveryWeek = (i: number) =>
+    labelledRecovery
       ? weeks[i - 1]?.phase === "recovery"
-      : i % VOL.syntheticDownEvery === 0);
+      : i % VOL.syntheticDownEvery === 0;
 
-  const fracByAmbition = VOL.longRunRaceFrac[ambition];
-  const peakLong = Math.min(
-    Math.min(fracByAmbition, VOL.longRunRaceFracCap) * raceKm,
-    VOL.longRunShareOfWeek * peakReachable,
-  );
+  // Long run = a share of the week, capped (for long races only) so it never
+  // exceeds ~75% of race distance (Koop). For sub-marathon distances that
+  // ceiling is irrelevant — you train well beyond race distance — so the weekly
+  // share governs and a 10K plan isn't handed 7 km "long" runs.
+  const shareLong = VOL.longRunShareOfWeek * peakReachable;
+  const peakLong =
+    distKm >= 30 ? Math.min(shareLong, VOL.longRunRaceFracCap * distKm) : shareLong;
 
   return weeks.map((w, idx) => {
     const i = idx + 1;
     let vol: number;
-    if (i > n - taper) {
+    if (taper > 0 && i > n - taper) {
       // Taper: decay from peak to race-week volume.
       const k = i - (n - taper); // 1..taper
       vol = peakReachable * (1 - (1 - VOL.raceWeekMult) * (k / taper));
     } else if (i > buildEnd) {
-      vol = peakReachable; // peak block
+      // Peak block (race) / sustain block (no-race, with recovery cycles).
+      vol =
+        !hasRace && recoveryWeek(i)
+          ? peakReachable * VOL.downWeekMult
+          : peakReachable;
     } else {
       const smooth = start * Math.pow(rate, i);
-      vol = isDownWeek(i) ? smooth * VOL.downWeekMult : smooth;
+      // Never suppress the final build week — it must reach peak.
+      vol = i < buildEnd && recoveryWeek(i) ? smooth * VOL.downWeekMult : smooth;
     }
     const longRun = Math.min(peakLong, VOL.longRunShareOfWeek * vol);
     return {
@@ -338,11 +386,14 @@ export type MacroResult =
   | { ok: false; reason: string };
 
 /**
- * Generate and store the full weekly periodization skeleton for the athlete's
- * goal race. Non-destructive: only writes the plan's macro fields + weeks
- * (never touches detailed workouts, completions, or feedback).
- * Returns { ok: false } when there is no race to periodize toward (the app
- * falls back to a rolling 2-week base block in that case).
+ * Generate and store the full weekly periodization skeleton — for a goal race
+ * (build → peak → taper to race week) or a no-race "general improvement" goal
+ * (repeating build/recovery cycles toward the chosen priority distance). The
+ * volume backbone is built from the reconciled effective weekly volume (survey
+ * self-report until real device data is established). Non-destructive: only
+ * writes the plan's macro fields + weeks (never touches detailed workouts,
+ * completions, or feedback). Returns { ok: false } only when the config isn't
+ * plannable (no race goal and no priority distance).
  */
 export async function buildMacroPlan(userId: string): Promise<MacroResult> {
   const config = getOpenAIConfig();
@@ -351,62 +402,120 @@ export async function buildMacroPlan(userId: string): Promise<MacroResult> {
   }
 
   const training = await getTrainingConfigurationByUserId(userId);
-  if (!training?.raceDate) {
-    return { ok: false, reason: "No race date set." };
+  if (!training || !isPlannableConfiguration(training)) {
+    return { ok: false, reason: "No race or training goal set." };
   }
+  const hasRace = Boolean(training.raceDate);
 
   const today = todayInTimeZone(await getUserTimezone(userId));
   const startDate = mondayOf(today);
-  const raceMonday = mondayOf(training.raceDate);
-  const span = Math.round(
-    (parseUTC(raceMonday).getTime() - parseUTC(startDate).getTime()) /
-      (7 * 86_400_000),
-  );
-  const totalWeeks = Math.min(MAX_WEEKS, span + 1);
-  if (totalWeeks < 2) {
-    return { ok: false, reason: "Race is too close for a multi-week plan." };
+
+  let totalWeeks: number;
+  if (hasRace) {
+    const raceMonday = mondayOf(training.raceDate as string);
+    const span = Math.round(
+      (parseUTC(raceMonday).getTime() - parseUTC(startDate).getTime()) /
+        (7 * 86_400_000),
+    );
+    totalWeeks = Math.min(MAX_WEEKS, span + 1);
+    if (totalWeeks < 2) {
+      return { ok: false, reason: "Race is too close for a multi-week plan." };
+    }
+  } else {
+    totalWeeks = GENERAL_PLAN_WEEKS;
   }
 
-  const [history, currentWeeklyKm] = await Promise.all([
+  // Reconcile the volume the ramp builds from: trust the survey's self-report
+  // until real device data is established (see reconcile.ts). Zone 2 pace is
+  // captured + reconciled now (not yet consumed by the ramp). Both snapshots are
+  // frozen after the plan is built, for audit + future reconciliation.
+  const inputs = await getOnboardingInputsByUserId(userId);
+  const effectivePace = getEffectiveZone2PaceSPerKm({
+    value: inputs?.zone2PaceSPerKm ?? null,
+    source: inputs?.zone2PaceSource ?? null,
+    capturedAt: inputs?.zone2PaceCapturedAt ?? null,
+  });
+  const [history, effectiveVolume] = await Promise.all([
     buildAthleteHistorySummary(userId),
-    getRecentWeeklyVolumeKm(userId),
+    getEffectiveWeeklyVolumeKm(userId, {
+      value: inputs?.weeklyVolumeKm ?? null,
+      source: inputs?.weeklyVolumeKmSource ?? null,
+      capturedAt: inputs?.weeklyVolumeKmCapturedAt ?? null,
+    }),
   ]);
+  const currentWeeklyKm = effectiveVolume.value;
+  const priorityKm = effectiveDistanceKm(training);
+  const ambitionLabel = training.raceAmbition?.replaceAll("_", " ") ?? "finish strong";
   const openai = createOpenAIClient();
+
+  const currentVolumeLine =
+    currentWeeklyKm != null
+      ? `- Current weekly volume: ~${Math.round(currentWeeklyKm)} km/week.`
+      : "- Current weekly volume: unknown (no recent running).";
+  const priorityLabel = priorityKm != null ? `${Math.round(priorityKm)} km` : "their priority distance";
+
+  const raceInstructions = [
+    "You are Ultropic, an expert endurance running coach building a week-by-week periodized plan that ends on race week.",
+    "Use the file_search tool for coaching context, but never mention sources, documents, retrieval, or citations.",
+    `Produce EXACTLY ${totalWeeks} weeks, numbered 1..${totalWeeks}, week ${totalWeeks} being race week.`,
+    "Periodization: build aerobic base first, then 3-week build + 1-week recovery cycles, peak volume about 3-4 weeks before the race, then a 2-3 week taper that ends on race week.",
+    "The weekly volume backbone (target_km) and long run are set deterministically from the race distance and the athlete's stated ambition, ramping safely (~10%/week) from their current volume and peaking well above the race distance — author your phase labels, focus, and coach_note to match a build of that scale (do not down-scale the plan to the athlete's current low mileage). Still provide target_km/long_run_km values consistent with this build.",
+    "If the goal is hilly or trail (an elevation-gain target is set, or the surface is trail), set each week's target_elevation_gain_m (total ascent in metres) to ramp the athlete's weekly vertical from their current level toward race-specific demands — progressive build, peak ~3-4 weeks out, then taper — concentrating the climbing in the long run. For a flat road goal, set target_elevation_gain_m to null.",
+    "Account for Singapore/SEA heat and humidity in load and emphasis, and note that big vertical is hard to find locally (hill repeats, stairs, or treadmill incline may be needed).",
+    "For each week give: phase, target_km (total), long_run_km, target_elevation_gain_m (metres, or null if flat), a short focus (the week's key session/emphasis), and a one-sentence coach_note.",
+    "Return JSON matching the schema. No markdown.",
+  ];
+
+  const generalInstructions = [
+    "You are Ultropic, an expert endurance running coach building a continuous, week-by-week general-fitness plan. The athlete has NO goal race.",
+    "Use the file_search tool for coaching context, but never mention sources, documents, retrieval, or citations.",
+    `Produce EXACTLY ${totalWeeks} weeks, numbered 1..${totalWeeks}. There is no race week and no final taper.`,
+    `Periodization: repeating build + recovery cycles (about 3 weeks building, 1 recovery week), progressively improving fitness toward strong ${priorityLabel} performance. The plan keeps cycling — do NOT taper down at the end.`,
+    "The weekly volume backbone (target_km) and long run are set deterministically from the priority distance and the athlete's ambition, ramping safely (~10%/week) from their current volume to a sustainable peak, then holding with periodic recovery weeks — author your phase labels, focus, and coach_note to match that structure (do not down-scale to the athlete's current low mileage).",
+    "If the athlete's terrain is hilly or trail, work climbing into the cycles; otherwise set target_elevation_gain_m to null.",
+    "Account for Singapore/SEA heat and humidity in load and emphasis.",
+    "For each week give: phase, target_km (total), long_run_km, target_elevation_gain_m (metres, or null if flat), a short focus (the week's key session/emphasis), and a one-sentence coach_note.",
+    "Return JSON matching the schema. No markdown.",
+  ];
+
+  const raceInput = [
+    `Plan start (week 1 Monday): ${startDate}. Today: ${today}.`,
+    "Athlete goal race:",
+    `- Race date: ${training.raceDate}`,
+    `- Distance: ${training.targetDistance ?? "unspecified"} ${training.targetDistanceUnit ?? ""}`,
+    `- Elevation gain: ${training.targetElevationGain ?? "unspecified"} ${training.targetElevationUnit ?? ""}`,
+    `- Target time: ${formatRaceTime(training.targetRaceTimeMinutes)}`,
+    `- Terrain: ${training.targetSurface?.replaceAll("_", " ") ?? "unspecified"}`,
+    `- Ambition: ${ambitionLabel}`,
+    `- Goals: ${training.goalsDescription ?? "unspecified"}`,
+    currentVolumeLine,
+    "",
+    history ? `Recent training:\n${history}` : "No recent training history available.",
+    "",
+    `Return exactly ${totalWeeks} weeks.`,
+  ];
+
+  const generalInput = [
+    `Plan start (week 1 Monday): ${startDate}. Today: ${today}.`,
+    "Athlete goal: general fitness improvement (no specific race).",
+    `- Specialising in: ${priorityLabel}`,
+    `- Ambition for that distance: ${ambitionLabel}`,
+    `- Terrain: ${training.targetSurface?.replaceAll("_", " ") ?? "road"}`,
+    `- Goals: ${training.goalsDescription ?? "general improvement"}`,
+    currentVolumeLine,
+    "",
+    history ? `Recent training:\n${history}` : "No recent training history available.",
+    "",
+    `Return exactly ${totalWeeks} weeks.`,
+  ];
 
   const response = await openai.responses.create({
     model: config.trainingPlanModel,
-    instructions: [
-      "You are Ultropic, an expert endurance running coach building a week-by-week periodized plan that ends on race week.",
-      "Use the file_search tool for coaching context, but never mention sources, documents, retrieval, or citations.",
-      `Produce EXACTLY ${totalWeeks} weeks, numbered 1..${totalWeeks}, week ${totalWeeks} being race week.`,
-      "Periodization: build aerobic base first, then 3-week build + 1-week recovery cycles, peak volume about 3-4 weeks before the race, then a 2-3 week taper that ends on race week.",
-      "The weekly volume backbone (target_km) and long run are set deterministically from the race distance and the athlete's stated ambition, ramping safely (~10%/week) from their current volume and peaking well above the race distance — author your phase labels, focus, and coach_note to match a build of that scale (do not down-scale the plan to the athlete's current low mileage). Still provide target_km/long_run_km values consistent with this build.",
-      "If the goal is hilly or trail (an elevation-gain target is set, or the surface is trail), set each week's target_elevation_gain_m (total ascent in metres) to ramp the athlete's weekly vertical from their current level toward race-specific demands — progressive build, peak ~3-4 weeks out, then taper — concentrating the climbing in the long run. For a flat road goal, set target_elevation_gain_m to null.",
-      "Account for Singapore/SEA heat and humidity in load and emphasis, and note that big vertical is hard to find locally (hill repeats, stairs, or treadmill incline may be needed).",
-      "For each week give: phase, target_km (total), long_run_km, target_elevation_gain_m (metres, or null if flat), a short focus (the week's key session/emphasis), and a one-sentence coach_note.",
-      "Return JSON matching the schema. No markdown.",
-    ].join("\n"),
+    instructions: (hasRace ? raceInstructions : generalInstructions).join("\n"),
     input: [
       {
         role: "user",
-        content: [
-          `Plan start (week 1 Monday): ${startDate}. Today: ${today}.`,
-          "Athlete goal race:",
-          `- Race date: ${training.raceDate}`,
-          `- Distance: ${training.targetDistance ?? "unspecified"} ${training.targetDistanceUnit ?? ""}`,
-          `- Elevation gain: ${training.targetElevationGain ?? "unspecified"} ${training.targetElevationUnit ?? ""}`,
-          `- Target time: ${formatRaceTime(training.targetRaceTimeMinutes)}`,
-          `- Terrain: ${training.targetSurface?.replaceAll("_", " ") ?? "unspecified"}`,
-          `- Ambition: ${training.raceAmbition?.replaceAll("_", " ") ?? "finish strong"}`,
-          `- Goals: ${training.goalsDescription ?? "unspecified"}`,
-          currentWeeklyKm != null
-            ? `- Current weekly volume: ~${Math.round(currentWeeklyKm)} km/week.`
-            : "- Current weekly volume: unknown (no recent running).",
-          "",
-          history ? `Recent training:\n${history}` : "No recent training history available.",
-          "",
-          `Return exactly ${totalWeeks} weeks.`,
-        ].join("\n"),
+        content: (hasRace ? raceInput : generalInput).join("\n"),
       },
     ],
     tools: config.bookVectorStoreId
@@ -466,6 +575,23 @@ export async function buildMacroPlan(userId: string): Promise<MacroResult> {
   const planId = await getOrCreatePlanId(userId);
   await setPlanMacro(planId, startDate, totalWeeks);
   await replacePlanWeeks(planId, userId, ramped);
+
+  // Freeze the value+source+capture-time the plan was actually built from. For a
+  // self-report we keep its original capture time (so staleness is measured from
+  // when the user said it); a device-derived value is captured now.
+  const now = new Date();
+  await freezeReportedMetrics(userId, {
+    weeklyVolumeKm: effectiveVolume.value,
+    weeklyVolumeKmSource: effectiveVolume.source,
+    weeklyVolumeKmCapturedAt:
+      effectiveVolume.source === "device"
+        ? now
+        : (inputs?.weeklyVolumeKmCapturedAt ?? null),
+    zone2PaceSPerKm: effectivePace.value,
+    zone2PaceSource: effectivePace.source,
+    zone2PaceCapturedAt:
+      effectivePace.source === "device" ? now : (inputs?.zone2PaceCapturedAt ?? null),
+  });
 
   return { ok: true, planId, totalWeeks, startDate };
 }
