@@ -554,6 +554,89 @@ test("computeRaceCalendarPlanning — anchor, block, in-block races, conflicts",
   assert.equal(conflict.conflictingAnchors.length, 1, "same-window second A surfaced");
 });
 
+// Distance × surface → methodology routing (pure). The headline correctness of
+// Phase 1: a 5K road runner is no longer coached from Koop.
+test("selectMethodology — distance × surface routing", async () => {
+  const { selectMethodology, methodologyFromTraining } = await import(
+    "@/lib/training-plans/methodology"
+  );
+  const road = (distanceKm: number) =>
+    selectMethodology({ distanceKm, surface: "pavement", isRace: true, gainPerKm: null });
+
+  assert.equal(road(5).bookKey, "pfitzingerFRR", "5K road → FRR");
+  assert.equal(road(10).bookKey, "pfitzingerFRR", "10K road → FRR");
+  assert.equal(road(16).bookKey, "pfitzingerFRR", "15K road → FRR");
+  assert.equal(road(21.1).bookKey, "pfitzingerFRR", "half road → FRR");
+  assert.equal(road(42.2).bookKey, "pfitzingerAM", "marathon road → AM");
+  assert.equal(road(60).bookKey, "koop", "road ultra → Koop");
+  assert.deepEqual(road(60).vectorStoreKeys, ["koop"]);
+  assert.equal(road(60).trailOverlay, 0, "road ultra has no trail overlay");
+
+  // Trail ≥50 → full Koop; <50 → blend (road book + Koop), overlay by surface+vert.
+  const trailUltra = selectMethodology({ distanceKm: 50, surface: "technical_trail", isRace: true, gainPerKm: 40 });
+  assert.equal(trailUltra.bookKey, "koop");
+  assert.equal(trailUltra.trailOverlay, 1);
+
+  const trailHalfRunnable = selectMethodology({ distanceKm: 21.1, surface: "runnable_trail", isRace: true, gainPerKm: 8 });
+  assert.equal(trailHalfRunnable.bookKey, "pfitzingerFRR", "trail half base = FRR");
+  assert.deepEqual(trailHalfRunnable.vectorStoreKeys, ["pfitzingerFRR", "koop"], "blend queries both");
+  assert.equal(trailHalfRunnable.surfaceMode, "trail-blend");
+  assert.equal(trailHalfRunnable.trailOverlay, 0.3, "runnable + low vert = light overlay");
+
+  const trailHalfTechnical = selectMethodology({ distanceKm: 21.1, surface: "technical_trail", isRace: true, gainPerKm: 71 });
+  assert.equal(trailHalfTechnical.trailOverlay, 0.7, "technical + steep = capped heavy overlay");
+
+  // Totality: null distance and null surface never throw.
+  assert.equal(
+    selectMethodology({ distanceKm: null, surface: null, isRace: false, gainPerKm: null }).bookKey,
+    "pfitzingerFRR",
+    "no distance → balanced road default",
+  );
+  assert.equal(
+    selectMethodology({ distanceKm: 10, surface: null, isRace: true, gainPerKm: null }).bookKey,
+    "pfitzingerFRR",
+    "null surface treated as road",
+  );
+
+  // Adapter derives distance (mi→km) + gainPerKm from a config.
+  const m = methodologyFromTraining({
+    targetDistance: 26.2,
+    targetDistanceUnit: "mi",
+    targetSurface: "pavement",
+    raceDate: "2026-12-01",
+    targetElevationGain: null,
+    targetElevationUnit: null,
+    priorityRaceDistanceKm: null,
+  } as never);
+  assert.equal(m.bookKey, "pfitzingerAM", "26.2 mi ≈ 42.2 km → marathon (AM)");
+});
+
+test("resolveVectorStore — fallback + dedup", async () => {
+  const { resolveVectorStore } = await import("@/lib/openai/config");
+  // AM/FRR not provisioned → both fall back to the legacy Koop store.
+  const cfg = {
+    apiKey: "k",
+    trainingPlanModel: "m",
+    bookVectorStoreId: "vs_legacy_koop",
+    bookVectorStores: {
+      koop: "vs_legacy_koop",
+      pfitzingerAM: "vs_legacy_koop",
+      pfitzingerFRR: "vs_legacy_koop",
+    },
+  };
+  assert.deepEqual(
+    resolveVectorStore(cfg, ["pfitzingerFRR", "koop"]),
+    ["vs_legacy_koop"],
+    "unprovisioned FRR falls back to legacy; deduped with koop",
+  );
+  // Once provisioned, the dedicated store is used.
+  const cfg2 = { ...cfg, bookVectorStores: { ...cfg.bookVectorStores, pfitzingerFRR: "vs_frr" } };
+  assert.deepEqual(resolveVectorStore(cfg2, ["pfitzingerFRR", "koop"]), ["vs_frr", "vs_legacy_koop"]);
+  // No stores at all → empty (caller degrades to no retrieval).
+  const cfg3 = { ...cfg, bookVectorStoreId: null, bookVectorStores: { koop: null, pfitzingerAM: null, pfitzingerFRR: null } };
+  assert.deepEqual(resolveVectorStore(cfg3, ["pfitzingerFRR"]), []);
+});
+
 test("racePrep — A/B/C plan levers", async () => {
   const { racePrep } = await import("@/lib/training-plans/race-prep");
   const a = racePrep("A");

@@ -1,8 +1,9 @@
 import { createHash } from "node:crypto";
 
 import { createOpenAIClient } from "@/lib/openai/client";
-import { requireOpenAIConfig } from "@/lib/openai/config";
+import { requireOpenAIConfig, resolveVectorStore } from "@/lib/openai/config";
 import type { TrainingConfiguration } from "@/lib/dashboard/user-settings";
+import { methodologyFromTraining } from "@/lib/training-plans/methodology";
 import type { GeneratedWorkout } from "@/lib/training-plans/store";
 
 const WORKOUT_TYPES = [
@@ -359,11 +360,13 @@ export async function generateWindowWorkouts(values: {
   historySummary?: string | null;
 }) {
   const config = requireOpenAIConfig();
-  if (!config.bookVectorStoreId) {
-    throw new Error("OPENAI_BOOK_VECTOR_STORE_ID is not configured.");
-  }
-
   const { training, startDate, days } = values;
+  // Scope retrieval to the goal's methodology store(s) (distance × surface).
+  const methodology = methodologyFromTraining(training);
+  const storeIds = resolveVectorStore(config, methodology.vectorStoreKeys);
+  if (!storeIds.length) {
+    throw new Error("No book vector store is configured.");
+  }
   const endDate = toDateString(
     addDays(new Date(`${startDate}T00:00:00.000Z`), days - 1),
   );
@@ -426,6 +429,7 @@ export async function generateWindowWorkouts(values: {
         role: "user",
         content: [
           `Create daily workouts from ${startDate} through ${endDate} (${days} days).`,
+          `Methodology: this is a ${methodology.label}. ${methodology.emphasis} Shape the key sessions accordingly.`,
           "",
           availabilityBlock ?? "",
           raceDayNote ?? "",
@@ -445,7 +449,7 @@ export async function generateWindowWorkouts(values: {
     tools: [
       {
         type: "file_search",
-        vector_store_ids: [config.bookVectorStoreId],
+        vector_store_ids: storeIds,
         max_num_results: 8,
       },
     ],
@@ -469,7 +473,7 @@ export async function generateWindowWorkouts(values: {
   const available = enforceAvailability(parsed.workouts, training.availableDays);
   return {
     responseId: response.id,
-    vectorStoreId: config.bookVectorStoreId,
+    vectorStoreId: storeIds[0] ?? null,
     workouts: injectRaceDay(available, training),
   };
 }

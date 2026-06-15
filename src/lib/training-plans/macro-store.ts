@@ -71,12 +71,14 @@ export async function setPlanMacro(
   planId: string,
   startDate: string,
   totalWeeks: number,
+  methodologyBookKey: string | null = null,
 ) {
   await pool.query(
     `UPDATE training_plans
-     SET plan_start_date = $2, total_weeks = $3, updated_at = NOW()
+     SET plan_start_date = $2, total_weeks = $3,
+         methodology_book_key = $4, updated_at = NOW()
      WHERE id = $1`,
-    [planId, startDate, totalWeeks],
+    [planId, startDate, totalWeeks, methodologyBookKey],
   );
 }
 

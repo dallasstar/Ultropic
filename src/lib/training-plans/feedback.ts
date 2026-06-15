@@ -7,14 +7,18 @@ import {
 } from "@/lib/coach/session-format";
 import { addCoachMessage } from "@/lib/coach/store";
 import { stripCitations } from "@/lib/coach/strip-citations";
-import { getUserTimezone } from "@/lib/dashboard/user-settings";
+import {
+  getTrainingConfigurationByUserId,
+  getUserTimezone,
+} from "@/lib/dashboard/user-settings";
 import { pool } from "@/lib/db";
 import { withUserLock } from "@/lib/locks";
 import { createOpenAIClient } from "@/lib/openai/client";
-import { getOpenAIConfig } from "@/lib/openai/config";
+import { getOpenAIConfig, resolveVectorStore } from "@/lib/openai/config";
 import { matchStartToRoute } from "@/lib/routes/match-activity";
 import { loadSessionActual, type SessionActual } from "@/lib/runs/sessions";
 import { shiftDays, todayInTimeZone } from "@/lib/time";
+import { methodologyFromTraining } from "@/lib/training-plans/methodology";
 import type { WorkoutSegment } from "@/lib/training-plans/store";
 
 type PendingRow = {
@@ -152,7 +156,13 @@ async function generatePendingFeedbackLocked(
   options?: { limit?: number },
 ) {
   const config = getOpenAIConfig();
-  if (!config?.bookVectorStoreId) {
+  if (!config) {
+    return 0;
+  }
+  // Scope post-run feedback retrieval to the athlete's methodology store(s).
+  const training = await getTrainingConfigurationByUserId(userId);
+  const storeIds = resolveVectorStore(config, methodologyFromTraining(training).vectorStoreKeys);
+  if (!storeIds.length) {
     return 0;
   }
 
@@ -217,7 +227,7 @@ async function generatePendingFeedbackLocked(
         tools: [
           {
             type: "file_search",
-            vector_store_ids: [config.bookVectorStoreId],
+            vector_store_ids: storeIds,
             max_num_results: 5,
           },
         ],

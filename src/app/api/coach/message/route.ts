@@ -13,11 +13,13 @@ import {
   buildActivityContext,
   buildWorkoutContext,
 } from "@/lib/coach/workout-context";
+import { getTrainingConfigurationByUserId } from "@/lib/dashboard/user-settings";
 import { syncIntervalsData } from "@/lib/intervals/sync";
 import { createOpenAIClient } from "@/lib/openai/client";
-import { getOpenAIConfig } from "@/lib/openai/config";
+import { getOpenAIConfig, resolveVectorStore } from "@/lib/openai/config";
 import { requireSession } from "@/lib/session";
 import { matchCompletedActivities } from "@/lib/training-plans/match-activities";
+import { methodologyFromTraining } from "@/lib/training-plans/methodology";
 
 const COACH_INSTRUCTIONS = [
   "You are Ultropic, the athlete's personal running coach: smart and warm, like a knowledgeable friend who is also a coach.",
@@ -128,7 +130,7 @@ export async function POST(request: Request) {
 
   // Don't persist the user turn yet — only save it once we have a reply, so a
   // failed request never leaves an orphaned question with no answer.
-  const [context, history, workoutContext] = await Promise.all([
+  const [context, history, workoutContext, training] = await Promise.all([
     buildCoachContext(userId),
     getCoachMessages(userId, 20),
     workoutId
@@ -136,6 +138,7 @@ export async function POST(request: Request) {
       : activityId
         ? buildActivityContext(userId, activityId)
         : Promise.resolve(null),
+    getTrainingConfigurationByUserId(userId),
   ]);
 
   const input = [
@@ -147,11 +150,15 @@ export async function POST(request: Request) {
   ];
 
   const openai = createOpenAIClient();
-  const fileSearch = config.bookVectorStoreId
+  const storeIds = resolveVectorStore(
+    config,
+    methodologyFromTraining(training).vectorStoreKeys,
+  );
+  const fileSearch = storeIds.length
     ? [
         {
           type: "file_search" as const,
-          vector_store_ids: [config.bookVectorStoreId],
+          vector_store_ids: storeIds,
           max_num_results: 5,
         },
       ]

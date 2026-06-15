@@ -9,9 +9,10 @@ import {
   type TrainingConfiguration,
 } from "@/lib/dashboard/user-settings";
 import { createOpenAIClient } from "@/lib/openai/client";
-import { getOpenAIConfig } from "@/lib/openai/config";
+import { getOpenAIConfig, resolveVectorStore } from "@/lib/openai/config";
 import { todayInTimeZone } from "@/lib/time";
 import { buildAthleteHistorySummary } from "@/lib/training-plans/history-summary";
+import { methodologyFromTraining } from "@/lib/training-plans/methodology";
 import {
   getEffectiveWeeklyVolumeKm,
   getEffectiveZone2PaceSPerKm,
@@ -433,6 +434,13 @@ async function generateMacroWeeks(opts: {
   const ambitionLabel = training.raceAmbition?.replaceAll("_", " ") ?? "finish strong";
   const openai = createOpenAIClient();
 
+  // Distance × surface → which book frames this plan and which store(s) retrieval
+  // queries. Phase 1: drives store scoping + a framing line only; the
+  // deterministic ramps are unchanged (Phase 2 parameterizes them).
+  const methodology = methodologyFromTraining(training);
+  const storeIds = resolveVectorStore(config, methodology.vectorStoreKeys);
+  const methodologyLine = `Methodology: this is a ${methodology.label}. ${methodology.emphasis} Coach the focus/coach_note in this style; do not copy any literal weekly mileage schedule from references — the weekly volume, long run, and taper are computed for you.`;
+
   const currentVolumeLine =
     currentWeeklyKm != null
       ? `- Current weekly volume: ~${Math.round(currentWeeklyKm)} km/week.`
@@ -442,8 +450,9 @@ async function generateMacroWeeks(opts: {
   const raceInstructions = [
     "You are Ultropic, an expert endurance running coach building a week-by-week periodized plan that ends on race week.",
     "Use the file_search tool for coaching context, but never mention sources, documents, retrieval, or citations.",
+    methodologyLine,
     `Produce EXACTLY ${totalWeeks} weeks, numbered 1..${totalWeeks}, week ${totalWeeks} being race week.`,
-    "Periodization: build aerobic base first, then 3-week build + 1-week recovery cycles, peak volume about 3-4 weeks before the race, then a 2-3 week taper that ends on race week.",
+    "Periodization: build aerobic base first, then progressive build blocks with periodic recovery weeks, peak a few weeks out, then a taper into race week — follow the methodology above for the emphasis of each phase. The exact weekly volume, long run, and taper length are computed for you; author phase labels, focus, and coach_note to match.",
     "The weekly volume backbone (target_km) and long run are set deterministically from the race distance and the athlete's stated ambition, ramping safely (~10%/week) from their current volume and peaking well above the race distance — author your phase labels, focus, and coach_note to match a build of that scale (do not down-scale the plan to the athlete's current low mileage). Still provide target_km/long_run_km values consistent with this build.",
     "If the goal is hilly or trail (an elevation-gain target is set, or the surface is trail), set each week's target_elevation_gain_m (total ascent in metres) to ramp the athlete's weekly vertical from their current level toward race-specific demands — progressive build, peak ~3-4 weeks out, then taper — concentrating the climbing in the long run. For a flat road goal, set target_elevation_gain_m to null.",
     "Account for Singapore/SEA heat and humidity in load and emphasis, and note that big vertical is hard to find locally (hill repeats, stairs, or treadmill incline may be needed).",
@@ -454,6 +463,7 @@ async function generateMacroWeeks(opts: {
   const generalInstructions = [
     "You are Ultropic, an expert endurance running coach building a continuous, week-by-week general-fitness plan. The athlete has NO goal race.",
     "Use the file_search tool for coaching context, but never mention sources, documents, retrieval, or citations.",
+    methodologyLine,
     `Produce EXACTLY ${totalWeeks} weeks, numbered 1..${totalWeeks}. There is no race week and no final taper.`,
     `Periodization: repeating build + recovery cycles (about 3 weeks building, 1 recovery week), progressively improving fitness toward strong ${priorityLabel} performance. The plan keeps cycling — do NOT taper down at the end.`,
     `On the peak week of each cycle (phase "peak"), set the focus to an OPTIONAL time trial / test of the athlete's ${priorityLabel} target distance at goal effort — a self-checkpoint, not a race. Make clear in the focus/coach_note that it is optional.`,
@@ -505,20 +515,18 @@ async function generateMacroWeeks(opts: {
         content: (hasRace ? raceInput : generalInput).join("\n"),
       },
     ],
-    tools: config.bookVectorStoreId
+    tools: storeIds.length
       ? [
           {
             type: "file_search",
-            vector_store_ids: [config.bookVectorStoreId],
+            vector_store_ids: storeIds,
             max_num_results: 6,
           },
         ]
       : undefined,
     // Force the book retrieval (when configured) so the periodization is
-    // grounded in the coaching methodology, not just the model's priors.
-    tool_choice: config.bookVectorStoreId
-      ? { type: "file_search" }
-      : undefined,
+    // grounded in the right book's methodology, not just the model's priors.
+    tool_choice: storeIds.length ? { type: "file_search" } : undefined,
     text: {
       format: {
         type: "json_schema",
@@ -630,7 +638,12 @@ export async function buildMacroPlan(userId: string): Promise<MacroResult> {
   });
 
   const planId = await getOrCreatePlanId(userId);
-  await setPlanMacro(planId, startDate, totalWeeks);
+  await setPlanMacro(
+    planId,
+    startDate,
+    totalWeeks,
+    methodologyFromTraining(training).bookKey,
+  );
   await replacePlanWeeks(planId, userId, ramped);
 
   // Freeze the value+source+capture-time the plan was actually built from. For a
