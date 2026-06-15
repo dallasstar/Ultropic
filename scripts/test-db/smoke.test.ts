@@ -476,6 +476,84 @@ test("survey race survives adding a B/C race", async () => {
   assert.equal(cfg?.goalType, "general", "general after the survey race is cleared");
 });
 
+// The race-calendar planning contract (pure) the coaching sprint will consume.
+test("computeRaceCalendarPlanning — anchor, block, in-block races, conflicts", async () => {
+  const { computeRaceCalendarPlanning } = await import(
+    "@/lib/training-plans/race-calendar"
+  );
+  const today = "2026-06-15"; // a Monday → mondayOf(today) === today
+  let seq = 0;
+  const mk = (over: Record<string, unknown>) => ({
+    raceId: `r${(seq += 1)}`,
+    userId: "u",
+    name: null,
+    raceDate: today,
+    priority: "A",
+    distance: null,
+    distanceUnit: null,
+    elevationGain: null,
+    elevationUnit: null,
+    targetSurface: null,
+    targetTimeMinutes: null,
+    ambition: null,
+    notes: null,
+    status: "planned",
+    completedAt: null,
+    resultTimeMinutes: null,
+    resultDistance: null,
+    ...over,
+  });
+
+  // No A-race → no anchor, no block, but upcoming still lists planned forward.
+  const noA = computeRaceCalendarPlanning(
+    [mk({ priority: "B", raceDate: addUTC(today, 14) }), mk({ priority: "C", raceDate: addUTC(today, 7) })] as never,
+    today,
+  );
+  assert.equal(noA.anchorRace, null);
+  assert.equal(noA.currentBlock, null);
+  assert.equal(noA.upcomingRaces.length, 2);
+  assert.equal(noA.upcomingRaces[0].raceDate, addUTC(today, 7), "sorted soonest first");
+
+  // Anchor + in-block B/C + a later A + a taper-edge B.
+  const anchor = mk({ priority: "A", raceDate: addUTC(today, 90) });
+  const bMid = mk({ priority: "B", raceDate: addUTC(today, 14) });
+  const cEarly = mk({ priority: "C", raceDate: addUTC(today, 7) });
+  const bTaper = mk({ priority: "B", raceDate: addUTC(today, 69) }); // anchor - 21d
+  const bJustOut = mk({ priority: "B", raceDate: addUTC(today, 68) }); // anchor - 22d
+  const aLater = mk({ priority: "A", raceDate: addUTC(today, 120) });
+  const past = mk({ priority: "C", raceDate: addUTC(today, -10), status: "completed" });
+
+  const r = computeRaceCalendarPlanning(
+    [anchor, bMid, cEarly, bTaper, bJustOut, aLater, past] as never,
+    today,
+  );
+  assert.equal(r.anchorRace?.raceId, anchor.raceId, "nearest planned A is the anchor");
+  assert.equal(r.currentBlock?.startDate, today, "block starts mondayOf(today)");
+  assert.equal(r.currentBlock?.endDate, anchor.raceDate, "block ends on the anchor");
+
+  const inIds = r.racesInBlock.map((x) => x.race.raceId).sort();
+  assert.deepEqual(
+    inIds,
+    [bMid.raceId, cEarly.raceId, bTaper.raceId, bJustOut.raceId].sort(),
+    "in-block = non-anchor races within [start,end]; later A excluded",
+  );
+  const find = (id: string) => r.racesInBlock.find((x) => x.race.raceId === id);
+  assert.equal(find(bMid.raceId)?.daysFromAnchor, -76, "signed offset before anchor");
+  assert.equal(find(bTaper.raceId)?.isInTaper, true, "exactly TAPER_WEEKS*7 before → in taper");
+  assert.equal(find(bJustOut.raceId)?.isInTaper, false, "one day earlier → out of taper");
+  assert.equal(find(cEarly.raceId)?.isInTaper, false);
+  assert.equal(find(bMid.raceId)?.prep.injectType, "hard");
+  assert.equal(find(cEarly.raceId)?.prep.injectType, "none");
+  assert.equal(r.conflictingAnchors.length, 0, "a later A is a separate block, not a conflict");
+  assert.ok(r.upcomingRaces.some((x) => x.raceId === aLater.raceId), "later A still in upcoming");
+  assert.ok(!r.upcomingRaces.some((x) => x.raceId === past.raceId), "past/completed not upcoming");
+
+  // Two A-races on the same day → the other is a conflicting anchor.
+  const aSame = mk({ priority: "A", raceDate: addUTC(today, 90) });
+  const conflict = computeRaceCalendarPlanning([anchor, aSame] as never, today);
+  assert.equal(conflict.conflictingAnchors.length, 1, "same-window second A surfaced");
+});
+
 test("racePrep — A/B/C plan levers", async () => {
   const { racePrep } = await import("@/lib/training-plans/race-prep");
   const a = racePrep("A");

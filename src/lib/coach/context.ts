@@ -1,6 +1,7 @@
 import { formatPace } from "@/lib/coach/session-format";
 import { pool } from "@/lib/db";
 import {
+  getRacesByUserId,
   getTrainingConfigurationByUserId,
   getUserProfileByUserId,
 } from "@/lib/dashboard/user-settings";
@@ -8,6 +9,7 @@ import type { ActivityIntervals } from "@/lib/intervals/activity-detail";
 import { todayInTimeZone } from "@/lib/time";
 import { getPlanWeeks } from "@/lib/training-plans/macro-store";
 import { buildAthleteHistorySummary } from "@/lib/training-plans/history-summary";
+import { computeRaceCalendarPlanning } from "@/lib/training-plans/race-calendar";
 import { getLatestTrainingPlanByUserId } from "@/lib/training-plans/store";
 
 type RecentDoneRow = {
@@ -45,13 +47,22 @@ function formatRaceTime(totalMinutes: number | null) {
   return `${h}:${m.toString().padStart(2, "0")}`;
 }
 
+function formatDateShort(date: string) {
+  return new Intl.DateTimeFormat("en", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+    timeZone: "UTC",
+  }).format(new Date(`${date}T00:00:00.000Z`));
+}
+
 /**
  * Compact, token-bounded snapshot of the athlete for the coach's system
  * prompt: who they are, their goal, the week ahead, recent training, and
  * current fitness/recovery.
  */
 export async function buildCoachContext(userId: string): Promise<string> {
-  const [profile, config, plan, history, wellness, weeks, recentDone] =
+  const [profile, config, plan, history, wellness, weeks, recentDone, races] =
     await Promise.all([
       getUserProfileByUserId(userId),
       getTrainingConfigurationByUserId(userId),
@@ -86,6 +97,7 @@ export async function buildCoachContext(userId: string): Promise<string> {
          LIMIT 6`,
         [userId],
       ),
+      getRacesByUserId(userId),
     ]);
 
   const today = todayInTimeZone(profile?.timezone);
@@ -111,6 +123,23 @@ export async function buildCoachContext(userId: string): Promise<string> {
     }
   } else {
     lines.push("Goal: no target race set yet.");
+  }
+
+  // Full race calendar so the coach is aware of B/C races (and any further A's),
+  // not just the anchor. Read-only context — the engine doesn't tailor for B/C
+  // yet (that's the coaching sprint); this just lets chat reference them.
+  const calendar = computeRaceCalendarPlanning(races, today);
+  const extra = calendar.upcomingRaces.filter(
+    (r) => r.raceId !== calendar.anchorRace?.raceId,
+  );
+  if (extra.length > 0) {
+    const items = calendar.upcomingRaces.slice(0, 6).map((r) => {
+      const when = formatDateShort(r.raceDate);
+      return `${r.priority} ${when}${r.name ? ` (${r.name})` : ""}`;
+    });
+    lines.push(
+      `Race calendar — ${items.join("; ")}. A = goal race (drives the plan), B = sharpen & race, C = hard session / fun run. Plan tailoring for B/C is not live yet.`,
+    );
   }
 
   if (plan?.workouts.length) {
