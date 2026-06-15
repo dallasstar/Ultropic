@@ -34,6 +34,12 @@ export type Methodology = {
    * yet consumed by the ramp.
    */
   trailOverlay: number;
+  /**
+   * Distance-specific taper length in weeks, consumed by applyVolumeRamp (Phase
+   * 2). FRR 5K–half ≈ 2, AM marathon ≈ 3, ultra ≈ 4. Only applied for race goals
+   * (general/no-race plans don't taper). Falls back to TAPER_WEEKS in the ramp.
+   */
+  taperWeeks: number;
 };
 
 const TRAIL = new Set(["technical_trail", "runnable_trail"]);
@@ -42,6 +48,7 @@ function roadBookForDistance(distanceKm: number): {
   bookKey: BookKey;
   label: string;
   emphasis: string;
+  taperWeeks: number;
 } {
   if (distanceKm <= 6) {
     return {
@@ -49,6 +56,7 @@ function roadBookForDistance(distanceKm: number): {
       label: "5K (Faster Road Racing)",
       emphasis:
         "VO2max-primary: short VO2max intervals + speed, supported by lactate-threshold work and easy aerobic volume.",
+      taperWeeks: 2,
     };
   }
   if (distanceKm <= 12) {
@@ -57,6 +65,7 @@ function roadBookForDistance(distanceKm: number): {
       label: "8K–10K (Faster Road Racing)",
       emphasis:
         "Balanced VO2max + lactate-threshold work, with tune-up races and easy aerobic volume.",
+      taperWeeks: 2,
     };
   }
   if (distanceKm <= 18) {
@@ -65,6 +74,7 @@ function roadBookForDistance(distanceKm: number): {
       label: "15K–10 mile (Faster Road Racing)",
       emphasis:
         "Lactate-threshold-primary tempo work with VO2max support and progressively longer long runs.",
+      taperWeeks: 2,
     };
   }
   if (distanceKm < 42) {
@@ -73,6 +83,7 @@ function roadBookForDistance(distanceKm: number): {
       label: "half marathon (Faster Road Racing)",
       emphasis:
         "Lactate-threshold and endurance co-primary: tempo runs, long runs toward 16+ miles, some VO2max sharpening.",
+      taperWeeks: 2,
     };
   }
   if (distanceKm <= 46) {
@@ -81,6 +92,7 @@ function roadBookForDistance(distanceKm: number): {
       label: "marathon (Advanced Marathoning)",
       emphasis:
         "Marathon-pace long runs, lactate-threshold tempo runs, and medium-long runs to build glycogen and fatigue resistance.",
+      taperWeeks: 3,
     };
   }
   return {
@@ -88,6 +100,7 @@ function roadBookForDistance(distanceKm: number): {
     label: "road ultra (Koop, road-adapted)",
     emphasis:
       "Ultra periodization with road pacing: general-to-specific endurance, big long runs, no vertical or technical work.",
+    taperWeeks: 4,
   };
 }
 
@@ -120,6 +133,7 @@ export function selectMethodology(params: {
         "Balanced endurance, lactate-threshold, and VO2max work across the week (no specific race).",
       surfaceMode: "road",
       trailOverlay: 0,
+      taperWeeks: 2,
     };
   }
 
@@ -135,6 +149,7 @@ export function selectMethodology(params: {
           "Koop ultra: race-specific vertical and terrain, big back-to-back long runs, power-hiking, fuelling/gut training, effort-based climbing.",
         surfaceMode: "trail",
         trailOverlay: 1,
+        taperWeeks: 4,
       };
     }
     // Sub-50K trail → road engine for the distance + a Koop vert/terrain overlay
@@ -150,6 +165,7 @@ export function selectMethodology(params: {
       emphasis: `${road.emphasis} Overlay race-like terrain on the long runs, race-specific climbing (vertical is set for you), and ${surface === "technical_trail" ? "technical descents, footwork, and effort-based climbing" : "hilly long runs with effort on the bigger climbs"}.`,
       surfaceMode: "trail-blend",
       trailOverlay: overlay,
+      taperWeeks: road.taperWeeks,
     };
   }
 
@@ -162,6 +178,7 @@ export function selectMethodology(params: {
     emphasis: road.emphasis,
     surfaceMode: "road",
     trailOverlay: 0,
+    taperWeeks: road.taperWeeks,
   };
 }
 

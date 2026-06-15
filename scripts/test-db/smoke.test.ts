@@ -572,6 +572,12 @@ test("selectMethodology — distance × surface routing", async () => {
   assert.deepEqual(road(60).vectorStoreKeys, ["koop"]);
   assert.equal(road(60).trailOverlay, 0, "road ultra has no trail overlay");
 
+  // Distance-specific taper length (Phase 2).
+  assert.equal(road(5).taperWeeks, 2, "5K taper 2 wks");
+  assert.equal(road(21.1).taperWeeks, 2, "half taper 2 wks");
+  assert.equal(road(42.2).taperWeeks, 3, "marathon taper 3 wks");
+  assert.equal(road(60).taperWeeks, 4, "road ultra taper 4 wks");
+
   // Trail ≥50 → full Koop; <50 → blend (road book + Koop), overlay by surface+vert.
   const trailUltra = selectMethodology({ distanceKm: 50, surface: "technical_trail", isRace: true, gainPerKm: 40 });
   assert.equal(trailUltra.bookKey, "koop");
@@ -635,6 +641,65 @@ test("resolveVectorStore — fallback + dedup", async () => {
   // No stores at all → empty (caller degrades to no retrieval).
   const cfg3 = { ...cfg, bookVectorStoreId: null, bookVectorStores: { koop: null, pfitzingerAM: null, pfitzingerFRR: null } };
   assert.deepEqual(resolveVectorStore(cfg3, ["pfitzingerFRR"]), []);
+});
+
+// The taper length now flows from the methodology into the deterministic ramp.
+test("applyVolumeRamp — methodology taper length changes the ramp", async () => {
+  const { applyVolumeRamp } = await import("@/lib/training-plans/generate-macro");
+  const base = "2026-01-05";
+  const weeks = Array.from({ length: 16 }, (_, i) => ({
+    weekNumber: i + 1,
+    startDate: addUTC(base, i * 7),
+    phase: "build",
+    targetKm: null,
+    longRunKm: null,
+    targetElevationGainM: null,
+    focus: null,
+    coachNote: null,
+  }));
+  const t = {
+    raceDate: "2026-12-01",
+    targetDistance: 42.2,
+    targetDistanceUnit: "km",
+    priorityRaceDistanceKm: null,
+    raceAmbition: "finish_strong",
+  } as never;
+
+  const r2 = applyVolumeRamp(weeks as never, t, 50, 2);
+  const r3 = applyVolumeRamp(weeks as never, t, 50, 3);
+  const n = 16;
+  // 3rd-from-last week: at peak under a 2-week taper, already easing under 3.
+  assert.ok(
+    (r3[n - 3].targetKm ?? 0) < (r2[n - 3].targetKm ?? 0),
+    "a longer taper reduces the antepenultimate week",
+  );
+  // Race week is well below peak in both.
+  const peak2 = Math.max(...r2.map((w) => w.targetKm ?? 0));
+  assert.ok((r2[n - 1].targetKm ?? 0) < peak2 * 0.6, "race week is well below peak");
+});
+
+test("paceZones — Riegel from race seed; offsets from Zone-2", async () => {
+  const { paceZones } = await import("@/lib/training-plans/generate-zones");
+  // 20:00 5K → 240 s/km race pace.
+  const z = paceZones({ raceTimeMinutes: 20, raceDistanceKm: 5, zone2SecPerKm: null });
+  assert.equal(z?.confidence, "high");
+  assert.ok(z!.vo2SecPerKm < z!.thresholdSecPerKm, "VO2max faster than LT");
+  assert.ok(z!.thresholdSecPerKm < z!.marathonSecPerKm, "LT faster than MP");
+  assert.ok(z!.marathonSecPerKm < z!.easySecPerKm, "MP faster than easy");
+  assert.ok(
+    z!.thresholdSecPerKm > 240 && z!.thresholdSecPerKm < 280,
+    "LT ~4:10–4:40 for a 20-min 5K",
+  );
+  // Zone-2-only seed → low confidence, easy == seed.
+  const z2 = paceZones({ raceTimeMinutes: null, raceDistanceKm: null, zone2SecPerKm: 360 });
+  assert.equal(z2?.confidence, "low");
+  assert.equal(z2!.easySecPerKm, 360);
+  assert.ok(z2!.thresholdSecPerKm < 360, "LT faster than easy");
+  // No seed → null (effort-based only).
+  assert.equal(
+    paceZones({ raceTimeMinutes: null, raceDistanceKm: null, zone2SecPerKm: null }),
+    null,
+  );
 });
 
 test("racePrep — A/B/C plan levers", async () => {

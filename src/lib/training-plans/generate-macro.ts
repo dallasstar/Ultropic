@@ -269,10 +269,11 @@ function interpAnchor<T extends { km: number }>(
  * since there's no race to peak for. Must run BEFORE applyVertRamp, which keys
  * its per-week climbing off target_km.
  */
-function applyVolumeRamp(
+export function applyVolumeRamp(
   weeks: PlanWeekInput[],
   t: TrainingConfiguration,
   currentWeeklyKm: number | null,
+  taperWeeks: number = TAPER_WEEKS,
 ): PlanWeekInput[] {
   const distKm = effectiveDistanceKm(t);
   const n = weeks.length;
@@ -300,7 +301,9 @@ function applyVolumeRamp(
   let taper: number;
   let buildEnd: number;
   if (hasRace) {
-    taper = Math.max(1, Math.min(VOL.taperWeeks, n - 3));
+    // Distance-specific taper from the methodology (FRR ~2, AM ~3, ultra ~4),
+    // clamped so a short plan still leaves room for build/peak.
+    taper = Math.max(1, Math.min(taperWeeks, n - 3));
     let peakBlock = Math.round(interpAnchor(VOL.peakBlockAnchors, distKm, (a) => a.wk));
     if (ambition === "personal_best") peakBlock += VOL.pbPeakBlockBonus;
     peakBlock = Math.max(1, Math.min(peakBlock, n - taper - 1));
@@ -440,6 +443,9 @@ async function generateMacroWeeks(opts: {
   const methodology = methodologyFromTraining(training);
   const storeIds = resolveVectorStore(config, methodology.vectorStoreKeys);
   const methodologyLine = `Methodology: this is a ${methodology.label}. ${methodology.emphasis} Coach the focus/coach_note in this style; do not copy any literal weekly mileage schedule from references — the weekly volume, long run, and taper are computed for you.`;
+  // The taper the ramp will ACTUALLY apply (same clamp as applyVolumeRamp), so
+  // the prompt can never claim a longer taper than a short plan leaves room for.
+  const effectiveTaperWeeks = Math.max(1, Math.min(methodology.taperWeeks, totalWeeks - 3));
 
   const currentVolumeLine =
     currentWeeklyKm != null
@@ -452,7 +458,7 @@ async function generateMacroWeeks(opts: {
     "Use the file_search tool for coaching context, but never mention sources, documents, retrieval, or citations.",
     methodologyLine,
     `Produce EXACTLY ${totalWeeks} weeks, numbered 1..${totalWeeks}, week ${totalWeeks} being race week.`,
-    "Periodization: build aerobic base first, then progressive build blocks with periodic recovery weeks, peak a few weeks out, then a taper into race week — follow the methodology above for the emphasis of each phase. The exact weekly volume, long run, and taper length are computed for you; author phase labels, focus, and coach_note to match.",
+    `Periodization: build aerobic base first, then progressive build blocks with periodic recovery weeks, peak a few weeks out, then a ${effectiveTaperWeeks}-week taper into race week — follow the methodology above for the emphasis of each phase. The exact weekly volume, long run, and taper length are computed for you; author phase labels, focus, and coach_note to match.`,
     "The weekly volume backbone (target_km) and long run are set deterministically from the race distance and the athlete's stated ambition, ramping safely (~10%/week) from their current volume and peaking well above the race distance — author your phase labels, focus, and coach_note to match a build of that scale (do not down-scale the plan to the athlete's current low mileage). Still provide target_km/long_run_km values consistent with this build.",
     "If the goal is hilly or trail (an elevation-gain target is set, or the surface is trail), set each week's target_elevation_gain_m (total ascent in metres) to ramp the athlete's weekly vertical from their current level toward race-specific demands — progressive build, peak ~3-4 weeks out, then taper — concentrating the climbing in the long run. For a flat road goal, set target_elevation_gain_m to null.",
     "Account for Singapore/SEA heat and humidity in load and emphasis, and note that big vertical is hard to find locally (hill repeats, stairs, or treadmill incline may be needed).",
@@ -560,7 +566,12 @@ async function generateMacroWeeks(opts: {
     coachNote: typeof w.coach_note === "string" ? w.coach_note.trim() : null,
   }));
 
-  const volRamped = applyVolumeRamp(weeks, training, currentWeeklyKm);
+  const volRamped = applyVolumeRamp(
+    weeks,
+    training,
+    currentWeeklyKm,
+    methodology.taperWeeks,
+  );
   return applyVertRamp(volRamped, training);
 }
 

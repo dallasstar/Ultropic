@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { createOpenAIClient } from "@/lib/openai/client";
 import { requireOpenAIConfig, resolveVectorStore } from "@/lib/openai/config";
 import type { TrainingConfiguration } from "@/lib/dashboard/user-settings";
+import { paceZones, formatPaceSecPerKm } from "@/lib/training-plans/generate-zones";
 import { methodologyFromTraining } from "@/lib/training-plans/methodology";
 import type { GeneratedWorkout } from "@/lib/training-plans/store";
 
@@ -367,6 +368,23 @@ export async function generateWindowWorkouts(values: {
   if (!storeIds.length) {
     throw new Error("No book vector store is configured.");
   }
+
+  // Concrete training paces derived from the race target (or reconciled Zone-2
+  // pace), so quality sessions get real targets instead of guessed ones.
+  const raceKm =
+    training.raceDate && training.targetDistance != null
+      ? training.targetDistanceUnit === "mi"
+        ? training.targetDistance * 1.609344
+        : training.targetDistance
+      : null;
+  const zones = paceZones({
+    raceTimeMinutes: training.raceDate ? training.targetRaceTimeMinutes : null,
+    raceDistanceKm: raceKm,
+    zone2SecPerKm: training.reportedZone2PaceSPerKm,
+  });
+  const paceLine = zones
+    ? `Target paces (min/km) — easy ${formatPaceSecPerKm(zones.easySecPerKm)}, lactate-threshold/tempo ${formatPaceSecPerKm(zones.thresholdSecPerKm)}, VO2max ${formatPaceSecPerKm(zones.vo2SecPerKm)}, marathon-pace ${formatPaceSecPerKm(zones.marathonSecPerKm)}. Prescribe the matching session types at these paces (tight ranges around them).${zones.confidence === "low" ? " These are estimated from the athlete's easy pace — treat as approximate and lean on effort/HR for the hardest reps." : ""}`
+    : null;
   const endDate = toDateString(
     addDays(new Date(`${startDate}T00:00:00.000Z`), days - 1),
   );
@@ -430,6 +448,7 @@ export async function generateWindowWorkouts(values: {
         content: [
           `Create daily workouts from ${startDate} through ${endDate} (${days} days).`,
           `Methodology: this is a ${methodology.label}. ${methodology.emphasis} Shape the key sessions accordingly.`,
+          paceLine ?? "",
           "",
           availabilityBlock ?? "",
           raceDayNote ?? "",
