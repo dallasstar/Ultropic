@@ -21,11 +21,10 @@ export default async function AppLayout({
 }) {
   const session = await requireSession();
 
-  // New users must finish the guided onboarding before reaching the app.
+  // Onboarding is non-blocking: new users land in the app immediately and are
+  // guided by the progressive nudge (rendered by AppShell when not yet done).
   const profile = await getUserProfileByUserId(session.user.id);
-  if (!profile?.onboardingCompleted) {
-    redirect("/onboarding");
-  }
+  const onboardingCompleted = profile?.onboardingCompleted ?? false;
 
   // Billing gate: also starts the trial clock on first touch. Exempt / active /
   // within-trial users pass; expired/canceled are sent to the paywall.
@@ -56,6 +55,7 @@ export default async function AppLayout({
       weekLabel="In training"
       trialStatus={entitlement.status}
       trialDaysLeft={entitlement.daysLeftInTrial}
+      onboardingCompleted={onboardingCompleted}
       initialMessages={initialMessages}
     >
       {children}

@@ -11,6 +11,7 @@ import type { RaceInfo } from "@/lib/training-plans/views";
 
 import CoachPanel from "./coach-panel";
 import { CoachPanelProvider, type Msg } from "./coach-panel-context";
+import OnboardingNudge from "./onboarding-nudge";
 
 export function UltropicMark({ size = 30 }: { size?: number }) {
   return (
@@ -57,6 +58,7 @@ export default function AppShell({
   weekLabel,
   trialStatus,
   trialDaysLeft,
+  onboardingCompleted = true,
   initialMessages,
   children,
 }: {
@@ -65,6 +67,7 @@ export default function AppShell({
   weekLabel: string;
   trialStatus?: EntitlementStatus;
   trialDaysLeft?: number | null;
+  onboardingCompleted?: boolean;
   initialMessages: Msg[];
   children: React.ReactNode;
 }) {
@@ -174,6 +177,7 @@ export default function AppShell({
       </header>
 
       <main className="app-main">
+        <OnboardingNudge show={!onboardingCompleted} />
         {showTrialBanner ? (
           <div className={trialUrgent ? "trial-banner urgent" : "trial-banner"}>
             <span className="trial-msg">
