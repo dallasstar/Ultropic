@@ -11,6 +11,7 @@ import type { RaceInfo } from "@/lib/training-plans/views";
 
 import CoachPanel from "./coach-panel";
 import { CoachPanelProvider, type Msg } from "./coach-panel-context";
+import OnboardingModal from "./onboarding-modal";
 import OnboardingNudge from "./onboarding-nudge";
 
 export function UltropicMark({ size = 30 }: { size?: number }) {
@@ -59,6 +60,7 @@ export default function AppShell({
   trialStatus,
   trialDaysLeft,
   onboardingCompleted = true,
+  intervalsConnected = false,
   initialMessages,
   children,
 }: {
@@ -68,6 +70,7 @@ export default function AppShell({
   trialStatus?: EntitlementStatus;
   trialDaysLeft?: number | null;
   onboardingCompleted?: boolean;
+  intervalsConnected?: boolean;
   initialMessages: Msg[];
   children: React.ReactNode;
 }) {
@@ -76,6 +79,7 @@ export default function AppShell({
   const [isSigningOut, setIsSigningOut] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
   const [upgrading, setUpgrading] = useState(false);
+  const [surveyOpen, setSurveyOpen] = useState(false);
   const closeMore = () => setMoreOpen(false);
 
   async function handleUpgrade() {
@@ -177,7 +181,10 @@ export default function AppShell({
       </header>
 
       <main className="app-main">
-        <OnboardingNudge show={!onboardingCompleted} />
+        <OnboardingNudge
+          show={!onboardingCompleted}
+          onStart={() => setSurveyOpen(true)}
+        />
         {showTrialBanner ? (
           <div className={trialUrgent ? "trial-banner urgent" : "trial-banner"}>
             <span className="trial-msg">
@@ -273,6 +280,12 @@ export default function AppShell({
           </div>
         </div>
       ) : null}
+
+      <OnboardingModal
+        open={surveyOpen}
+        onClose={() => setSurveyOpen(false)}
+        intervalsConnected={intervalsConnected}
+      />
 
       <CoachPanel />
     </div>

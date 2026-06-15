@@ -5,6 +5,7 @@ import { sendWelcomeIfNeeded } from "@/lib/billing/emails";
 import { getEntitlement } from "@/lib/billing/entitlement";
 import { getCoachMessages } from "@/lib/coach/store";
 import { getUserProfileByUserId } from "@/lib/dashboard/user-settings";
+import { getConnectionByUserId } from "@/lib/intervals/connections";
 import { syncIntervalsData } from "@/lib/intervals/sync";
 import { requireSession } from "@/lib/session";
 import { generatePendingFeedback } from "@/lib/training-plans/feedback";
@@ -33,9 +34,10 @@ export default async function AppLayout({
     redirect("/subscribe");
   }
 
-  const [raceInfo, initialMessages] = await Promise.all([
+  const [raceInfo, initialMessages, intervalsConnection] = await Promise.all([
     getRaceInfo(session.user.id),
     getCoachMessages(session.user.id),
+    getConnectionByUserId(session.user.id),
   ]);
 
   // Background refresh across the whole app: pull Intervals history (throttled),
@@ -56,6 +58,7 @@ export default async function AppLayout({
       trialStatus={entitlement.status}
       trialDaysLeft={entitlement.daysLeftInTrial}
       onboardingCompleted={onboardingCompleted}
+      intervalsConnected={Boolean(intervalsConnection)}
       initialMessages={initialMessages}
     >
       {children}

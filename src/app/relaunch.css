@@ -2501,8 +2501,10 @@
 }
 .ob-nudge-cta {
   background: var(--u-teal);
+  border: 0;
   border-radius: 9px;
   color: #fff;
+  cursor: pointer;
   flex: none;
   font-size: 14px;
   font-weight: 500;
@@ -2540,6 +2542,196 @@
     order: 3;
     text-align: center;
   }
+}
+
+/* ===================== Onboarding survey modal ===================== */
+.ob-modal-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  background: rgba(20, 20, 30, 0.5);
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  overflow: auto;
+  padding: 40px 16px;
+}
+.ob-modal {
+  background: #fff;
+  border-radius: 16px;
+  box-shadow: 0 24px 60px rgba(23, 23, 40, 0.18);
+  max-width: 460px;
+  padding: 20px 22px;
+  width: 100%;
+}
+.ob-modal-head {
+  align-items: center;
+  display: flex;
+}
+.ob-modal-title {
+  font-size: 17px;
+  font-weight: 500;
+}
+.ob-modal-x {
+  background: transparent;
+  border: 0;
+  color: var(--u-t3);
+  cursor: pointer;
+  font-size: 15px;
+  margin-left: auto;
+}
+.ob-modal-sub {
+  color: var(--u-t3);
+  font-size: 12.5px;
+  margin: 2px 0 16px;
+}
+.ob-q {
+  color: var(--u-t1);
+  display: block;
+  font-size: 13px;
+  font-weight: 500;
+  margin-bottom: 14px;
+}
+.ob-modal input,
+.ob-modal select {
+  background: #fff;
+  border: 1px solid var(--u-border);
+  border-radius: 9px;
+  color: var(--u-t1);
+  font: inherit;
+  font-size: 13.5px;
+  margin-top: 6px;
+  outline: none;
+  padding: 9px 11px;
+  width: 100%;
+}
+.ob-modal input:focus,
+.ob-modal select:focus {
+  border-color: var(--u-teal);
+  box-shadow: 0 0 0 3px var(--u-teal-bg);
+}
+.ob-inline {
+  align-items: center;
+  display: flex;
+  gap: 8px;
+  margin-top: 6px;
+}
+.ob-inline input {
+  margin-top: 0;
+  width: 90px;
+}
+.ob-unit {
+  color: var(--u-t3);
+  font-size: 12.5px;
+  font-weight: 400;
+}
+.ob-note {
+  color: var(--u-t2);
+  display: block;
+  font-size: 12.5px;
+  font-weight: 400;
+  margin-top: 6px;
+}
+.ob-chip {
+  background: var(--u-teal-bg);
+  border: 0.5px solid var(--u-teal-border);
+  border-radius: 999px;
+  color: var(--u-teal);
+  cursor: pointer;
+  font-size: 11px;
+  margin-left: 8px;
+  opacity: 0.55;
+  padding: 3px 9px;
+}
+.ob-chip.on {
+  opacity: 1;
+}
+.ob-fromdevice {
+  white-space: nowrap;
+}
+.ob-days {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+.ob-day {
+  background: #fff;
+  border: 0.5px solid var(--u-border);
+  border-radius: 999px;
+  color: var(--u-t2);
+  cursor: pointer;
+  font-size: 12.5px;
+  font-weight: 400;
+  padding: 6px 11px;
+}
+.ob-day.on {
+  background: var(--u-teal);
+  border-color: var(--u-teal);
+  color: #fff;
+}
+.ob-goals {
+  display: grid;
+  gap: 8px;
+  grid-template-columns: 1fr 1fr;
+  margin-top: 8px;
+}
+.ob-goal {
+  background: #fff;
+  border: 0.5px solid var(--u-border);
+  border-radius: 9px;
+  color: var(--u-t2);
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 400;
+  padding: 11px 10px;
+}
+.ob-goal.on {
+  background: var(--u-teal-bg);
+  border: 1.5px solid var(--u-teal);
+  color: var(--u-teal);
+  font-weight: 500;
+}
+.ob-race {
+  border-top: 1px solid var(--u-border);
+  margin-bottom: 8px;
+  padding-top: 14px;
+}
+.ob-modal-err {
+  color: var(--u-red);
+  font-size: 12.5px;
+  margin: 0 0 10px;
+}
+.ob-modal-foot {
+  align-items: center;
+  border-top: 1px solid var(--u-border);
+  display: flex;
+  gap: 10px;
+  margin-top: 4px;
+  padding-top: 14px;
+}
+.ob-modal-skip {
+  background: transparent;
+  border: 0.5px solid var(--u-border);
+  border-radius: 9px;
+  color: var(--u-t2);
+  cursor: pointer;
+  font-size: 13px;
+  padding: 9px 13px;
+}
+.ob-modal-go {
+  background: var(--u-teal);
+  border: 0;
+  border-radius: 9px;
+  color: #fff;
+  cursor: pointer;
+  font-size: 14px;
+  font-weight: 500;
+  margin-left: auto;
+  padding: 10px 18px;
+}
+.ob-modal-go:disabled {
+  opacity: 0.7;
 }
 
 /* ===================== Billing: trial banner ===================== */

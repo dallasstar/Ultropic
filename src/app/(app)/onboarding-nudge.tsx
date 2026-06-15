@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import { useSyncExternalStore } from "react";
 
 const DISMISS_KEY = "ultropic-onboarding-nudge-dismissed";
@@ -26,7 +25,13 @@ function isSnoozed() {
 // Large, warm, always-on invitation shown at the top of every app page until the
 // athlete has set up their plan. Server-gated on onboardingCompleted (a finished
 // user never sees it); "Later" snoozes it for a day on this device.
-export default function OnboardingNudge({ show }: { show: boolean }) {
+export default function OnboardingNudge({
+  show,
+  onStart,
+}: {
+  show: boolean;
+  onStart: () => void;
+}) {
   const snoozed = useSyncExternalStore(subscribe, isSnoozed, () => false);
   if (!show || snoozed) return null;
 
@@ -48,9 +53,9 @@ export default function OnboardingNudge({ show }: { show: boolean }) {
         </div>
         <div className="ob-nudge-sub">About 3 minutes · no device needed yet</div>
       </div>
-      <Link className="ob-nudge-cta" href="/onboarding">
+      <button className="ob-nudge-cta" onClick={onStart} type="button">
         Build my plan →
-      </Link>
+      </button>
       <button className="ob-nudge-x" onClick={snooze} type="button" aria-label="Remind me later">
         ✕
       </button>
