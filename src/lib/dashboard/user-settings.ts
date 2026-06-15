@@ -16,6 +16,9 @@ export type UserProfile = {
   updatedAt: Date;
 };
 
+export type MetricSource = "self_reported" | "device";
+export type GoalType = "general" | "race";
+
 export type TrainingConfiguration = {
   userId: string;
   goalsDescription: string | null;
@@ -27,6 +30,18 @@ export type TrainingConfiguration = {
   targetSurface: "technical_trail" | "runnable_trail" | "pavement" | null;
   raceAmbition: "finish" | "finish_strong" | "personal_best" | null;
   raceDate: string | null;
+  // Progressive-onboarding survey fields (migration 024). goalType drives the
+  // no-race "general improvement" path, which specialises on priorityRaceDistanceKm.
+  goalType: GoalType | null;
+  priorityRaceDistanceKm: number | null;
+  availableDays: string[] | null;
+  // Frozen-at-plan-creation snapshot the volume/pace ramps were built from.
+  reportedWeeklyVolumeKm: number | null;
+  reportedWeeklyVolumeKmSource: MetricSource | null;
+  reportedWeeklyVolumeKmCapturedAt: Date | null;
+  reportedZone2PaceSPerKm: number | null;
+  reportedZone2PaceSource: MetricSource | null;
+  reportedZone2PaceCapturedAt: Date | null;
   createdAt: Date;
   updatedAt: Date;
 };
@@ -55,6 +70,15 @@ type TrainingConfigurationRow = {
   target_surface: "technical_trail" | "runnable_trail" | "pavement" | null;
   race_ambition: "finish" | "finish_strong" | "personal_best" | null;
   race_date: string | Date | null;
+  goal_type: GoalType | null;
+  priority_race_distance_km: string | null;
+  available_days: string[] | null;
+  reported_weekly_volume_km: string | null;
+  reported_weekly_volume_km_source: MetricSource | null;
+  reported_weekly_volume_km_captured_at: Date | null;
+  reported_zone2_pace_s_per_km: number | null;
+  reported_zone2_pace_source: MetricSource | null;
+  reported_zone2_pace_captured_at: Date | null;
   created_at: Date;
   updated_at: Date;
 };
@@ -101,6 +125,15 @@ function mapTrainingConfiguration(
       row.race_date instanceof Date
         ? row.race_date.toISOString().slice(0, 10)
         : row.race_date,
+    goalType: row.goal_type,
+    priorityRaceDistanceKm: numOrNull(row.priority_race_distance_km),
+    availableDays: row.available_days,
+    reportedWeeklyVolumeKm: numOrNull(row.reported_weekly_volume_km),
+    reportedWeeklyVolumeKmSource: row.reported_weekly_volume_km_source,
+    reportedWeeklyVolumeKmCapturedAt: row.reported_weekly_volume_km_captured_at,
+    reportedZone2PaceSPerKm: row.reported_zone2_pace_s_per_km,
+    reportedZone2PaceSource: row.reported_zone2_pace_source,
+    reportedZone2PaceCapturedAt: row.reported_zone2_pace_captured_at,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
@@ -198,6 +231,15 @@ export async function getTrainingConfigurationByUserId(userId: string) {
        target_surface,
        race_ambition,
        race_date,
+       goal_type,
+       priority_race_distance_km,
+       available_days,
+       reported_weekly_volume_km,
+       reported_weekly_volume_km_source,
+       reported_weekly_volume_km_captured_at,
+       reported_zone2_pace_s_per_km,
+       reported_zone2_pace_source,
+       reported_zone2_pace_captured_at,
        created_at,
        updated_at
      FROM training_configurations
@@ -261,6 +303,15 @@ export async function upsertTrainingConfiguration(
        target_surface,
        race_ambition,
        race_date,
+       goal_type,
+       priority_race_distance_km,
+       available_days,
+       reported_weekly_volume_km,
+       reported_weekly_volume_km_source,
+       reported_weekly_volume_km_captured_at,
+       reported_zone2_pace_s_per_km,
+       reported_zone2_pace_source,
+       reported_zone2_pace_captured_at,
        created_at,
        updated_at`,
     [
@@ -314,5 +365,238 @@ export function isTrainingConfigurationComplete(training: {
       training.targetSurface &&
       training.raceAmbition &&
       training.raceDate,
+  );
+}
+
+// --- Progressive onboarding: survey capture + frozen reported metrics --------
+
+type Surface = "technical_trail" | "runnable_trail" | "pavement";
+type Ambition = "finish" | "finish_strong" | "personal_best";
+
+export type OnboardingInputs = {
+  userId: string;
+  goalType: GoalType | null;
+  priorityRaceDistanceKm: number | null;
+  ambition: Ambition | null;
+  availableDays: string[];
+  weeklyVolumeKm: number | null;
+  weeklyVolumeKmCapturedAt: Date | null;
+  weeklyVolumeKmSource: MetricSource | null;
+  zone2PaceSPerKm: number | null;
+  zone2PaceCapturedAt: Date | null;
+  zone2PaceSource: MetricSource | null;
+  upcomingRaceDistanceKm: number | null;
+  upcomingRaceElevationGainM: number | null;
+  upcomingRaceSurface: Surface | null;
+  upcomingRaceTargetTimeMinutes: number | null;
+  upcomingRaceDate: string | null;
+  createdAt: Date;
+  updatedAt: Date;
+};
+
+type OnboardingInputsRow = {
+  user_id: string;
+  goal_type: GoalType | null;
+  priority_race_distance_km: string | null;
+  ambition: Ambition | null;
+  available_days: string[];
+  weekly_volume_km: string | null;
+  weekly_volume_km_captured_at: Date | null;
+  weekly_volume_km_source: MetricSource | null;
+  zone2_pace_s_per_km: number | null;
+  zone2_pace_captured_at: Date | null;
+  zone2_pace_source: MetricSource | null;
+  upcoming_race_distance_km: string | null;
+  upcoming_race_elevation_gain_m: string | null;
+  upcoming_race_surface: Surface | null;
+  upcoming_race_target_time_minutes: number | null;
+  upcoming_race_date: string | Date | null;
+  created_at: Date;
+  updated_at: Date;
+};
+
+function mapOnboardingInputs(row: OnboardingInputsRow): OnboardingInputs {
+  return {
+    userId: row.user_id,
+    goalType: row.goal_type,
+    priorityRaceDistanceKm: numOrNull(row.priority_race_distance_km),
+    ambition: row.ambition,
+    availableDays: row.available_days ?? [],
+    weeklyVolumeKm: numOrNull(row.weekly_volume_km),
+    weeklyVolumeKmCapturedAt: row.weekly_volume_km_captured_at,
+    weeklyVolumeKmSource: row.weekly_volume_km_source,
+    zone2PaceSPerKm: row.zone2_pace_s_per_km,
+    zone2PaceCapturedAt: row.zone2_pace_captured_at,
+    zone2PaceSource: row.zone2_pace_source,
+    upcomingRaceDistanceKm: numOrNull(row.upcoming_race_distance_km),
+    upcomingRaceElevationGainM: numOrNull(row.upcoming_race_elevation_gain_m),
+    upcomingRaceSurface: row.upcoming_race_surface,
+    upcomingRaceTargetTimeMinutes: row.upcoming_race_target_time_minutes,
+    upcomingRaceDate:
+      row.upcoming_race_date instanceof Date
+        ? row.upcoming_race_date.toISOString().slice(0, 10)
+        : row.upcoming_race_date,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
+}
+
+const ONBOARDING_INPUTS_COLUMNS = `
+  user_id, goal_type, priority_race_distance_km, ambition, available_days,
+  weekly_volume_km, weekly_volume_km_captured_at, weekly_volume_km_source,
+  zone2_pace_s_per_km, zone2_pace_captured_at, zone2_pace_source,
+  upcoming_race_distance_km, upcoming_race_elevation_gain_m, upcoming_race_surface,
+  upcoming_race_target_time_minutes, upcoming_race_date, created_at, updated_at`;
+
+export async function getOnboardingInputsByUserId(
+  userId: string,
+): Promise<OnboardingInputs | null> {
+  const result = await pool.query<OnboardingInputsRow>(
+    `SELECT ${ONBOARDING_INPUTS_COLUMNS} FROM onboarding_inputs WHERE user_id = $1`,
+    [userId],
+  );
+  return result.rowCount === 0 ? null : mapOnboardingInputs(result.rows[0]);
+}
+
+export type OnboardingInputsWrite = {
+  goalType: GoalType | null;
+  priorityRaceDistanceKm: number | null;
+  ambition: Ambition | null;
+  availableDays: string[];
+  weeklyVolumeKm: number | null;
+  weeklyVolumeKmSource: MetricSource | null;
+  zone2PaceSPerKm: number | null;
+  zone2PaceSource: MetricSource | null;
+  upcomingRaceDistanceKm: number | null;
+  upcomingRaceElevationGainM: number | null;
+  upcomingRaceSurface: Surface | null;
+  upcomingRaceTargetTimeMinutes: number | null;
+  upcomingRaceDate: string | null;
+};
+
+/**
+ * Upsert the survey capture. The captured-at timestamp for each metric is
+ * stamped to NOW() when (and only when) a value is present, so reconciliation
+ * can later measure how stale a self-report is.
+ */
+export async function upsertOnboardingInputs(
+  userId: string,
+  v: OnboardingInputsWrite,
+): Promise<OnboardingInputs> {
+  const result = await pool.query<OnboardingInputsRow>(
+    `INSERT INTO onboarding_inputs (
+       user_id, goal_type, priority_race_distance_km, ambition, available_days,
+       weekly_volume_km, weekly_volume_km_source, weekly_volume_km_captured_at,
+       zone2_pace_s_per_km, zone2_pace_source, zone2_pace_captured_at,
+       upcoming_race_distance_km, upcoming_race_elevation_gain_m,
+       upcoming_race_surface, upcoming_race_target_time_minutes,
+       upcoming_race_date, updated_at
+     ) VALUES (
+       $1, $2, $3, $4, $5,
+       $6, $7, CASE WHEN $6::numeric IS NULL THEN NULL ELSE NOW() END,
+       $8, $9, CASE WHEN $8::integer IS NULL THEN NULL ELSE NOW() END,
+       $10, $11, $12, $13, $14, NOW()
+     )
+     ON CONFLICT (user_id) DO UPDATE SET
+       goal_type = EXCLUDED.goal_type,
+       priority_race_distance_km = EXCLUDED.priority_race_distance_km,
+       ambition = EXCLUDED.ambition,
+       available_days = EXCLUDED.available_days,
+       weekly_volume_km = EXCLUDED.weekly_volume_km,
+       weekly_volume_km_source = EXCLUDED.weekly_volume_km_source,
+       weekly_volume_km_captured_at = EXCLUDED.weekly_volume_km_captured_at,
+       zone2_pace_s_per_km = EXCLUDED.zone2_pace_s_per_km,
+       zone2_pace_source = EXCLUDED.zone2_pace_source,
+       zone2_pace_captured_at = EXCLUDED.zone2_pace_captured_at,
+       upcoming_race_distance_km = EXCLUDED.upcoming_race_distance_km,
+       upcoming_race_elevation_gain_m = EXCLUDED.upcoming_race_elevation_gain_m,
+       upcoming_race_surface = EXCLUDED.upcoming_race_surface,
+       upcoming_race_target_time_minutes = EXCLUDED.upcoming_race_target_time_minutes,
+       upcoming_race_date = EXCLUDED.upcoming_race_date,
+       updated_at = NOW()
+     RETURNING ${ONBOARDING_INPUTS_COLUMNS}`,
+    [
+      userId,
+      v.goalType,
+      v.priorityRaceDistanceKm,
+      v.ambition,
+      v.availableDays,
+      v.weeklyVolumeKm,
+      v.weeklyVolumeKmSource,
+      v.zone2PaceSPerKm,
+      v.zone2PaceSource,
+      v.upcomingRaceDistanceKm,
+      v.upcomingRaceElevationGainM,
+      v.upcomingRaceSurface,
+      v.upcomingRaceTargetTimeMinutes,
+      v.upcomingRaceDate,
+    ],
+  );
+  return mapOnboardingInputs(result.rows[0]);
+}
+
+/**
+ * Mirror the survey's plan-relevant fields into training_configurations (upsert,
+ * since a brand-new user may have no config row yet). Race-specific fields
+ * (target distance/time/etc.) are written separately via upsertTrainingConfiguration.
+ */
+export async function setTrainingConfigSurveyFields(
+  userId: string,
+  v: {
+    goalType: GoalType | null;
+    priorityRaceDistanceKm: number | null;
+    availableDays: string[] | null;
+    raceAmbition: Ambition | null;
+  },
+): Promise<void> {
+  await pool.query(
+    `INSERT INTO training_configurations
+       (user_id, goal_type, priority_race_distance_km, available_days, race_ambition)
+     VALUES ($1, $2, $3, $4, $5)
+     ON CONFLICT (user_id) DO UPDATE SET
+       goal_type = EXCLUDED.goal_type,
+       priority_race_distance_km = EXCLUDED.priority_race_distance_km,
+       available_days = EXCLUDED.available_days,
+       race_ambition = EXCLUDED.race_ambition,
+       updated_at = NOW()`,
+    [userId, v.goalType, v.priorityRaceDistanceKm, v.availableDays, v.raceAmbition],
+  );
+}
+
+/**
+ * Freeze the volume/pace snapshot the engine actually built the plan from
+ * (value + source + the original capture time, NOT now). Written only by the
+ * plan engine at creation time.
+ */
+export async function freezeReportedMetrics(
+  userId: string,
+  v: {
+    weeklyVolumeKm: number | null;
+    weeklyVolumeKmSource: MetricSource | null;
+    weeklyVolumeKmCapturedAt: Date | null;
+    zone2PaceSPerKm: number | null;
+    zone2PaceSource: MetricSource | null;
+    zone2PaceCapturedAt: Date | null;
+  },
+): Promise<void> {
+  await pool.query(
+    `UPDATE training_configurations SET
+       reported_weekly_volume_km = $2,
+       reported_weekly_volume_km_source = $3,
+       reported_weekly_volume_km_captured_at = $4,
+       reported_zone2_pace_s_per_km = $5,
+       reported_zone2_pace_source = $6,
+       reported_zone2_pace_captured_at = $7,
+       updated_at = NOW()
+     WHERE user_id = $1`,
+    [
+      userId,
+      v.weeklyVolumeKm,
+      v.weeklyVolumeKmSource,
+      v.weeklyVolumeKmCapturedAt,
+      v.zone2PaceSPerKm,
+      v.zone2PaceSource,
+      v.zone2PaceCapturedAt,
+    ],
   );
 }

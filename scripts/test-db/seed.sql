@@ -6,8 +6,8 @@
 
 TRUNCATE training_plan_workouts, training_plan_weeks, training_plans,
          intervals_activities, intervals_wellness, intervals_connections,
-         coach_messages, user_billing, training_configurations,
-         user_profiles RESTART IDENTITY CASCADE;
+         coach_messages, user_billing, onboarding_inputs,
+         training_configurations, user_profiles RESTART IDENTITY CASCADE;
 DELETE FROM "user" WHERE id = 'test-user';
 
 INSERT INTO "user" (id, name, email, "emailVerified", "createdAt", "updatedAt")
@@ -22,10 +22,29 @@ VALUES
 INSERT INTO training_configurations
   (user_id, goals_description, target_distance, target_distance_unit,
    target_elevation_gain, target_elevation_unit, target_race_time_minutes,
-   target_surface, race_ambition, race_date)
+   target_surface, race_ambition, race_date,
+   goal_type, priority_race_distance_km, available_days,
+   reported_weekly_volume_km, reported_weekly_volume_km_source,
+   reported_weekly_volume_km_captured_at)
 VALUES
   ('test-user', 'Finish my first 55k trail ultra', 55, 'km',
-   2500, 'm', 480, 'runnable_trail', 'finish_strong', CURRENT_DATE + 120);
+   2500, 'm', 480, 'runnable_trail', 'finish_strong', CURRENT_DATE + 120,
+   'race', 55, ARRAY['Mon','Wed','Fri','Sun'],
+   30, 'self_reported', NOW() - INTERVAL '10 days');
+
+-- Survey capture (migration 023). Self-reported 10 days ago — old enough that
+-- reconciliation would prefer device data IF >=3 device-weeks existed; the seed
+-- has only 3 recent activities across distinct weeks, so this exercises the rule.
+INSERT INTO onboarding_inputs
+  (user_id, goal_type, priority_race_distance_km, ambition, available_days,
+   weekly_volume_km, weekly_volume_km_source, weekly_volume_km_captured_at,
+   zone2_pace_s_per_km, zone2_pace_source, zone2_pace_captured_at,
+   upcoming_race_distance_km, upcoming_race_surface, upcoming_race_date)
+VALUES
+  ('test-user', 'race', 55, 'finish_strong', ARRAY['Mon','Wed','Fri','Sun'],
+   30, 'self_reported', NOW() - INTERVAL '10 days',
+   375, 'self_reported', NOW() - INTERVAL '10 days',
+   55, 'runnable_trail', CURRENT_DATE + 120);
 
 INSERT INTO training_plans
   (id, user_id, status, plan_start_date, total_weeks, published_through)

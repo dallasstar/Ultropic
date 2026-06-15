@@ -1,8 +1,14 @@
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
 
+import { getOnboardingInputsByUserId } from "@/lib/dashboard/user-settings";
 import { buildCoachContext } from "@/lib/coach/context";
 import { getProgressView } from "@/lib/progress/views";
+import {
+  chooseEffectiveMetric,
+  countDeviceActivityWeeks,
+  getEffectiveWeeklyVolumeKm,
+} from "@/lib/training-plans/reconcile";
 import { routesForWorkout } from "@/lib/routes/for-workout";
 import { buildRunDetail } from "@/lib/runs/detail";
 import { loadSessionActual } from "@/lib/runs/sessions";
@@ -74,6 +80,58 @@ test("routesForWorkout", async () => {
   });
 });
 
+test("getOnboardingInputsByUserId reads the survey capture", async () => {
+  const inputs = await getOnboardingInputsByUserId(USER);
+  assert.ok(inputs, "expected seeded onboarding inputs");
+  assert.equal(inputs.goalType, "race");
+  assert.equal(inputs.priorityRaceDistanceKm, 55);
+  assert.equal(inputs.weeklyVolumeKmSource, "self_reported");
+  assert.ok(inputs.availableDays.includes("Mon"), "expected available days");
+});
+
+test("reconcile.chooseEffectiveMetric — the pure rule", () => {
+  const now = Date.UTC(2026, 0, 30);
+  const stale = new Date(now - 10 * 86_400_000);
+  const fresh = new Date(now - 2 * 86_400_000);
+  const base = { reported: 30, reportedSource: "self_reported" as const };
+
+  // No self-report → device value.
+  assert.deepEqual(
+    chooseEffectiveMetric({ reported: null, reportedSource: null, reportedCapturedAt: null, device: 40, deviceWeeks: 4, nowMs: now }),
+    { value: 40, source: "device" },
+  );
+  // Fresh self-report → kept even with device present.
+  assert.deepEqual(
+    chooseEffectiveMetric({ ...base, reportedCapturedAt: fresh, device: 40, deviceWeeks: 4, nowMs: now }),
+    { value: 30, source: "self_reported" },
+  );
+  // Stale self-report + robust device → device wins.
+  assert.deepEqual(
+    chooseEffectiveMetric({ ...base, reportedCapturedAt: stale, device: 40, deviceWeeks: 4, nowMs: now }),
+    { value: 40, source: "device" },
+  );
+  // Stale but thin device data (1 week) → keep the self-report.
+  assert.deepEqual(
+    chooseEffectiveMetric({ ...base, reportedCapturedAt: stale, device: 40, deviceWeeks: 1, nowMs: now }),
+    { value: 30, source: "self_reported" },
+  );
+});
+
+test("reconcile.getEffectiveWeeklyVolumeKm against seeded data", async () => {
+  const weeks = await countDeviceActivityWeeks(USER);
+  assert.ok(weeks >= 1, "expected device activity weeks from seeded activities");
+  const eff = await getEffectiveWeeklyVolumeKm(USER, {
+    value: 30,
+    source: "self_reported",
+    capturedAt: new Date(Date.now() - 10 * 86_400_000),
+  });
+  assert.ok(eff.value != null && eff.value > 0, "expected an effective volume");
+  assert.ok(
+    eff.source === "self_reported" || eff.source === "device",
+    "expected a valid source",
+  );
+});
+
 // Deleting the user row must wipe ALL of their data via ON DELETE CASCADE — the
 // guarantee behind the account-deletion flow. Runs LAST: it destroys the seed.
 test("account deletion: removing the user row cascades to every table", async () => {
@@ -89,6 +147,7 @@ test("account deletion: removing the user row cascades to every table", async ()
     "intervals_connections",
     "coach_messages",
     "user_billing",
+    "onboarding_inputs",
   ];
   // Every table has a row for the user before deletion (fail loudly if the seed
   // ever stops covering one — otherwise the cascade check below is vacuous).
