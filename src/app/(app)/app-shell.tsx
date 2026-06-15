@@ -39,7 +39,6 @@ const NAV: NavItem[] = [
   { href: "/today", label: "Today", group: "Training" },
   { href: "/week", label: "This week", group: "Training" },
   { href: "/plan", label: "Plan", group: "Training" },
-  { href: "/routes", label: "Routes", group: "Training" },
   { href: "/coach", label: "Coach", group: "Coaching" },
   { href: "/progress", label: "Progress", group: "Coaching" },
 ];
@@ -52,7 +51,7 @@ const TABS = [
   { href: "/progress", label: "Progress", icon: "↗" },
 ];
 // Routes reachable from the "More" sheet (and where More should look active).
-const MORE_ROUTES = ["/plan", "/routes", "/dashboard"];
+const MORE_ROUTES = ["/plan", "/dashboard"];
 
 export default function AppShell({
   userName,
@@ -247,9 +246,6 @@ export default function AppShell({
             <div className="sheet-grab" />
             <Link className="sheet-item" href="/plan" onClick={closeMore}>
               Plan
-            </Link>
-            <Link className="sheet-item" href="/routes" onClick={closeMore}>
-              Routes
             </Link>
             <Link className="sheet-item" href="/dashboard" onClick={closeMore}>
               Settings &amp; connections
