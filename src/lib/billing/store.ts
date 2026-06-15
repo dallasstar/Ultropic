@@ -63,9 +63,11 @@ export async function getBillingRow(userId: string): Promise<BillingRow | null> 
 }
 
 /**
- * Returns the user's billing row, creating it (with a fresh TRIAL_DAYS trial)
- * on first touch. This is how both new signups and existing users get their
- * trial clock started — lazily, the first time the app loads for them.
+ * Returns the user's billing row, creating it on first touch but WITHOUT
+ * starting the trial clock (trial_ends_at stays NULL = "pre-trial"). The 14-day
+ * clock only starts when the user generates their first plan (see startTrial),
+ * so they aren't burning trial days just browsing the empty app or doing the
+ * onboarding survey.
  */
 export async function ensureBilling(userId: string): Promise<BillingRow> {
   const existing = await getBillingRow(userId);
@@ -74,11 +76,11 @@ export async function ensureBilling(userId: string): Promise<BillingRow> {
   }
 
   const inserted = await pool.query<BillingRowRaw>(
-    `INSERT INTO user_billing (user_id, trial_started_at, trial_ends_at)
-     VALUES ($1, now(), now() + make_interval(days => $2))
+    `INSERT INTO user_billing (user_id)
+     VALUES ($1)
      ON CONFLICT (user_id) DO NOTHING
      RETURNING ${COLUMNS}`,
-    [userId, TRIAL_DAYS],
+    [userId],
   );
   if (inserted.rows[0]) {
     return mapRow(inserted.rows[0]);
@@ -90,6 +92,24 @@ export async function ensureBilling(userId: string): Promise<BillingRow> {
     throw new Error(`Failed to ensure billing row for user ${userId}`);
   }
   return row;
+}
+
+/**
+ * Start the free-trial clock if it hasn't started yet. Idempotent: only sets
+ * trial_ends_at when it is still NULL, so it can be called on every plan
+ * generation without ever resetting an in-progress or finished trial. Called the
+ * first time a user generates a plan — the aha-moment, not signup.
+ */
+export async function startTrial(userId: string): Promise<void> {
+  await ensureBilling(userId);
+  await pool.query(
+    `UPDATE user_billing
+     SET trial_started_at = now(),
+         trial_ends_at = now() + make_interval(days => $2),
+         updated_at = now()
+     WHERE user_id = $1 AND trial_ends_at IS NULL`,
+    [userId, TRIAL_DAYS],
+  );
 }
 
 /** Sync Stripe subscription state back into our model (used by webhooks later). */

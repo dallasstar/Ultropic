@@ -1,4 +1,5 @@
 import { postPlanMilestone } from "@/lib/coach/plan-milestone";
+import { startTrial } from "@/lib/billing/store";
 import { getTrainingConfigurationByUserId } from "@/lib/dashboard/user-settings";
 import { syncIntervalsData } from "@/lib/intervals/sync";
 import { withUserLock } from "@/lib/locks";
@@ -25,6 +26,10 @@ export async function runPlanGeneration(userId: string, planId: string) {
   await withUserLock(userId, { blocking: true }, async () => {
     try {
       await markTrainingPlanGenerating(planId);
+
+      // Generating a plan is the aha-moment — start the 14-day trial clock here
+      // (idempotent), not at signup, so browsing/onboarding doesn't burn days.
+      await startTrial(userId);
 
       const training = await getTrainingConfigurationByUserId(userId);
       if (!training) {

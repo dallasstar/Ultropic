@@ -113,13 +113,13 @@ export default function TodayClient({ view }: { view: TodayView }) {
             </>
           ) : (
             <>
-              <h2>No plan yet</h2>
+              <h2>Your plan will appear here</h2>
               <p>
-                Set up your training configuration and Ultropic will build your
-                plan.
+                Tap <strong>Build my plan</strong> at the top and answer a few
+                questions — Ultropic will put together your personalised plan.
               </p>
               <Link className="cta" href="/dashboard">
-                Set up training
+                Or edit your training details
               </Link>
             </>
           )}

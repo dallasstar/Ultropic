@@ -6,6 +6,7 @@ export type EntitlementStatus =
   | "exempt" // billing-exempt (owner / comped) — never owes
   | "active" // paying subscriber
   | "past_due" // payment failed, still in grace
+  | "pre_trial" // signed up but hasn't generated a plan yet — trial not started
   | "trialing" // within the free trial
   | "expired" // trial ended, no subscription
   | "canceled"; // subscription canceled
@@ -37,25 +38,25 @@ export function entitlementFromRow(row: BillingRow): Entitlement {
     // once Stripe gives up retrying.
     return { ...base, hasAccess: true, status: "past_due", daysLeftInTrial: null };
   }
+  if (row.subscriptionStatus === "canceled") {
+    return { ...base, hasAccess: false, status: "canceled", daysLeftInTrial: 0 };
+  }
 
-  // No active subscription — fall back to the trial clock.
-  const trialMs = row.trialEndsAt ? new Date(row.trialEndsAt).getTime() : null;
+  // No active subscription. The trial clock only exists once it's been started
+  // (first plan generation). Before that the user has full access with no
+  // countdown; after, it's the normal trialing/expired split.
+  if (row.trialEndsAt === null) {
+    return { ...base, hasAccess: true, status: "pre_trial", daysLeftInTrial: null };
+  }
+  const trialMs = new Date(row.trialEndsAt).getTime();
   const now = Date.now();
-  if (
-    row.subscriptionStatus !== "canceled" &&
-    trialMs !== null &&
-    trialMs > now
-  ) {
+  if (trialMs > now) {
     return {
       ...base,
       hasAccess: true,
       status: "trialing",
       daysLeftInTrial: Math.max(1, Math.ceil((trialMs - now) / DAY_MS)),
     };
-  }
-
-  if (row.subscriptionStatus === "canceled") {
-    return { ...base, hasAccess: false, status: "canceled", daysLeftInTrial: 0 };
   }
   return { ...base, hasAccess: false, status: "expired", daysLeftInTrial: 0 };
 }

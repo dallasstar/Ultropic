@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
 
+import { entitlementFromRow } from "@/lib/billing/entitlement";
 import { getOnboardingInputsByUserId } from "@/lib/dashboard/user-settings";
 import { buildCoachContext } from "@/lib/coach/context";
 import { getProgressView } from "@/lib/progress/views";
@@ -130,6 +131,36 @@ test("reconcile.getEffectiveWeeklyVolumeKm against seeded data", async () => {
     eff.source === "self_reported" || eff.source === "device",
     "expected a valid source",
   );
+});
+
+test("billing entitlement — pre-trial / trialing / expired (trial-at-plan-gen)", () => {
+  const base = {
+    userId: "u",
+    stripeCustomerId: null,
+    stripeSubscriptionId: null,
+    subscriptionStatus: "none" as const,
+    trialStartedAt: null,
+    currentPeriodEnd: null,
+    billingExempt: false,
+  };
+  // No trial clock started yet → full access, no countdown.
+  const pre = entitlementFromRow({ ...base, trialEndsAt: null });
+  assert.equal(pre.status, "pre_trial");
+  assert.equal(pre.hasAccess, true);
+  // Within the trial → access with a countdown.
+  const trialing = entitlementFromRow({
+    ...base,
+    trialEndsAt: new Date(Date.now() + 5 * 86_400_000).toISOString(),
+  });
+  assert.equal(trialing.status, "trialing");
+  assert.equal(trialing.hasAccess, true);
+  // Trial ended → no access.
+  const expired = entitlementFromRow({
+    ...base,
+    trialEndsAt: new Date(Date.now() - 86_400_000).toISOString(),
+  });
+  assert.equal(expired.status, "expired");
+  assert.equal(expired.hasAccess, false);
 });
 
 // Deleting the user row must wipe ALL of their data via ON DELETE CASCADE — the
