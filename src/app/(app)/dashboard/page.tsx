@@ -1,8 +1,10 @@
 import { getEntitlement } from "@/lib/billing/entitlement";
 import {
+  getOnboardingInputsByUserId,
   getTrainingConfigurationByUserId,
   getUserProfileByUserId,
 } from "@/lib/dashboard/user-settings";
+import type { OnboardingInitial } from "@/app/(app)/onboarding-modal";
 import {
   getConnectionByUserId,
   toPublicConnection,
@@ -41,6 +43,11 @@ function formatRaceTime(totalMinutes: number | null | undefined) {
     .padStart(2, "0")}`;
 }
 
+function formatPaceSeconds(s: number | null | undefined) {
+  if (s == null || s <= 0) return "";
+  return `${Math.floor(s / 60)}:${(s % 60).toString().padStart(2, "0")}`;
+}
+
 function getConnectionMessage(params: { success?: string; error?: string }) {
   if (params.success === "linked" || params.success === "linked_limited") {
     return {
@@ -66,7 +73,7 @@ export default async function DashboardPage({
 }) {
   const session = await requireSession();
   const params = await searchParams;
-  const [connection, profile, training, plan, syncState, entitlement] =
+  const [connection, profile, training, plan, syncState, entitlement, inputs] =
     await Promise.all([
       getConnectionByUserId(session.user.id),
       getUserProfileByUserId(session.user.id),
@@ -74,6 +81,7 @@ export default async function DashboardPage({
       getLatestTrainingPlanByUserId(session.user.id),
       getSyncState(session.user.id),
       getEntitlement(session.user.id),
+      getOnboardingInputsByUserId(session.user.id),
     ]);
 
   const initialProfile: ProfileForm = {
@@ -105,6 +113,30 @@ export default async function DashboardPage({
     raceDate: training?.raceDate ?? "",
   };
 
+  const surveyInitial: OnboardingInitial = {
+    goalType:
+      training?.goalType ?? (training?.raceDate ? "race" : "general"),
+    distanceKm: training?.priorityRaceDistanceKm ?? 21.1,
+    ambition:
+      training?.raceAmbition === "finish" ||
+      training?.raceAmbition === "personal_best"
+        ? training.raceAmbition
+        : "finish_strong",
+    availableDays: training?.availableDays ?? [],
+    weeklyVolumeKm: inputs?.weeklyVolumeKm?.toString() ?? "",
+    zone2Pace: formatPaceSeconds(inputs?.zone2PaceSPerKm),
+    raceDistance: training?.targetDistance?.toString() ?? "",
+    raceElev: training?.targetElevationGain?.toString() ?? "",
+    raceSurface:
+      training?.targetSurface === "technical_trail" ||
+      training?.targetSurface === "runnable_trail" ||
+      training?.targetSurface === "pavement"
+        ? training.targetSurface
+        : "",
+    raceTime: formatRaceTime(training?.targetRaceTimeMinutes),
+    raceDate: training?.raceDate ?? "",
+  };
+
   const initialPlan: PlanStatusView = plan
     ? {
         status: plan.plan.status,
@@ -128,6 +160,8 @@ export default async function DashboardPage({
         lastSyncError: syncState?.lastSyncError ?? null,
       }}
       entitlement={entitlement}
+      surveyInitial={surveyInitial}
+      intervalsConnected={Boolean(connection)}
     />
   );
 }

@@ -954,6 +954,22 @@
   font-weight: 500;
   margin-bottom: 14px;
 }
+.settings-view .card-head {
+  align-items: center;
+  display: flex;
+  gap: 12px;
+  justify-content: space-between;
+  margin-bottom: 6px;
+}
+.settings-view .card-head h2 {
+  margin-bottom: 0;
+}
+.settings-view .card-sub {
+  color: var(--u-t3);
+  font-size: 13px;
+  line-height: 1.5;
+  margin-bottom: 14px;
+}
 .settings-view .line {
   font-size: 14px;
   margin: 4px 0 12px;

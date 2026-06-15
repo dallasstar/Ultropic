@@ -5,6 +5,9 @@ import { useEffect, useState } from "react";
 
 import { authClient } from "@/lib/auth-client";
 import type { Entitlement } from "@/lib/billing/entitlement";
+import OnboardingModal, {
+  type OnboardingInitial,
+} from "@/app/(app)/onboarding-modal";
 
 import BillingCard from "./billing-card";
 
@@ -163,6 +166,8 @@ export default function DashboardClient({
   initialPlan,
   initialSyncState,
   entitlement,
+  surveyInitial,
+  intervalsConnected,
 }: {
   initialConnection: IntervalsStatus;
   initialConnectionMessage: { type: "success" | "error"; text: string } | null;
@@ -171,6 +176,8 @@ export default function DashboardClient({
   initialPlan: PlanStatusView;
   initialSyncState: SyncStateView;
   entitlement: Entitlement;
+  surveyInitial: OnboardingInitial;
+  intervalsConnected: boolean;
 }) {
   const [connection, setConnection] = useState(initialConnection);
   const [connectionMessage, setConnectionMessage] = useState(
@@ -191,6 +198,7 @@ export default function DashboardClient({
   const [deleteMsg, setDeleteMsg] = useState("");
   const [resetting, setResetting] = useState(false);
   const [resetMsg, setResetMsg] = useState("");
+  const [editGoalsOpen, setEditGoalsOpen] = useState(false);
 
   async function handleResetAccount() {
     const ok = window.confirm(
@@ -354,6 +362,9 @@ export default function DashboardClient({
       const res = await fetch("/api/integrations/intervals", { method: "DELETE" });
       if (!res.ok) throw new Error("Could not unlink your Intervals.icu account.");
       setConnection({ linked: false });
+      // Clear any device-nudge snooze so the "connect your device" prompt
+      // returns immediately rather than honouring an old 3-day snooze.
+      window.localStorage.removeItem("ultropic-device-nudge-dismissed");
       setConnectionMessage({
         type: "success",
         text: "Your Intervals.icu account has been unlinked.",
@@ -436,7 +447,21 @@ export default function DashboardClient({
 
       {/* Training */}
       <section className="card">
-        <h2>Training target</h2>
+        <div className="card-head">
+          <h2>Training target</h2>
+          <button
+            className="btn ghost sm"
+            onClick={() => setEditGoalsOpen(true)}
+            type="button"
+          >
+            Edit your goals
+          </button>
+        </div>
+        <p className="card-sub">
+          Switch between general fitness and race-specific training, or update
+          your weekly volume, pace, available days, and ambition. Saving rebuilds
+          your plan.
+        </p>
         {plan ? (
           <div className={`planbar ${plan.status}`}>
             <span>
@@ -705,6 +730,13 @@ export default function DashboardClient({
         </button>
       </section>
 
+      <OnboardingModal
+        initial={surveyInitial}
+        intervalsConnected={intervalsConnected}
+        onClose={() => setEditGoalsOpen(false)}
+        open={editGoalsOpen}
+        title="Edit your goals"
+      />
     </div>
   );
 }

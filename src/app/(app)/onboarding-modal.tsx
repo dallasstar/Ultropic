@@ -23,29 +23,56 @@ function timeToMinutes(hhmm: string): number | null {
   return m ? Number(m[1]) * 60 + Number(m[2]) : null;
 }
 
+export type OnboardingInitial = {
+  goalType: "general" | "race";
+  distanceKm: number;
+  ambition: Ambition;
+  availableDays: string[];
+  weeklyVolumeKm: string;
+  zone2Pace: string;
+  raceDistance: string;
+  raceElev: string;
+  raceSurface: Surface;
+  raceTime: string;
+  raceDate: string;
+};
+
 export default function OnboardingModal({
   open,
   onClose,
   intervalsConnected,
+  initial,
+  title = "Build your plan",
 }: {
   open: boolean;
   onClose: () => void;
   intervalsConnected: boolean;
+  initial?: OnboardingInitial;
+  title?: string;
 }) {
   const router = useRouter();
-  const [volume, setVolume] = useState("");
-  const [useDeviceVolume, setUseDeviceVolume] = useState(intervalsConnected);
-  const [pace, setPace] = useState("");
-  const [useDevicePace, setUseDevicePace] = useState(intervalsConnected);
-  const [days, setDays] = useState<string[]>([]);
-  const [goalType, setGoalType] = useState<"general" | "race">("general");
-  const [distanceKm, setDistanceKm] = useState(21.1);
-  const [ambition, setAmbition] = useState<Ambition>("finish_strong");
-  const [raceDistance, setRaceDistance] = useState("");
-  const [raceElev, setRaceElev] = useState("");
-  const [raceSurface, setRaceSurface] = useState<Surface>("");
-  const [raceTime, setRaceTime] = useState("");
-  const [raceDate, setRaceDate] = useState("");
+  const [volume, setVolume] = useState(initial?.weeklyVolumeKm ?? "");
+  // Pre-filled (editing) → default to whatever they typed before, not device.
+  const [useDeviceVolume, setUseDeviceVolume] = useState(
+    initial ? false : intervalsConnected,
+  );
+  const [pace, setPace] = useState(initial?.zone2Pace ?? "");
+  const [useDevicePace, setUseDevicePace] = useState(
+    initial ? false : intervalsConnected,
+  );
+  const [days, setDays] = useState<string[]>(initial?.availableDays ?? []);
+  const [goalType, setGoalType] = useState<"general" | "race">(
+    initial?.goalType ?? "general",
+  );
+  const [distanceKm, setDistanceKm] = useState(initial?.distanceKm ?? 21.1);
+  const [ambition, setAmbition] = useState<Ambition>(
+    initial?.ambition ?? "finish_strong",
+  );
+  const [raceDistance, setRaceDistance] = useState(initial?.raceDistance ?? "");
+  const [raceElev, setRaceElev] = useState(initial?.raceElev ?? "");
+  const [raceSurface, setRaceSurface] = useState<Surface>(initial?.raceSurface ?? "");
+  const [raceTime, setRaceTime] = useState(initial?.raceTime ?? "");
+  const [raceDate, setRaceDate] = useState(initial?.raceDate ?? "");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
@@ -119,7 +146,7 @@ export default function OnboardingModal({
         aria-label="Build your plan"
       >
         <div className="ob-modal-head">
-          <span className="ob-modal-title">Build your plan</span>
+          <span className="ob-modal-title">{title}</span>
           <button className="ob-modal-x" onClick={onClose} type="button" aria-label="Close">
             ✕
           </button>
