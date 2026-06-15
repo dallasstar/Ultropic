@@ -1,5 +1,7 @@
+import { randomUUID } from "node:crypto";
+
 import { pool } from "@/lib/db";
-import { DEFAULT_TIMEZONE } from "@/lib/time";
+import { DEFAULT_TIMEZONE, todayInTimeZone } from "@/lib/time";
 
 export type UserProfile = {
   userId: string;
@@ -18,6 +20,33 @@ export type UserProfile = {
 
 export type MetricSource = "self_reported" | "device";
 export type GoalType = "general" | "race";
+export type RacePriority = "A" | "B" | "C";
+export type RaceStatus = "planned" | "completed" | "skipped";
+
+// A first-class race on the athlete's calendar (migration 026). Field names
+// mirror the training_configurations scalar names INCLUDING units, so promoting
+// the anchor race onto the config (recomputeAnchor) is a copy with no conversion.
+export type Race = {
+  raceId: string;
+  userId: string;
+  name: string | null;
+  raceDate: string; // YYYY-MM-DD
+  priority: RacePriority;
+  distance: number | null;
+  distanceUnit: "km" | "mi" | null;
+  elevationGain: number | null;
+  elevationUnit: "m" | "ft" | null;
+  targetSurface: "technical_trail" | "runnable_trail" | "pavement" | null;
+  targetTimeMinutes: number | null;
+  ambition: "finish" | "finish_strong" | "personal_best" | null;
+  notes: string | null;
+  status: RaceStatus;
+  completedAt: Date | null;
+  resultTimeMinutes: number | null;
+  resultDistance: number | null;
+  createdAt: Date;
+  updatedAt: Date;
+};
 
 export type TrainingConfiguration = {
   userId: string;
@@ -35,6 +64,10 @@ export type TrainingConfiguration = {
   goalType: GoalType | null;
   priorityRaceDistanceKm: number | null;
   availableDays: string[] | null;
+  // The race whose scalars + goal_type currently populate this row's race
+  // columns (the "anchor"). NULL = general / no anchor. Written only by
+  // recomputeAnchor (migration 027).
+  anchorRaceId: string | null;
   // Frozen-at-plan-creation snapshot the volume/pace ramps were built from.
   reportedWeeklyVolumeKm: number | null;
   reportedWeeklyVolumeKmSource: MetricSource | null;
@@ -73,6 +106,7 @@ type TrainingConfigurationRow = {
   goal_type: GoalType | null;
   priority_race_distance_km: string | null;
   available_days: string[] | null;
+  anchor_race_id: string | null;
   reported_weekly_volume_km: string | null;
   reported_weekly_volume_km_source: MetricSource | null;
   reported_weekly_volume_km_captured_at: Date | null;
@@ -128,6 +162,7 @@ function mapTrainingConfiguration(
     goalType: row.goal_type,
     priorityRaceDistanceKm: numOrNull(row.priority_race_distance_km),
     availableDays: row.available_days,
+    anchorRaceId: row.anchor_race_id,
     reportedWeeklyVolumeKm: numOrNull(row.reported_weekly_volume_km),
     reportedWeeklyVolumeKmSource: row.reported_weekly_volume_km_source,
     reportedWeeklyVolumeKmCapturedAt: row.reported_weekly_volume_km_captured_at,
@@ -137,6 +172,318 @@ function mapTrainingConfiguration(
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
+}
+
+// ---------------------------------------------------------------------------
+// Race calendar (migration 026/027). `races` is the source of truth; the config's
+// scalar race columns are a denormalized cache of the nearest future A-race,
+// written only by recomputeAnchor().
+// ---------------------------------------------------------------------------
+
+type RaceRow = {
+  race_id: string;
+  user_id: string;
+  name: string | null;
+  race_date: string | Date;
+  priority: RacePriority;
+  distance: string | null;
+  distance_unit: "km" | "mi" | null;
+  elevation_gain: string | null;
+  elevation_unit: "m" | "ft" | null;
+  target_surface: "technical_trail" | "runnable_trail" | "pavement" | null;
+  target_time_minutes: number | null;
+  ambition: "finish" | "finish_strong" | "personal_best" | null;
+  notes: string | null;
+  status: RaceStatus;
+  completed_at: Date | null;
+  result_time_minutes: number | null;
+  result_distance: string | null;
+  created_at: Date;
+  updated_at: Date;
+};
+
+const RACE_COLUMNS = `race_id, user_id, name, race_date, priority, distance,
+  distance_unit, elevation_gain, elevation_unit, target_surface,
+  target_time_minutes, ambition, notes, status, completed_at,
+  result_time_minutes, result_distance, created_at, updated_at`;
+
+function mapRace(row: RaceRow): Race {
+  return {
+    raceId: row.race_id,
+    userId: row.user_id,
+    name: row.name,
+    raceDate:
+      row.race_date instanceof Date
+        ? row.race_date.toISOString().slice(0, 10)
+        : row.race_date,
+    priority: row.priority,
+    distance: numOrNull(row.distance),
+    distanceUnit: row.distance_unit,
+    elevationGain: numOrNull(row.elevation_gain),
+    elevationUnit: row.elevation_unit,
+    targetSurface: row.target_surface,
+    targetTimeMinutes: row.target_time_minutes,
+    ambition: row.ambition,
+    notes: row.notes,
+    status: row.status,
+    completedAt: row.completed_at,
+    resultTimeMinutes: row.result_time_minutes,
+    resultDistance: numOrNull(row.result_distance),
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
+}
+
+/** All of a user's races, soonest first (includes past/completed). */
+export async function getRacesByUserId(userId: string): Promise<Race[]> {
+  const result = await pool.query<RaceRow>(
+    `SELECT ${RACE_COLUMNS} FROM races WHERE user_id = $1 ORDER BY race_date ASC`,
+    [userId],
+  );
+  return result.rows.map(mapRace);
+}
+
+export async function getRaceById(raceId: string): Promise<Race | null> {
+  const result = await pool.query<RaceRow>(
+    `SELECT ${RACE_COLUMNS} FROM races WHERE race_id = $1`,
+    [raceId],
+  );
+  return result.rows[0] ? mapRace(result.rows[0]) : null;
+}
+
+/** Races whose date lands within [startDate, endDate] inclusive (the window seam). */
+export async function getRacesInRange(
+  userId: string,
+  startDate: string,
+  endDate: string,
+): Promise<Race[]> {
+  const result = await pool.query<RaceRow>(
+    `SELECT ${RACE_COLUMNS} FROM races
+     WHERE user_id = $1 AND race_date >= $2 AND race_date <= $3
+     ORDER BY race_date ASC`,
+    [userId, startDate, endDate],
+  );
+  return result.rows.map(mapRace);
+}
+
+export type RaceInput = {
+  name?: string | null;
+  raceDate: string;
+  priority: RacePriority;
+  distance?: number | null;
+  distanceUnit?: "km" | "mi" | null;
+  elevationGain?: number | null;
+  elevationUnit?: "m" | "ft" | null;
+  targetSurface?: "technical_trail" | "runnable_trail" | "pavement" | null;
+  targetTimeMinutes?: number | null;
+  ambition?: "finish" | "finish_strong" | "personal_best" | null;
+  notes?: string | null;
+};
+
+/**
+ * THE chokepoint that keeps training_configurations' race columns in sync with
+ * the calendar. Promotes the nearest *planned* A-race with race_date >= today
+ * (in the user's timezone) onto the config — its scalars AND goal_type='race' AND
+ * target_race_time_minutes — so the whole existing engine keeps reading a
+ * single anchor. With no future A, flips to general (mirrors
+ * convertRaceGoalToGeneral). Called after every calendar mutation and on app load.
+ *
+ * Guard: if the user has NO races rows and NO anchor set, this is a NO-OP — so a
+ * race user whose race isn't seeded into `races` yet (e.g. before onboarding
+ * seeding ships) is never clobbered into general.
+ */
+export async function recomputeAnchor(userId: string): Promise<void> {
+  const cfg = await pool.query<{ anchor_race_id: string | null }>(
+    `SELECT anchor_race_id FROM training_configurations WHERE user_id = $1`,
+    [userId],
+  );
+  if (!cfg.rows[0]) return; // no config yet → nothing to anchor
+  const currentAnchor = cfg.rows[0].anchor_race_id;
+
+  const today = todayInTimeZone(await getUserTimezone(userId));
+  const found = await pool.query<RaceRow>(
+    `SELECT ${RACE_COLUMNS} FROM races
+     WHERE user_id = $1 AND priority = 'A' AND status = 'planned' AND race_date >= $2
+     ORDER BY race_date ASC LIMIT 1`,
+    [userId, today],
+  );
+  const anchor = found.rows[0] ? mapRace(found.rows[0]) : null;
+
+  if (anchor) {
+    await pool.query(
+      `UPDATE training_configurations SET
+         anchor_race_id = $2,
+         goal_type = 'race',
+         race_date = $3,
+         target_distance = $4,
+         target_distance_unit = $5,
+         target_elevation_gain = $6,
+         target_elevation_unit = $7,
+         target_surface = $8,
+         target_race_time_minutes = $9,
+         race_ambition = $10,
+         updated_at = NOW()
+       WHERE user_id = $1`,
+      [
+        userId,
+        anchor.raceId,
+        anchor.raceDate,
+        anchor.distance,
+        anchor.distanceUnit,
+        anchor.elevationGain,
+        anchor.elevationUnit,
+        anchor.targetSurface,
+        anchor.targetTimeMinutes,
+        anchor.ambition,
+      ],
+    );
+    return;
+  }
+
+  // No future A. Only flip to general for users on the races system (managed
+  // anchor, or any race rows) — never touch a pre-seed race user.
+  if (currentAnchor === null) {
+    const any = await pool.query(`SELECT 1 FROM races WHERE user_id = $1 LIMIT 1`, [
+      userId,
+    ]);
+    if (any.rowCount === 0) return;
+  }
+  await pool.query(
+    `UPDATE training_configurations SET
+       anchor_race_id = NULL,
+       goal_type = 'general',
+       race_date = NULL,
+       target_race_time_minutes = NULL,
+       updated_at = NOW()
+     WHERE user_id = $1`,
+    [userId],
+  );
+}
+
+/** Create a race, then re-promote the anchor. */
+export async function createRace(userId: string, input: RaceInput): Promise<Race> {
+  const result = await pool.query<RaceRow>(
+    `INSERT INTO races (race_id, user_id, name, race_date, priority, distance,
+       distance_unit, elevation_gain, elevation_unit, target_surface,
+       target_time_minutes, ambition, notes)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)
+     RETURNING ${RACE_COLUMNS}`,
+    [
+      randomUUID(),
+      userId,
+      input.name ?? null,
+      input.raceDate,
+      input.priority,
+      input.distance ?? null,
+      input.distanceUnit ?? null,
+      input.elevationGain ?? null,
+      input.elevationUnit ?? null,
+      input.targetSurface ?? null,
+      input.targetTimeMinutes ?? null,
+      input.ambition ?? null,
+      input.notes ?? null,
+    ],
+  );
+  await recomputeAnchor(userId);
+  return mapRace(result.rows[0]);
+}
+
+/** Replace a race's editable fields, then re-promote the anchor. */
+export async function updateRace(
+  raceId: string,
+  userId: string,
+  input: RaceInput,
+): Promise<Race | null> {
+  const result = await pool.query<RaceRow>(
+    `UPDATE races SET
+       name = $3, race_date = $4, priority = $5, distance = $6,
+       distance_unit = $7, elevation_gain = $8, elevation_unit = $9,
+       target_surface = $10, target_time_minutes = $11, ambition = $12,
+       notes = $13, updated_at = NOW()
+     WHERE race_id = $1 AND user_id = $2
+     RETURNING ${RACE_COLUMNS}`,
+    [
+      raceId,
+      userId,
+      input.name ?? null,
+      input.raceDate,
+      input.priority,
+      input.distance ?? null,
+      input.distanceUnit ?? null,
+      input.elevationGain ?? null,
+      input.elevationUnit ?? null,
+      input.targetSurface ?? null,
+      input.targetTimeMinutes ?? null,
+      input.ambition ?? null,
+      input.notes ?? null,
+    ],
+  );
+  if (!result.rows[0]) return null;
+  await recomputeAnchor(userId);
+  return mapRace(result.rows[0]);
+}
+
+export async function deleteRace(raceId: string, userId: string): Promise<void> {
+  await pool.query(`DELETE FROM races WHERE race_id = $1 AND user_id = $2`, [
+    raceId,
+    userId,
+  ]);
+  await recomputeAnchor(userId);
+}
+
+/** Mark a race completed/skipped with optional result, then re-promote the anchor. */
+export async function completeRace(
+  raceId: string,
+  userId: string,
+  result: {
+    status?: "completed" | "skipped";
+    resultTimeMinutes?: number | null;
+    resultDistance?: number | null;
+  } = {},
+): Promise<Race | null> {
+  const r = await pool.query<RaceRow>(
+    `UPDATE races SET
+       status = $3, completed_at = COALESCE(completed_at, NOW()),
+       result_time_minutes = $4, result_distance = $5, updated_at = NOW()
+     WHERE race_id = $1 AND user_id = $2
+     RETURNING ${RACE_COLUMNS}`,
+    [
+      raceId,
+      userId,
+      result.status ?? "completed",
+      result.resultTimeMinutes ?? null,
+      result.resultDistance ?? null,
+    ],
+  );
+  if (!r.rows[0]) return null;
+  await recomputeAnchor(userId);
+  return mapRace(r.rows[0]);
+}
+
+/** Internal: flip a single planned race to completed (no anchor recompute). */
+export async function markRaceCompleted(
+  raceId: string,
+  userId: string,
+): Promise<void> {
+  await pool.query(
+    `UPDATE races SET status = 'completed',
+       completed_at = COALESCE(completed_at, NOW()), updated_at = NOW()
+     WHERE race_id = $1 AND user_id = $2 AND status = 'planned'`,
+    [raceId, userId],
+  );
+}
+
+/** Internal: flip every planned race already in the past to completed (bulk). */
+export async function markPassedRacesCompleted(
+  userId: string,
+  today: string,
+): Promise<void> {
+  await pool.query(
+    `UPDATE races SET status = 'completed',
+       completed_at = COALESCE(completed_at, NOW()), updated_at = NOW()
+     WHERE user_id = $1 AND status = 'planned' AND race_date < $2`,
+    [userId, today],
+  );
 }
 
 export async function getUserProfileByUserId(userId: string) {
@@ -234,6 +581,7 @@ export async function getTrainingConfigurationByUserId(userId: string) {
        goal_type,
        priority_race_distance_km,
        available_days,
+       anchor_race_id,
        reported_weekly_volume_km,
        reported_weekly_volume_km_source,
        reported_weekly_volume_km_captured_at,
@@ -306,6 +654,7 @@ export async function upsertTrainingConfiguration(
        goal_type,
        priority_race_distance_km,
        available_days,
+       anchor_race_id,
        reported_weekly_volume_km,
        reported_weekly_volume_km_source,
        reported_weekly_volume_km_captured_at,

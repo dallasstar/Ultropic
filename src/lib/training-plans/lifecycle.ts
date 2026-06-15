@@ -1,8 +1,9 @@
 import { postPlanMilestone } from "@/lib/coach/plan-milestone";
 import {
-  convertRaceGoalToGeneral,
   getTrainingConfigurationByUserId,
   getUserTimezone,
+  markPassedRacesCompleted,
+  recomputeAnchor,
 } from "@/lib/dashboard/user-settings";
 import { withUserLock } from "@/lib/locks";
 import { todayInTimeZone } from "@/lib/time";
@@ -67,17 +68,25 @@ export async function maybeAdvancePlanLifecycle(userId: string): Promise<void> {
     if (!training) return;
     const today = todayInTimeZone(await getUserTimezone(userId));
 
-    // 1) Race finished → general fitness + fresh block. No outer lock here:
-    // runPlanGeneration takes the (blocking) user lock itself, and wrapping it in
-    // another would deadlock (each lock uses a separate connection). enqueuePlan's
-    // in-flight guard + the idempotent convert serialize concurrent loads, so at
-    // most one regeneration runs.
+    // Auto-complete any race whose date has passed (A/B/C) so it moves to "Past
+    // races" and a passed A stops being an eligible anchor. Cheap, idempotent.
+    await markPassedRacesCompleted(userId, today);
+
+    // 1) The anchor A-race has been run → re-anchor to the NEXT planned A if one
+    // exists, else fall to general — recomputeAnchor does the promotion/flip —
+    // then regenerate. No outer lock: runPlanGeneration takes the (blocking) user
+    // lock itself, and wrapping it would deadlock (separate connections);
+    // enqueuePlan's in-flight guard serializes concurrent loads to one regen.
     if (training.raceDate && racePassed(training.raceDate, today)) {
-      await convertRaceGoalToGeneral(userId);
+      await recomputeAnchor(userId);
+      const after = await getTrainingConfigurationByUserId(userId);
       const { planId, alreadyInFlight } = await enqueuePlan(userId);
       if (!alreadyInFlight) {
         await runPlanGeneration(userId, planId);
-        await postPlanMilestone(userId, "race_to_general");
+        await postPlanMilestone(
+          userId,
+          after?.raceDate ? "re_anchored" : "race_to_general",
+        );
       }
       return;
     }

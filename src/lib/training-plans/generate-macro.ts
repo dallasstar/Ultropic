@@ -196,6 +196,12 @@ function applyVertRamp(
 //     share of the week, never allowed to dominate a modest weekly volume.
 // The LLM still authors phase/focus/coach_note; only the numbers are made
 // reliable. Constants isolated for calibration.
+// The nominal taper length (weeks) an A-race build ends with. Exported so the
+// multi-race coaching contract (racePrep / isInTaper) can't silently diverge
+// from the engine. The actual per-plan taper is clamped to Math.min(this, n-3)
+// for very short plans, so contract taper-window membership is an approximation.
+export const TAPER_WEEKS = 3;
+
 const VOL = {
   // [distanceKm, finishKm/wk, performKm/wk]. The ≥50K rows are SoU ep.140
   // (mi→km); the sub-50K rows are general road-endurance norms so a 5K/10K/half
@@ -222,7 +228,7 @@ const VOL = {
   maxRampRate: 0.1, // ≤10%/week build (safe progression)
   downWeekMult: 0.75, // recovery week ≈ 75% of the smooth ramp
   syntheticDownEvery: 4, // fallback down-week cadence if the LLM labelled none
-  taperWeeks: 3, // 2–3 week taper ending on race week
+  taperWeeks: TAPER_WEEKS, // 2–3 week taper ending on race week
   raceWeekMult: 0.4, // race-week volume ≈ 40% of peak
   longRunShareOfWeek: 0.4, // longest run ≤ ~40% of the week (SoU "within ~3×")
   longRunRaceFracCap: 0.75, // Koop ceiling: long run ≤ 75% of race distance (long races)

@@ -4,7 +4,10 @@ import { after } from "next/server";
 import { sendWelcomeIfNeeded } from "@/lib/billing/emails";
 import { getEntitlement } from "@/lib/billing/entitlement";
 import { getCoachMessages } from "@/lib/coach/store";
-import { getUserProfileByUserId } from "@/lib/dashboard/user-settings";
+import {
+  getUserProfileByUserId,
+  recomputeAnchor,
+} from "@/lib/dashboard/user-settings";
 import { getConnectionByUserId } from "@/lib/intervals/connections";
 import { syncIntervalsData } from "@/lib/intervals/sync";
 import { requireSession } from "@/lib/session";
@@ -48,9 +51,12 @@ export default async function AppLayout({
     await syncIntervalsData(session.user.id);
     await matchCompletedActivities(session.user.id);
     await generatePendingFeedback(session.user.id);
+    // Pinned order: refresh the anchor from the race calendar FIRST so rollForward
+    // and the lifecycle read a fresh anchor, not a stale config cache.
+    await recomputeAnchor(session.user.id);
     await maybeRollForward(session.user.id);
-    // After rolling: if a race has been run, switch to general + new block; if a
-    // general plan is near its end, append the next block so it never runs dry.
+    // Then: if a race has been run, re-anchor to the next A (or general) + new
+    // block; if a general plan is near its end, append the next block.
     await maybeAdvancePlanLifecycle(session.user.id);
   });
 

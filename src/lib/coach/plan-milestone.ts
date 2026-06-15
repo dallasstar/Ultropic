@@ -51,11 +51,13 @@ const OPENING_LINE: Record<string, string> = {
     "Your current block is wrapping up, so I've added a fresh training block right after it — you won't run out of structure.",
   race_to_general:
     "Race done — nice work. I've switched you to general-fitness training and built a fresh block, with the next two weeks already scheduled.",
+  re_anchored:
+    "Race done — nice work. Your next A-race is now the focus; I've rebuilt your plan to point at it, with the next two weeks scheduled.",
 };
 
 export async function postPlanMilestone(
   userId: string,
-  kind: "generated" | "rolled" | "extended" | "race_to_general",
+  kind: "generated" | "rolled" | "extended" | "race_to_general" | "re_anchored",
 ): Promise<void> {
   const today = todayInTimeZone(await getUserTimezone(userId));
   const end = addDays(today, WINDOW_DAYS - 1);

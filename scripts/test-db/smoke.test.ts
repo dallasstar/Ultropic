@@ -1,5 +1,8 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { after, test } from "node:test";
+import { fileURLToPath } from "node:url";
 
 import {
   checkDeletionTombstone,
@@ -328,6 +331,123 @@ test("lifecycle decisions — racePassed + shouldExtendGeneralPlan", async () =>
   assert.equal(shouldExtendGeneralPlan([], "2026-06-15"), false);
 });
 
+// Migration 028 must seed the race calendar from the existing single-race config,
+// and re-running it (the runner is ledger-less) must not duplicate.
+test("backfill 028 — idempotent seed of the anchor race from config", async () => {
+  const { pool } = await import("@/lib/db");
+  const { getRacesByUserId } = await import("@/lib/dashboard/user-settings");
+  const root = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
+  const sql = readFileSync(
+    join(root, "migrations", "028_backfill_races_from_config.sql"),
+    "utf8",
+  );
+  // Realistic start: migrations ran on an empty DB, the seed added only the
+  // config — so test-user has a race config but no races row yet.
+  await pool.query(`DELETE FROM races WHERE user_id = 'test-user'`);
+  await pool.query(
+    `UPDATE training_configurations SET anchor_race_id = NULL WHERE user_id = 'test-user'`,
+  );
+
+  await pool.query(sql);
+  let races = await getRacesByUserId("test-user");
+  assert.equal(races.length, 1, "one anchor A-row backfilled");
+  assert.equal(races[0].priority, "A");
+  assert.equal(races[0].distance, 55);
+  assert.equal(races[0].status, "planned"); // race_date = today+120 → future
+  const linked = await pool.query<{ anchor_race_id: string | null }>(
+    `SELECT anchor_race_id FROM training_configurations WHERE user_id = 'test-user'`,
+  );
+  assert.equal(linked.rows[0].anchor_race_id, races[0].raceId, "anchor linked");
+
+  // Re-apply → still exactly one (deterministic md5 id + NOT EXISTS guard).
+  await pool.query(sql);
+  races = await getRacesByUserId("test-user");
+  assert.equal(races.length, 1, "re-apply does not duplicate");
+});
+
+// The anchor is the nearest planned future A-race; CRUD re-promotes it, and with
+// no future A the config falls to general. Exercises recomputeAnchor's real SQL.
+test("recomputeAnchor — nearest planned A anchors; re-anchor + general fallback", async () => {
+  const { pool } = await import("@/lib/db");
+  const {
+    createRace,
+    deleteRace,
+    recomputeAnchor,
+    markPassedRacesCompleted,
+    getTrainingConfigurationByUserId,
+    getRacesByUserId,
+    getUserTimezone,
+  } = await import("@/lib/dashboard/user-settings");
+  const { todayInTimeZone } = await import("@/lib/time");
+  const uid = "test-user";
+  await pool.query(`DELETE FROM races WHERE user_id = $1`, [uid]);
+  const today = todayInTimeZone(await getUserTimezone(uid));
+
+  const aFar = await createRace(uid, {
+    raceDate: addUTC(today, 120),
+    priority: "A",
+    distance: 42.2,
+    distanceUnit: "km",
+  });
+  const aNear = await createRace(uid, {
+    raceDate: addUTC(today, 60),
+    priority: "A",
+    distance: 21.1,
+    distanceUnit: "km",
+    targetTimeMinutes: 105,
+    ambition: "personal_best",
+  });
+  await createRace(uid, { raceDate: addUTC(today, 20), priority: "B", distance: 10 });
+  await createRace(uid, { raceDate: addUTC(today, 10), priority: "C", distance: 5 });
+
+  // createRace recomputed each time → nearest future A (aNear, +60) is the anchor.
+  let cfg = await getTrainingConfigurationByUserId(uid);
+  assert.equal(cfg?.anchorRaceId, aNear.raceId, "nearest future A is the anchor");
+  assert.equal(cfg?.goalType, "race");
+  assert.equal(cfg?.raceDate, aNear.raceDate);
+  assert.equal(cfg?.targetRaceTimeMinutes, 105);
+  assert.equal(cfg?.raceAmbition, "personal_best");
+
+  // Delete the near A → re-anchor to the far A.
+  await deleteRace(aNear.raceId, uid);
+  cfg = await getTrainingConfigurationByUserId(uid);
+  assert.equal(cfg?.anchorRaceId, aFar.raceId, "re-anchored to next A after delete");
+  assert.equal(cfg?.raceDate, aFar.raceDate);
+
+  // Far A passes (move to the past), mark passed, recompute → no future A → general.
+  await pool.query(`UPDATE races SET race_date = $2 WHERE race_id = $1`, [
+    aFar.raceId,
+    addUTC(today, -1),
+  ]);
+  await markPassedRacesCompleted(uid, today);
+  await recomputeAnchor(uid);
+  cfg = await getTrainingConfigurationByUserId(uid);
+  assert.equal(cfg?.goalType, "general", "no future A → general");
+  assert.equal(cfg?.anchorRaceId, null);
+  assert.equal(cfg?.raceDate, null);
+  const races = await getRacesByUserId(uid);
+  assert.equal(
+    races.find((r) => r.raceId === aFar.raceId)?.status,
+    "completed",
+    "passed A moved to completed",
+  );
+  assert.ok(races.length >= 1, "races remain for the cascade test");
+});
+
+test("racePrep — A/B/C plan levers", async () => {
+  const { racePrep } = await import("@/lib/training-plans/race-prep");
+  const a = racePrep("A");
+  assert.equal(a.injectType, "race");
+  assert.equal(a.triggersLifecycleTransition, true);
+  assert.equal(a.taperLeadDays, 21); // TAPER_WEEKS (3) * 7
+  const b = racePrep("B");
+  assert.equal(b.injectType, "hard");
+  assert.equal(b.triggersLifecycleTransition, false);
+  const c = racePrep("C");
+  assert.equal(c.injectType, "none");
+  assert.equal(c.recoveryCostDays, 0);
+});
+
 // Deleting the user row must wipe ALL of their data via ON DELETE CASCADE — the
 // guarantee behind the account-deletion flow. Runs LAST: it destroys the seed.
 test("account deletion: removing the user row cascades to every table", async () => {
@@ -344,6 +464,7 @@ test("account deletion: removing the user row cascades to every table", async ()
     "coach_messages",
     "user_billing",
     "onboarding_inputs",
+    "races",
   ];
   // Every table has a row for the user before deletion (fail loudly if the seed
   // ever stops covering one — otherwise the cascade check below is vacuous).
