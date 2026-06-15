@@ -317,6 +317,7 @@
   .settings-view,
   .progress-view,
   .plan-view,
+  .races-view,
   .cs-view {
     padding-left: 16px;
     padding-right: 16px;
@@ -996,7 +997,8 @@
   flex-wrap: wrap;
   gap: 10px;
 }
-.settings-view .btn {
+.settings-view .btn,
+.races-view .btn {
   border: 1px solid transparent;
   border-radius: 9px;
   cursor: pointer;
@@ -1008,25 +1010,30 @@
   align-items: center;
   gap: 8px;
 }
-.settings-view .btn.sm {
+.settings-view .btn.sm,
+.races-view .btn.sm {
   padding: 7px 11px;
   font-size: 12.5px;
 }
-.settings-view .btn.primary {
+.settings-view .btn.primary,
+.races-view .btn.primary {
   background: var(--u-navy);
   color: #fff;
 }
-.settings-view .btn.ghost {
+.settings-view .btn.ghost,
+.races-view .btn.ghost {
   background: #fff;
   border-color: var(--u-border);
   color: var(--u-t1);
 }
-.settings-view .btn.danger {
+.settings-view .btn.danger,
+.races-view .btn.danger {
   background: var(--u-red-bg);
   border-color: rgba(239, 68, 68, 0.25);
   color: var(--u-red);
 }
-.settings-view .btn:disabled {
+.settings-view .btn:disabled,
+.races-view .btn:disabled {
   opacity: 0.6;
 }
 .settings-view .sync {
@@ -4518,4 +4525,236 @@
   .run-laps td {
     padding: 6px 5px;
   }
+}
+
+/* Races calendar (multi-race A/B/C) */
+.races-view {
+  max-width: 760px;
+  padding: 24px 28px 48px;
+}
+.races-view .top h1 {
+  font-size: 24px;
+  font-weight: 500;
+}
+.races-view .meta {
+  color: var(--u-t3);
+  font-size: 13px;
+  margin-top: 2px;
+}
+.races-head {
+  align-items: flex-start;
+  display: flex;
+  gap: 12px;
+  justify-content: space-between;
+}
+.races-legend {
+  color: var(--u-t3);
+  display: flex;
+  flex-wrap: wrap;
+  font-size: 12px;
+  gap: 14px;
+  margin: 14px 0 4px;
+}
+.races-legend span {
+  align-items: center;
+  display: inline-flex;
+  gap: 6px;
+}
+.races-legend .dot {
+  border-radius: 2px;
+  display: inline-block;
+  height: 10px;
+  width: 10px;
+}
+.races-view .empty {
+  background: #fff;
+  border: 1px solid var(--u-border);
+  border-radius: 14px;
+  margin-top: 16px;
+  padding: 28px;
+}
+.races-view .empty h2 {
+  font-size: 18px;
+  font-weight: 500;
+}
+.races-view .empty p {
+  color: var(--u-t2);
+  font-size: 14px;
+  margin: 8px 0 16px;
+}
+.races-view .note {
+  background: var(--u-surface);
+  border-radius: 9px;
+  color: var(--u-t2);
+  font-size: 13px;
+  margin: 12px 0 0;
+  padding: 10px 12px;
+}
+.races-rebuild {
+  align-items: center;
+  background: var(--u-amber-bg);
+  border: 1px solid rgba(186, 117, 23, 0.3);
+  border-radius: 10px;
+  color: var(--u-amber-text);
+  display: flex;
+  flex-wrap: wrap;
+  font-size: 13px;
+  gap: 10px;
+  justify-content: space-between;
+  margin: 16px 0 0;
+  padding: 11px 13px;
+}
+.races-rebuild .rebuild-actions {
+  display: flex;
+  gap: 8px;
+}
+.races-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 8px;
+}
+.races-month {
+  color: var(--u-t3);
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+  margin: 16px 0 8px;
+}
+.race-card {
+  background: #fff;
+  border: 1px solid var(--u-border);
+  border-radius: 12px;
+  display: flex;
+  overflow: hidden;
+}
+.race-card.anchor {
+  border: 1.5px solid var(--u-navy);
+}
+.race-card.past {
+  opacity: 0.7;
+}
+.race-accent {
+  flex: none;
+  width: 4px;
+}
+.race-body {
+  flex: 1;
+  padding: 12px 15px;
+}
+.race-top {
+  align-items: center;
+  display: flex;
+  gap: 10px;
+  justify-content: space-between;
+}
+.race-name {
+  font-size: 15px;
+  font-weight: 500;
+}
+.race-badge {
+  border-radius: 6px;
+  flex: none;
+  font-size: 11px;
+  font-weight: 600;
+  padding: 2px 8px;
+}
+.race-badge.p-A {
+  background: var(--u-navy-light);
+  color: var(--u-navy);
+}
+.race-badge.p-B {
+  background: var(--u-amber-bg);
+  color: var(--u-amber-text);
+}
+.race-badge.p-C {
+  background: var(--u-teal-bg);
+  color: var(--u-teal);
+}
+.race-anchor-chip {
+  background: var(--u-navy-light);
+  border-radius: 6px;
+  color: var(--u-navy);
+  display: inline-block;
+  font-size: 11px;
+  font-weight: 500;
+  margin-top: 8px;
+  padding: 3px 9px;
+}
+.race-date {
+  color: var(--u-t2);
+  font-size: 13px;
+  margin-top: 6px;
+}
+.race-spec {
+  color: var(--u-t2);
+  font-size: 13px;
+  margin-top: 4px;
+}
+.race-result {
+  color: var(--u-t1);
+  font-size: 13px;
+  font-weight: 500;
+  margin-top: 4px;
+}
+.race-note {
+  color: var(--u-t3);
+  font-size: 11px;
+  margin-top: 8px;
+}
+.race-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+.races-past {
+  margin-top: 22px;
+}
+.races-past summary {
+  color: var(--u-t3);
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+}
+.ob-inline select {
+  margin-top: 0;
+  width: auto;
+}
+
+/* Plan page: read-only race-calendar strip */
+.plan-races-wrap {
+  margin-top: 16px;
+}
+.plan-races {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.plan-race-chip {
+  align-items: center;
+  background: #fff;
+  border: 1px solid var(--u-border);
+  border-radius: 9px;
+  color: var(--u-t1);
+  display: inline-flex;
+  font-size: 12.5px;
+  gap: 7px;
+  padding: 5px 10px;
+  text-decoration: none;
+}
+.plan-race-chip.anchor {
+  border-color: var(--u-navy);
+}
+.plan-race-chip .prc-name {
+  color: var(--u-t2);
+}
+.plan-races-note {
+  color: var(--u-t3);
+  font-size: 12px;
+  margin-top: 8px;
+}
+.plan-races-note a {
+  color: var(--u-navy);
 }

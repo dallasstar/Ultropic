@@ -2,9 +2,11 @@ import { after, NextResponse } from "next/server";
 
 import { apiEntitlementGate } from "@/lib/billing/entitlement";
 import {
+  clearSurveyRace,
   markOnboardingCompleted,
   setTrainingConfigSurveyFields,
   upsertOnboardingInputs,
+  upsertSurveyRace,
 } from "@/lib/dashboard/user-settings";
 import { requireSession } from "@/lib/session";
 import { runPlanGeneration } from "@/lib/training-plans/run";
@@ -137,6 +139,23 @@ export async function POST(request: Request) {
     targetRaceTimeMinutes: hasRace ? raceTargetTimeMinutes : null,
     raceDate: hasRace ? raceDate : null,
   });
+
+  // Mirror the survey race into the races calendar (the anchor model's source of
+  // truth) so the survey user is first-class on the races system — and adding a
+  // B/C race later can't make recomputeAnchor flip them to general. The general
+  // path removes any prior survey race. Both then recompute the anchor.
+  if (hasRace) {
+    await upsertSurveyRace(userId, {
+      raceDate: raceDate as string,
+      distanceKm: raceDistanceKm,
+      elevationGainM,
+      targetSurface: surface,
+      targetTimeMinutes: raceTargetTimeMinutes,
+      ambition,
+    });
+  } else {
+    await clearSurveyRace(userId);
+  }
 
   // Decouple onboarding-done from plan-gen success: mark complete on submit so
   // the nudge dismisses; plan status surfaces via the page empty-states.

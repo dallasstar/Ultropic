@@ -38,6 +38,7 @@ type NavItem = { href: string; label: string; group: string };
 const NAV: NavItem[] = [
   { href: "/today", label: "Today", group: "Training" },
   { href: "/week", label: "This week", group: "Training" },
+  { href: "/races", label: "Races", group: "Training" },
   { href: "/plan", label: "Plan", group: "Training" },
   { href: "/coach", label: "Coach", group: "Coaching" },
   { href: "/progress", label: "Progress", group: "Coaching" },
@@ -51,7 +52,7 @@ const TABS = [
   { href: "/progress", label: "Progress", icon: "↗" },
 ];
 // Routes reachable from the "More" sheet (and where More should look active).
-const MORE_ROUTES = ["/plan", "/dashboard"];
+const MORE_ROUTES = ["/races", "/plan", "/dashboard"];
 
 export default function AppShell({
   userName,
@@ -244,6 +245,9 @@ export default function AppShell({
             aria-label="More"
           >
             <div className="sheet-grab" />
+            <Link className="sheet-item" href="/races" onClick={closeMore}>
+              Races
+            </Link>
             <Link className="sheet-item" href="/plan" onClick={closeMore}>
               Plan
             </Link>

@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 
 import { pool } from "@/lib/db";
 import { DEFAULT_TIMEZONE, todayInTimeZone } from "@/lib/time";
@@ -484,6 +484,71 @@ export async function markPassedRacesCompleted(
      WHERE user_id = $1 AND status = 'planned' AND race_date < $2`,
     [userId, today],
   );
+}
+
+// The deterministic id for the race the onboarding survey owns — matches
+// migration 028's md5(user_id || '-anchor') so the survey and the backfill
+// converge on a SINGLE row rather than creating two.
+function surveyRaceId(userId: string): string {
+  return createHash("md5").update(`${userId}-anchor`).digest("hex");
+}
+
+/**
+ * Seed (or update) the survey's race as a first-class A-race row, so a survey
+ * race user is on the races system exactly like a backfilled one. Without this,
+ * their race lives only as a training_configurations.race_date with no row — and
+ * adding any B/C race via /races would make recomputeAnchor (finding no planned
+ * A) flip them to general, silently dropping the goal. Idempotent on re-submit.
+ */
+export async function upsertSurveyRace(
+  userId: string,
+  input: {
+    raceDate: string;
+    distanceKm: number | null;
+    elevationGainM: number | null;
+    targetSurface: "technical_trail" | "runnable_trail" | "pavement" | null;
+    targetTimeMinutes: number | null;
+    ambition: "finish" | "finish_strong" | "personal_best" | null;
+  },
+): Promise<void> {
+  await pool.query(
+    `INSERT INTO races (race_id, user_id, race_date, priority, distance,
+       distance_unit, elevation_gain, elevation_unit, target_surface,
+       target_time_minutes, ambition, status)
+     VALUES ($1, $2, $3, 'A', $4, 'km', $5, 'm', $6, $7, $8, 'planned')
+     ON CONFLICT (race_id) DO UPDATE SET
+       race_date = EXCLUDED.race_date,
+       priority = 'A',
+       distance = EXCLUDED.distance,
+       distance_unit = EXCLUDED.distance_unit,
+       elevation_gain = EXCLUDED.elevation_gain,
+       elevation_unit = EXCLUDED.elevation_unit,
+       target_surface = EXCLUDED.target_surface,
+       target_time_minutes = EXCLUDED.target_time_minutes,
+       ambition = EXCLUDED.ambition,
+       status = 'planned',
+       updated_at = NOW()`,
+    [
+      surveyRaceId(userId),
+      userId,
+      input.raceDate,
+      input.distanceKm,
+      input.elevationGainM,
+      input.targetSurface,
+      input.targetTimeMinutes,
+      input.ambition,
+    ],
+  );
+  await recomputeAnchor(userId);
+}
+
+/** Remove the survey-owned race when the user switches the survey to general. */
+export async function clearSurveyRace(userId: string): Promise<void> {
+  await pool.query(`DELETE FROM races WHERE race_id = $1 AND user_id = $2`, [
+    surveyRaceId(userId),
+    userId,
+  ]);
+  await recomputeAnchor(userId);
 }
 
 export async function getUserProfileByUserId(userId: string) {

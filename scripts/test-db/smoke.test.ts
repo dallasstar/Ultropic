@@ -434,6 +434,48 @@ test("recomputeAnchor — nearest planned A anchors; re-anchor + general fallbac
   assert.ok(races.length >= 1, "races remain for the cascade test");
 });
 
+// Regression: a survey race user who later adds a B/C race must NOT be flipped
+// to general (the survey race is seeded as an A-row, so it stays the anchor).
+test("survey race survives adding a B/C race", async () => {
+  const { pool } = await import("@/lib/db");
+  const {
+    upsertSurveyRace,
+    createRace,
+    getTrainingConfigurationByUserId,
+    getUserTimezone,
+  } = await import("@/lib/dashboard/user-settings");
+  const { todayInTimeZone } = await import("@/lib/time");
+  const uid = "test-user";
+  await pool.query(`DELETE FROM races WHERE user_id = $1`, [uid]);
+  const today = todayInTimeZone(await getUserTimezone(uid));
+
+  // Simulate the onboarding survey seeding a future A-race.
+  await upsertSurveyRace(uid, {
+    raceDate: addUTC(today, 90),
+    distanceKm: 42.2,
+    elevationGainM: 200,
+    targetSurface: "pavement",
+    targetTimeMinutes: 210,
+    ambition: "finish_strong",
+  });
+  let cfg = await getTrainingConfigurationByUserId(uid);
+  assert.equal(cfg?.goalType, "race", "survey race anchors the config");
+  const anchorId = cfg?.anchorRaceId;
+  assert.ok(anchorId, "anchor set from survey race");
+
+  // Add a sooner C race — the bug was this flipping the user to general.
+  await createRace(uid, { raceDate: addUTC(today, 14), priority: "C", distance: 5 });
+  cfg = await getTrainingConfigurationByUserId(uid);
+  assert.equal(cfg?.goalType, "race", "still a race goal after adding a C race");
+  assert.equal(cfg?.anchorRaceId, anchorId, "anchor still the survey A-race");
+
+  // Re-running the survey as general clears the survey race.
+  const { clearSurveyRace } = await import("@/lib/dashboard/user-settings");
+  await clearSurveyRace(uid);
+  cfg = await getTrainingConfigurationByUserId(uid);
+  assert.equal(cfg?.goalType, "general", "general after the survey race is cleared");
+});
+
 test("racePrep — A/B/C plan levers", async () => {
   const { racePrep } = await import("@/lib/training-plans/race-prep");
   const a = racePrep("A");

@@ -1,6 +1,13 @@
-import { getTrainingConfigurationByUserId } from "@/lib/dashboard/user-settings";
+import Link from "next/link";
+
+import {
+  getRacesByUserId,
+  getTrainingConfigurationByUserId,
+  getUserTimezone,
+} from "@/lib/dashboard/user-settings";
 import { getPlanWeeks } from "@/lib/training-plans/macro-store";
 import { requireSession } from "@/lib/session";
+import { todayInTimeZone } from "@/lib/time";
 
 function parseUTC(date: string) {
   return new Date(`${date}T00:00:00.000Z`);
@@ -22,12 +29,17 @@ function fmt(date: string) {
 
 export default async function PlanPage() {
   const session = await requireSession();
-  const [weeks, training] = await Promise.all([
+  const [weeks, training, races, tz] = await Promise.all([
     getPlanWeeks(session.user.id),
     getTrainingConfigurationByUserId(session.user.id),
+    getRacesByUserId(session.user.id),
+    getUserTimezone(session.user.id),
   ]);
-  const today = new Date().toISOString().slice(0, 10);
+  const today = todayInTimeZone(tz);
   const isRacePlan = Boolean(training?.raceDate);
+  const upcomingRaces = races
+    .filter((r) => r.status === "planned" && r.raceDate >= today)
+    .sort((a, b) => a.raceDate.localeCompare(b.raceDate));
 
   if (weeks.length === 0) {
     return (
@@ -61,6 +73,28 @@ export default async function PlanPage() {
           rest as you go.
         </p>
       </header>
+
+      {upcomingRaces.length > 0 ? (
+        <div className="plan-races-wrap">
+          <div className="plan-races">
+            {upcomingRaces.map((r) => (
+              <Link
+                className={`plan-race-chip ${r.raceId === training?.anchorRaceId ? "anchor" : ""}`}
+                href="/races"
+                key={r.raceId}
+              >
+                <span className={`race-badge p-${r.priority}`}>{r.priority}</span>
+                <span>{fmt(r.raceDate)}</span>
+                {r.name ? <span className="prc-name">{r.name}</span> : null}
+              </Link>
+            ))}
+          </div>
+          <p className="plan-races-note">
+            A-races anchor your plan; B and C races are tracked (plan tailoring
+            coming soon). <Link href="/races">Manage races →</Link>
+          </p>
+        </div>
+      ) : null}
 
       <ol className="weeks">
         {weeks.map((w) => {
