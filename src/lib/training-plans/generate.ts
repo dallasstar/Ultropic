@@ -216,6 +216,55 @@ function parseTrainingPlanResponse(
   return { workouts };
 }
 
+// Survey weekday labels (Mon..Sun) indexed by JS getUTCDay() (0=Sun..6=Sat).
+const WEEKDAY_ABBR = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"] as const;
+const WEEKDAY_FULL = [
+  "Sunday",
+  "Monday",
+  "Tuesday",
+  "Wednesday",
+  "Thursday",
+  "Friday",
+  "Saturday",
+] as const;
+
+function weekdayIndex(date: string): number {
+  return new Date(`${date}T00:00:00.000Z`).getUTCDay();
+}
+
+/**
+ * Hard guarantee: a day the athlete marked unavailable is ALWAYS a full rest
+ * day. The prompt asks the LLM to respect availability, but we also rewrite any
+ * non-rest workout that lands on an unavailable weekday so a stray prescription
+ * can never slip through. No-op when availability is unset (legacy users).
+ */
+export function enforceAvailability(
+  workouts: GeneratedWorkout[],
+  availableDays: string[] | null | undefined,
+): GeneratedWorkout[] {
+  if (!availableDays || availableDays.length === 0) return workouts;
+  const available = new Set(availableDays);
+  return workouts.map((w) => {
+    const idx = weekdayIndex(w.date);
+    if (available.has(WEEKDAY_ABBR[idx])) return w;
+    if (w.workoutType === "rest") return w;
+    return {
+      date: w.date,
+      description: `Rest day — you've marked ${WEEKDAY_FULL[idx]} as unavailable to run. Take the day off; light mobility or stretching only if you feel like it.`,
+      workoutType: "rest",
+      plannedDistanceKm: 0,
+      plannedDurationMin: null,
+      targetPaceMinSPerKm: null,
+      targetPaceMaxSPerKm: null,
+      targetHrZone: null,
+      targetElevationGainM: null,
+      structure: [],
+      coachRationale:
+        "You marked this weekday as unavailable, so it's kept as a rest day.",
+    };
+  });
+}
+
 export async function generateWindowWorkouts(values: {
   userId: string;
   training: TrainingConfiguration;
@@ -234,6 +283,11 @@ export async function generateWindowWorkouts(values: {
     addDays(new Date(`${startDate}T00:00:00.000Z`), days - 1),
   );
   const openai = createOpenAIClient();
+
+  const availabilityBlock =
+    training.availableDays && training.availableDays.length > 0
+      ? `Days the athlete can run: ${training.availableDays.join(", ")}. EVERY other day of the week MUST be a full rest day (type "rest", no running, strength, or cross-training).`
+      : null;
 
   const raceBlock = training.raceDate
     ? [
@@ -274,6 +328,7 @@ export async function generateWindowWorkouts(values: {
         content: [
           `Create daily workouts from ${startDate} through ${endDate} (${days} days).`,
           "",
+          availabilityBlock ?? "",
           raceBlock,
           values.macroContext
             ? `\nThis window's weekly plan (from the overall periodization):\n${values.macroContext}`
@@ -307,9 +362,10 @@ export async function generateWindowWorkouts(values: {
     safety_identifier: hashUserId(values.userId),
   });
 
+  const parsed = parseTrainingPlanResponse(response.output_text, startDate, days);
   return {
     responseId: response.id,
     vectorStoreId: config.bookVectorStoreId,
-    ...parseTrainingPlanResponse(response.output_text, startDate, days),
+    workouts: enforceAvailability(parsed.workouts, training.availableDays),
   };
 }

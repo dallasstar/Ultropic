@@ -405,16 +405,7 @@ export default function DashboardClient({
 
       {/* Training */}
       <section className="card">
-        <div className="card-head">
-          <h2>Training target</h2>
-          <button
-            className="btn ghost sm"
-            onClick={() => setEditGoalsOpen(true)}
-            type="button"
-          >
-            Edit your goals
-          </button>
-        </div>
+        <h2>Training target</h2>
         <p className="card-sub">
           Switch between general fitness and race-specific training, or update
           your weekly volume, pace, available days, and ambition. Saving rebuilds
@@ -431,25 +422,33 @@ export default function DashboardClient({
                 ? ` — ${plan.generationError}`
                 : ""}
             </span>
-            <span className="planactions">
-              {plan.status === "pushed" && plan.workoutCount > 0 ? (
-                <Link className="btn ghost sm" href="/week">
-                  View plan
-                </Link>
-              ) : null}
-              {!inFlight(plan) || stalled(plan) ? (
-                <button
-                  className="btn ghost sm"
-                  disabled={regenerating}
-                  onClick={() => void regeneratePlan()}
-                  type="button"
-                >
-                  {regenerating ? "Starting…" : "Regenerate"}
-                </button>
-              ) : null}
-            </span>
           </div>
         ) : null}
+
+        <div className="btnrow">
+          <button
+            className="btn ghost sm"
+            onClick={() => setEditGoalsOpen(true)}
+            type="button"
+          >
+            Edit your goals
+          </button>
+          {plan && plan.status === "pushed" && plan.workoutCount > 0 ? (
+            <Link className="btn ghost sm" href="/week">
+              View plan
+            </Link>
+          ) : null}
+          {plan && (!inFlight(plan) || stalled(plan)) ? (
+            <button
+              className="btn ghost sm"
+              disabled={regenerating}
+              onClick={() => void regeneratePlan()}
+              type="button"
+            >
+              {regenerating ? "Starting…" : "Regenerate"}
+            </button>
+          ) : null}
+        </div>
 
         {trainingMsg ? <p className="note">{trainingMsg}</p> : null}
       </section>
@@ -554,13 +553,17 @@ export default function DashboardClient({
         </button>
       </section>
 
-      <OnboardingModal
-        initial={surveyInitial}
-        intervalsConnected={intervalsConnected}
-        onClose={() => setEditGoalsOpen(false)}
-        open={editGoalsOpen}
-        title="Edit your goals"
-      />
+      {/* Mounted only while open so closing discards any unsaved edits — goal
+          changes persist only when the user regenerates (the submit button). */}
+      {editGoalsOpen ? (
+        <OnboardingModal
+          initial={surveyInitial}
+          intervalsConnected={intervalsConnected}
+          onClose={() => setEditGoalsOpen(false)}
+          open
+          title="Edit your goals"
+        />
+      ) : null}
     </div>
   );
 }

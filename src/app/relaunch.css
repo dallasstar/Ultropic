@@ -954,16 +954,6 @@
   font-weight: 500;
   margin-bottom: 14px;
 }
-.settings-view .card-head {
-  align-items: center;
-  display: flex;
-  gap: 12px;
-  justify-content: space-between;
-  margin-bottom: 6px;
-}
-.settings-view .card-head h2 {
-  margin-bottom: 0;
-}
 .settings-view .card-sub {
   color: var(--u-t3);
   font-size: 13px;
@@ -1067,9 +1057,8 @@
   display: inline-flex;
   gap: 8px;
 }
-.settings-view .planactions {
-  display: flex;
-  gap: 8px;
+.settings-view .btnrow + .note {
+  margin-top: 12px;
 }
 .settings-view .spin {
   animation: u-spin 0.8s linear infinite;

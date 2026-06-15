@@ -195,6 +195,49 @@ test("deletion tombstone — normalize, hash, write/check/purge", async () => {
   );
 });
 
+// A day the athlete marked unavailable must ALWAYS come back a rest day — the
+// hard guarantee behind availability (no run can slip through the LLM).
+test("availability — unavailable weekdays are forced to rest days", async () => {
+  const { enforceAvailability } = await import("@/lib/training-plans/generate");
+  const ABBR = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+  // 2026-06-15 (Mon) … 2026-06-21 (Sun): a full week, every day a run.
+  const dates = Array.from({ length: 7 }, (_, i) => `2026-06-${15 + i}`);
+  const runs = dates.map((date) => ({
+    date,
+    description: "Easy run 40 min.",
+    workoutType: "easy",
+    plannedDistanceKm: 7,
+    plannedDurationMin: 40,
+    targetPaceMinSPerKm: 360,
+    targetPaceMaxSPerKm: 390,
+    targetHrZone: 2,
+    targetElevationGainM: null,
+    structure: [],
+    coachRationale: "base",
+  }));
+
+  const available = ["Mon", "Wed", "Fri"];
+  const out = enforceAvailability(runs, available);
+
+  for (const w of out) {
+    const weekday = ABBR[new Date(`${w.date}T00:00:00.000Z`).getUTCDay()];
+    if (available.includes(weekday)) {
+      assert.equal(w.workoutType, "easy", `${weekday} should stay a run`);
+    } else {
+      assert.equal(w.workoutType, "rest", `${weekday} must be a rest day`);
+      assert.equal(w.plannedDistanceKm, 0);
+      assert.deepEqual(w.structure, []);
+      assert.equal(w.targetPaceMinSPerKm, null);
+    }
+  }
+  // Sanity: some days flipped to rest, some stayed runs.
+  assert.ok(out.some((w) => w.workoutType === "rest"));
+  assert.ok(out.some((w) => w.workoutType === "easy"));
+  // Empty availability is a no-op (legacy users without the survey field).
+  assert.deepEqual(enforceAvailability(runs, []), runs);
+  assert.deepEqual(enforceAvailability(runs, null), runs);
+});
+
 // Deleting the user row must wipe ALL of their data via ON DELETE CASCADE — the
 // guarantee behind the account-deletion flow. Runs LAST: it destroys the seed.
 test("account deletion: removing the user row cascades to every table", async () => {

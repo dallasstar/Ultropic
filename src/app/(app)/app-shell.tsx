@@ -283,11 +283,15 @@ export default function AppShell({
         </div>
       ) : null}
 
-      <OnboardingModal
-        open={surveyOpen}
-        onClose={() => setSurveyOpen(false)}
-        intervalsConnected={intervalsConnected}
-      />
+      {/* Mounted only while open so reopening starts fresh, not from stale,
+          unsaved edits — the survey persists only on submit. */}
+      {surveyOpen ? (
+        <OnboardingModal
+          open
+          onClose={() => setSurveyOpen(false)}
+          intervalsConnected={intervalsConnected}
+        />
+      ) : null}
 
       <CoachPanel />
     </div>
