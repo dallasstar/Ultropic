@@ -1,5 +1,9 @@
-import { NextRequest, NextResponse } from "next/server";
+import { after, NextRequest, NextResponse } from "next/server";
 
+import {
+  getTrainingConfigurationByUserId,
+  isPlannableConfiguration,
+} from "@/lib/dashboard/user-settings";
 import { getIntervalsConfig } from "@/lib/intervals/config";
 import { upsertConnection } from "@/lib/intervals/connections";
 import { verifyOAuthState } from "@/lib/intervals/oauth-state";
@@ -9,26 +13,46 @@ import {
   resolveAthleteId,
 } from "@/lib/intervals/tokens";
 import { getSession } from "@/lib/session";
+import { runPlanGeneration } from "@/lib/training-plans/run";
+import { enqueuePlan } from "@/lib/training-plans/store";
 
 function settingsRedirect(
   request: NextRequest,
   params: Record<string, string>,
 ) {
   const baseUrl = process.env.BETTER_AUTH_URL ?? request.nextUrl.origin;
-  const toOnboarding =
+  // Onboarding-initiated connect returns into the app; settings-initiated
+  // returns to the connections tab.
+  const fromApp =
     request.cookies.get("intervals_return")?.value === "onboarding";
-  const url = new URL(toOnboarding ? "/onboarding" : "/dashboard", baseUrl);
-  if (!toOnboarding) {
-    url.searchParams.set("tab", "connections");
-  }
+  const url = new URL(fromApp ? "/today" : "/dashboard", baseUrl);
+  url.searchParams.set(fromApp ? "connected" : "tab", fromApp ? "1" : "connections");
   for (const [key, value] of Object.entries(params)) {
     url.searchParams.set(key, value);
   }
   const response = NextResponse.redirect(url);
-  if (toOnboarding) {
+  if (fromApp) {
     response.cookies.delete("intervals_return");
   }
   return response;
+}
+
+/**
+ * Recalibrate the plan from real device data once a watch is connected.
+ * Always scheduled (not gated on alreadyInFlight): runPlanGeneration takes the
+ * per-user lock, so a connect that lands while the survey plan is still
+ * generating is serialised after it rather than silently dropped. It syncs
+ * device history first, then reconciliation lets that data take over over time.
+ */
+async function recalibrateAfterConnect(userId: string) {
+  try {
+    const training = await getTrainingConfigurationByUserId(userId);
+    if (!training || !isPlannableConfiguration(training)) return;
+    const { planId } = await enqueuePlan(userId);
+    after(() => runPlanGeneration(userId, planId));
+  } catch (error) {
+    console.error("[Intervals connect recalibrate]", error);
+  }
 }
 
 export async function GET(request: NextRequest) {
@@ -66,6 +90,7 @@ export async function GET(request: NextRequest) {
       : await fetchAuthenticatedAthlete(tokens.access_token);
     const athleteId = resolveAthleteId(tokens, athlete);
     await upsertConnection(session.user.id, athleteId, tokens);
+    await recalibrateAfterConnect(session.user.id);
     return settingsRedirect(
       request,
       tokens.refresh_token ? { success: "linked" } : { success: "linked_limited" },

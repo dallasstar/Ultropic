@@ -11,6 +11,7 @@ import type { RaceInfo } from "@/lib/training-plans/views";
 
 import CoachPanel from "./coach-panel";
 import { CoachPanelProvider, type Msg } from "./coach-panel-context";
+import DeviceNudge from "./device-nudge";
 import OnboardingModal from "./onboarding-modal";
 import OnboardingNudge from "./onboarding-nudge";
 
@@ -185,6 +186,7 @@ export default function AppShell({
           show={!onboardingCompleted}
           onStart={() => setSurveyOpen(true)}
         />
+        <DeviceNudge show={onboardingCompleted && !intervalsConnected} />
         {showTrialBanner ? (
           <div className={trialUrgent ? "trial-banner urgent" : "trial-banner"}>
             <span className="trial-msg">

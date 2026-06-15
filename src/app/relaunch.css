@@ -2529,6 +2529,25 @@
 .ob-nudge-x:hover {
   opacity: 1;
 }
+.ob-nudge.device {
+  background: linear-gradient(
+    180deg,
+    rgba(15, 80, 65, 0.1),
+    rgba(15, 80, 65, 0.04)
+  );
+  border-bottom-color: rgba(15, 80, 65, 0.3);
+}
+.ob-nudge.device .ob-nudge-title {
+  color: var(--u-teal);
+}
+.ob-nudge.device .ob-nudge-sub {
+  color: var(--u-t2);
+}
+.dev-nudge-ico {
+  flex: none;
+  font-size: 26px;
+  line-height: 1;
+}
 @media (max-width: 760px) {
   .ob-nudge {
     flex-wrap: wrap;
