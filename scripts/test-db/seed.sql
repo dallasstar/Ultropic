@@ -8,6 +8,9 @@ TRUNCATE training_plan_workouts, training_plan_weeks, training_plans,
          intervals_activities, intervals_wellness, intervals_connections,
          coach_messages, user_billing, onboarding_inputs,
          training_configurations, user_profiles RESTART IDENTITY CASCADE;
+-- Tombstones are NOT FK'd to "user" (they outlive the cascade), so clear them
+-- explicitly for deterministic reruns.
+TRUNCATE deletion_tombstones;
 DELETE FROM "user" WHERE id = 'test-user';
 
 INSERT INTO "user" (id, name, email, "emailVerified", "createdAt", "updatedAt")

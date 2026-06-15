@@ -1,6 +1,13 @@
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
 
+import {
+  checkDeletionTombstone,
+  hashEmail,
+  normalizeEmail,
+  purgeExpiredTombstones,
+  writeDeletionTombstone,
+} from "@/lib/billing/deletion-tombstone";
 import { entitlementFromRow } from "@/lib/billing/entitlement";
 import { getOnboardingInputsByUserId } from "@/lib/dashboard/user-settings";
 import { buildCoachContext } from "@/lib/coach/context";
@@ -161,6 +168,31 @@ test("billing entitlement — pre-trial / trialing / expired (trial-at-plan-gen)
   });
   assert.equal(expired.status, "expired");
   assert.equal(expired.hasAccess, false);
+});
+
+test("deletion tombstone — normalize, hash, write/check/purge", async () => {
+  // Aliases of one inbox (gmail dots, +suffix) normalise to the same person.
+  assert.equal(normalizeEmail("Foo.Bar+spam@Gmail.com"), "foobar@gmail.com");
+  assert.equal(normalizeEmail("a+x@example.com"), "a@example.com");
+  assert.equal(hashEmail("foo.bar@gmail.com"), hashEmail("foobar+y@gmail.com"));
+  assert.notEqual(hashEmail("a@x.com"), hashEmail("b@x.com"));
+
+  // Write a tombstone with a prior trial end, then it's found within 6 months.
+  const ended = new Date(Date.now() - 86_400_000).toISOString();
+  await writeDeletionTombstone("tomb-test@example.com", ended);
+  const found = await checkDeletionTombstone("tomb-test@example.com");
+  assert.ok(found, "expected a tombstone within the 6-month window");
+  assert.ok(found.lastTrialEndedAt, "expected the carried trial-end date");
+
+  // An unknown / never-deleted email has no tombstone.
+  assert.equal(await checkDeletionTombstone("nobody@example.com"), null);
+
+  // Purge removes only rows past 6 months; the fresh one survives.
+  await purgeExpiredTombstones();
+  assert.ok(
+    await checkDeletionTombstone("tomb-test@example.com"),
+    "a fresh tombstone must not be purged",
+  );
 });
 
 // Deleting the user row must wipe ALL of their data via ON DELETE CASCADE — the

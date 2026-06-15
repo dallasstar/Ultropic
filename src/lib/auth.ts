@@ -68,10 +68,11 @@ export const auth = betterAuth({
       sendDeleteAccountVerification: async ({ user, url }) => {
         await sendAccountDeletionEmail(user.email, user.name, url);
       },
-      // Best-effort external cleanup (Stripe) before the row is removed; every
-      // app table then cascades via its ON DELETE CASCADE foreign key to user.
+      // Best-effort external cleanup (Stripe) + write the 6-month tombstone
+      // before the row is removed; every app table then cascades via its
+      // ON DELETE CASCADE foreign key to user.
       beforeDelete: async (user) => {
-        await cleanupExternalAccounts(user.id);
+        await cleanupExternalAccounts(user.id, user.email);
       },
     },
   },

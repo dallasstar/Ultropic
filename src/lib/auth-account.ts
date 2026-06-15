@@ -1,3 +1,4 @@
+import { writeDeletionTombstone } from "@/lib/billing/deletion-tombstone";
 import { getBillingRow } from "@/lib/billing/store";
 import { getStripe, isStripeConfigured } from "@/lib/billing/stripe";
 import { isEmailConfigured, sendEmail } from "@/lib/email/resend";
@@ -25,14 +26,15 @@ export async function sendAccountDeletionEmail(
   const html = `
     <div style="font-family:-apple-system,Segoe UI,Roboto,sans-serif;max-width:520px;margin:0 auto;color:#1a1a2e;">
       <p>${greeting}</p>
-      <p>You asked to delete your Ultropic account. Click below to confirm — this
-      permanently deletes your account and all of your data, including your
-      profile, training plans, synced activities, and coach history. This cannot
-      be undone.</p>
+      <p>You asked to delete your Ultropic account. Click below to confirm — your
+      account is closed immediately and your personal data (profile, training
+      plans, synced activities, and coach history) is removed. As described in
+      our privacy policy, a minimal record is kept for up to 6 months for fraud
+      prevention and then permanently deleted.</p>
       <p style="margin:24px 0;">
         <a href="${url}" style="background:#1a1a2e;color:#fff;text-decoration:none;padding:12px 20px;border-radius:9px;display:inline-block;">Confirm account deletion</a>
       </p>
-      <p style="color:#6b7280;font-size:13px;">If you didn't request this, you can safely ignore this email and nothing will happen.</p>
+      <p style="color:#6b7280;font-size:13px;">If you didn't request this, you can safely ignore this email and nothing will happen. Note: if you sign up again within 6 months, you won't be eligible for a new free trial.</p>
     </div>`;
   await sendEmail({
     to,
@@ -42,22 +44,40 @@ export async function sendAccountDeletionEmail(
 }
 
 /**
- * Best-effort cleanup of data the Postgres ON DELETE CASCADE can't reach.
- * Deleting the Stripe customer also cancels any active subscription. Never
- * throws — account deletion must proceed even if Stripe is unreachable.
- * (Intervals.icu tokens are removed by the cascade; OpenAI and Resend keep
- * their own request logs under their respective retention policies.)
+ * Runs in beforeDelete (before the cascade): deletes the Stripe customer (which
+ * cancels any subscription) and writes the 6-month tombstone — both best-effort.
+ * The tombstone MUST be written here, not afterDelete: user_billing is gone once
+ * the cascade runs, so we capture the prior trial end now. Never throws — a
+ * user's right to erasure outranks our anti-abuse gate, so deletion always
+ * proceeds even if cleanup fails (a rare escape is logged, not blocked).
  */
-export async function cleanupExternalAccounts(userId: string): Promise<void> {
-  if (!isStripeConfigured()) return;
+export async function cleanupExternalAccounts(
+  userId: string,
+  email: string,
+): Promise<void> {
+  let billing = null;
   try {
-    const billing = await getBillingRow(userId);
-    if (billing?.stripeCustomerId) {
+    billing = await getBillingRow(userId);
+  } catch (error) {
+    console.error("[delete-account] billing lookup failed:", error);
+  }
+
+  if (isStripeConfigured() && billing?.stripeCustomerId) {
+    try {
       await getStripe().customers.del(billing.stripeCustomerId);
+    } catch (error) {
+      console.error(
+        "[delete-account] Stripe cleanup failed (continuing with deletion):",
+        error,
+      );
     }
+  }
+
+  try {
+    await writeDeletionTombstone(email, billing?.trialEndsAt ?? null);
   } catch (error) {
     console.error(
-      "[delete-account] Stripe cleanup failed (continuing with deletion):",
+      "[delete-account] tombstone write FAILED — re-signup trial gate will miss this user:",
       error,
     );
   }

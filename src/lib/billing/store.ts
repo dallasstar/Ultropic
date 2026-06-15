@@ -1,3 +1,4 @@
+import { checkDeletionTombstone } from "@/lib/billing/deletion-tombstone";
 import { pool } from "@/lib/db";
 
 // Stripe subscription lifecycle states we track. Trial is NOT a status here —
@@ -99,9 +100,29 @@ export async function ensureBilling(userId: string): Promise<BillingRow> {
  * trial_ends_at when it is still NULL, so it can be called on every plan
  * generation without ever resetting an in-progress or finished trial. Called the
  * first time a user generates a plan — the aha-moment, not signup.
+ *
+ * Anti-abuse: if this email was deleted within the last 6 months AND had already
+ * consumed a trial, we DON'T grant a fresh one — we carry over the prior trial's
+ * end date. Crucially we set a concrete timestamp (never leave it NULL, which is
+ * the pre_trial state = unlimited access): an exhausted trial → "expired" now;
+ * a mid-trial deletion → exactly the days that were left.
  */
 export async function startTrial(userId: string): Promise<void> {
   await ensureBilling(userId);
+
+  const tombstone = await tombstoneForUser(userId);
+  if (tombstone?.lastTrialEndedAt) {
+    await pool.query(
+      `UPDATE user_billing
+       SET trial_started_at = now(),
+           trial_ends_at = $2,
+           updated_at = now()
+       WHERE user_id = $1 AND trial_ends_at IS NULL`,
+      [userId, tombstone.lastTrialEndedAt],
+    );
+    return;
+  }
+
   await pool.query(
     `UPDATE user_billing
      SET trial_started_at = now(),
@@ -110,6 +131,15 @@ export async function startTrial(userId: string): Promise<void> {
      WHERE user_id = $1 AND trial_ends_at IS NULL`,
     [userId, TRIAL_DAYS],
   );
+}
+
+async function tombstoneForUser(userId: string) {
+  const res = await pool.query<{ email: string }>(
+    `SELECT email FROM "user" WHERE id = $1`,
+    [userId],
+  );
+  const email = res.rows[0]?.email;
+  return email ? checkDeletionTombstone(email) : null;
 }
 
 /** Sync Stripe subscription state back into our model (used by webhooks later). */
