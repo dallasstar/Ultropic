@@ -558,6 +558,25 @@ export async function upsertOnboardingInputs(
  * the priority distance, not just races. Race-only fields (target distance/time/
  * race date) are passed null for a general goal.
  */
+/**
+ * After a goal race has been run (and there's no next race), convert the goal to
+ * general fitness so the engine builds a continuous block instead of pointing at
+ * a past date. Clears race_date (and target time, which only meant the race);
+ * keeps priority distance, terrain, elevation, and ambition as the general
+ * specialization so the new block trains the same shape.
+ */
+export async function convertRaceGoalToGeneral(userId: string): Promise<void> {
+  await pool.query(
+    `UPDATE training_configurations
+     SET goal_type = 'general',
+         race_date = NULL,
+         target_race_time_minutes = NULL,
+         updated_at = NOW()
+     WHERE user_id = $1`,
+    [userId],
+  );
+}
+
 export async function setTrainingConfigSurveyFields(
   userId: string,
   v: {

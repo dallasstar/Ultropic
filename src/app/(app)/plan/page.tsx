@@ -1,3 +1,4 @@
+import { getTrainingConfigurationByUserId } from "@/lib/dashboard/user-settings";
 import { getPlanWeeks } from "@/lib/training-plans/macro-store";
 import { requireSession } from "@/lib/session";
 
@@ -21,8 +22,12 @@ function fmt(date: string) {
 
 export default async function PlanPage() {
   const session = await requireSession();
-  const weeks = await getPlanWeeks(session.user.id);
+  const [weeks, training] = await Promise.all([
+    getPlanWeeks(session.user.id),
+    getTrainingConfigurationByUserId(session.user.id),
+  ]);
   const today = new Date().toISOString().slice(0, 10);
+  const isRacePlan = Boolean(training?.raceDate);
 
   if (weeks.length === 0) {
     return (
@@ -34,8 +39,8 @@ export default async function PlanPage() {
         <div className="empty">
           <h2>No periodized plan yet</h2>
           <p>
-            Set a race date in Settings and build your plan — Ultropic will map
-            out every week from now to race day here.
+            Set your goals in Settings and build your plan — Ultropic will map
+            out every week of your training here.
           </p>
         </div>
       </div>
@@ -49,8 +54,11 @@ export default async function PlanPage() {
       <header className="top">
         <h1>Your plan</h1>
         <p className="meta">
-          {total} weeks to race day. Ultropic publishes the next two weeks to
-          Intervals.icu and adapts the rest as you go.
+          {isRacePlan
+            ? `${total} weeks to race day. `
+            : "Your continuous training block. "}
+          Ultropic publishes the next two weeks to Intervals.icu and adapts the
+          rest as you go.
         </p>
       </header>
 
@@ -59,7 +67,7 @@ export default async function PlanPage() {
           const end = addDays(w.startDate, 6);
           const isCurrent = today >= w.startDate && today <= end;
           const isPast = end < today;
-          const isRace = w.weekNumber === total;
+          const isRace = isRacePlan && w.weekNumber === total;
           return (
             <li
               className={`week ${isCurrent ? "current" : ""} ${isPast ? "past" : ""}`}

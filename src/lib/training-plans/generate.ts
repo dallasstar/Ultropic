@@ -16,6 +16,7 @@ const WORKOUT_TYPES = [
   "strength",
   "mobility",
   "cross",
+  "race",
 ] as const;
 
 type RawSegment = {
@@ -265,6 +266,90 @@ export function enforceAvailability(
   });
 }
 
+function raceDistanceKmOf(t: TrainingConfiguration): number | null {
+  if (t.targetDistance == null || t.targetDistance <= 0) return null;
+  return t.targetDistanceUnit === "mi" ? t.targetDistance * 1.609344 : t.targetDistance;
+}
+
+function raceElevationMOf(t: TrainingConfiguration): number | null {
+  if (t.targetElevationGain == null || t.targetElevationGain <= 0) return null;
+  return Math.round(
+    t.targetElevationUnit === "ft" ? t.targetElevationGain * 0.3048 : t.targetElevationGain,
+  );
+}
+
+/**
+ * Put the athlete's actual goal race on the calendar as a real prescribed
+ * workout (type "race") on race day — not just an assumed endpoint — whenever
+ * race day falls inside this window. Built deterministically from the user's
+ * race parameters (distance, target time, terrain, elevation) so it overrides
+ * whatever the LLM put there, and it beats availability (you race even on a day
+ * you'd normally rest). No-op for no-race goals or when race day is outside the
+ * window.
+ */
+export function injectRaceDay(
+  workouts: GeneratedWorkout[],
+  training: TrainingConfiguration,
+): GeneratedWorkout[] {
+  const raceDate = training.raceDate;
+  if (!raceDate) return workouts;
+  if (!workouts.some((w) => w.date === raceDate)) return workouts;
+
+  const distKm = raceDistanceKmOf(training);
+  const elevM = raceElevationMOf(training);
+  const timeMin = training.targetRaceTimeMinutes;
+  const terrain = training.targetSurface?.replaceAll("_", " ") ?? null;
+
+  // Goal pace (s/km) from target time ÷ distance, with a tight ± window.
+  let paceMin: number | null = null;
+  let paceMax: number | null = null;
+  if (timeMin != null && timeMin > 0 && distKm != null && distKm > 0) {
+    const goal = Math.round((timeMin * 60) / distKm);
+    paceMin = goal - 5;
+    paceMax = goal + 5;
+  }
+
+  const distLabel = distKm != null ? `${Math.round(distKm * 10) / 10} km` : "your goal";
+  const timeClause =
+    timeMin != null && timeMin > 0
+      ? ` Target: ${Math.floor(timeMin / 60)}:${(timeMin % 60).toString().padStart(2, "0")}.`
+      : "";
+  const elevClause = elevM != null ? `, ↑${elevM} m` : "";
+  const terrainClause = terrain ? ` on ${terrain}` : "";
+
+  const structure =
+    timeMin != null && timeMin > 0
+      ? [
+          {
+            label: "Race",
+            detail: `${distLabel}${terrainClause} at goal effort`,
+            durationMin: timeMin,
+            durationSec: null,
+            targetPaceMinSPerKm: paceMin,
+            targetPaceMaxSPerKm: paceMax,
+          },
+        ]
+      : [];
+
+  return workouts.map((w) =>
+    w.date === raceDate
+      ? {
+          date: w.date,
+          description: `RACE DAY — ${distLabel}${terrainClause}${elevClause}.${timeClause} Execute your plan: controlled start, settle into goal effort, finish strong.`,
+          workoutType: "race",
+          plannedDistanceKm: distKm != null ? Math.round(distKm * 10) / 10 : null,
+          plannedDurationMin: timeMin ?? null,
+          targetPaceMinSPerKm: paceMin,
+          targetPaceMaxSPerKm: paceMax,
+          targetHrZone: null,
+          targetElevationGainM: elevM,
+          structure,
+          coachRationale: "Your goal race — everything has pointed here.",
+        }
+      : w,
+  );
+}
+
 export async function generateWindowWorkouts(values: {
   userId: string;
   training: TrainingConfiguration;
@@ -301,6 +386,20 @@ export async function generateWindowWorkouts(values: {
       ].join("\n")
     : "No specific race set yet — build sensible aerobic base training.";
 
+  // Race day is injected deterministically (injectRaceDay); tell the model so the
+  // surrounding days sharpen into it rather than stacking another hard session.
+  const raceDayNote =
+    training.raceDate &&
+    training.raceDate >= startDate &&
+    training.raceDate <= endDate
+      ? `${training.raceDate} is RACE DAY and is prescribed separately as the race itself — build the days around it as a final sharpening taper into it with easy recovery after; do NOT schedule a hard workout the day before.`
+      : null;
+
+  // No-race goal: honour a macro "time trial / test" focus as an optional effort.
+  const timeTrialNote = training.raceDate
+    ? null
+    : `If this window's weekly focus calls for an optional time trial or test of the athlete's target distance, prescribe it as a quality effort at goal race pace with a thorough warm-up and cool-down (it is optional — frame it that way).`;
+
   const response = await openai.responses.create({
     model: config.trainingPlanModel,
     instructions: [
@@ -329,6 +428,8 @@ export async function generateWindowWorkouts(values: {
           `Create daily workouts from ${startDate} through ${endDate} (${days} days).`,
           "",
           availabilityBlock ?? "",
+          raceDayNote ?? "",
+          timeTrialNote ?? "",
           raceBlock,
           values.macroContext
             ? `\nThis window's weekly plan (from the overall periodization):\n${values.macroContext}`
@@ -363,9 +464,12 @@ export async function generateWindowWorkouts(values: {
   });
 
   const parsed = parseTrainingPlanResponse(response.output_text, startDate, days);
+  // Availability first (force rest on off-days), then the race day on top — race
+  // day wins even if it lands on a normally-unavailable weekday.
+  const available = enforceAvailability(parsed.workouts, training.availableDays);
   return {
     responseId: response.id,
     vectorStoreId: config.bookVectorStoreId,
-    workouts: enforceAvailability(parsed.workouts, training.availableDays),
+    workouts: injectRaceDay(available, training),
   };
 }

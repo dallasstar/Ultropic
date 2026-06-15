@@ -39,6 +39,7 @@ function titleCaseWord(word: string) {
 function buildWorkoutName(description: string) {
   const lower = description.toLowerCase();
   const candidates: Array<[string, string]> = [
+    ["race day", "Race"],
     ["rest", "Rest Day"],
     ["recovery", "Recovery Run"],
     ["easy", "Easy Run"],

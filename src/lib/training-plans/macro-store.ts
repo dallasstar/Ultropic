@@ -123,6 +123,56 @@ export async function replacePlanWeeks(
   }
 }
 
+/**
+ * Append macro weeks to a plan WITHOUT deleting the existing ones — used to
+ * extend a general plan with a new block after its current end, so the final
+ * weeks are never truncated. Bumps total_weeks to the new last week number.
+ */
+export async function appendPlanWeeks(
+  planId: string,
+  userId: string,
+  weeks: PlanWeekInput[],
+) {
+  if (weeks.length === 0) return;
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    for (const w of weeks) {
+      await client.query(
+        `INSERT INTO training_plan_weeks (
+           id, plan_id, user_id, week_number, start_date,
+           phase, target_km, long_run_km, focus, coach_note,
+           target_elevation_gain_m
+         ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
+        [
+          randomUUID(),
+          planId,
+          userId,
+          w.weekNumber,
+          w.startDate,
+          w.phase,
+          w.targetKm,
+          w.longRunKm,
+          w.focus,
+          w.coachNote,
+          w.targetElevationGainM,
+        ],
+      );
+    }
+    const lastWeekNumber = weeks[weeks.length - 1].weekNumber;
+    await client.query(
+      `UPDATE training_plans SET total_weeks = $2, updated_at = NOW() WHERE id = $1`,
+      [planId, lastWeekNumber],
+    );
+    await client.query("COMMIT");
+  } catch (error) {
+    await client.query("ROLLBACK");
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
 export type PlanRollState = {
   planId: string;
   status: string;

@@ -17,7 +17,9 @@ import {
   getEffectiveZone2PaceSPerKm,
 } from "@/lib/training-plans/reconcile";
 import {
+  appendPlanWeeks,
   getOrCreatePlanId,
+  getPlanWeeks,
   replacePlanWeeks,
   setPlanMacro,
   type PlanWeekInput,
@@ -27,6 +29,9 @@ const MAX_WEEKS = 30;
 // No-race "general improvement" plans have no race to count back from, so they
 // run a fixed horizon of repeating build/recovery cycles; regeneration renews it.
 const GENERAL_PLAN_WEEKS = 16;
+// When a general plan nears its end we append another block (a fresh cycle set)
+// AFTER the current last week so the athlete never runs out of structure.
+const GENERAL_EXTEND_WEEKS = 12;
 
 const WEEK_PHASES = ["base", "build", "peak", "taper", "recovery"] as const;
 
@@ -388,64 +393,36 @@ export type MacroResult =
   | { ok: false; reason: string };
 
 /**
- * Generate and store the full weekly periodization skeleton — for a goal race
- * (build → peak → taper to race week) or a no-race "general improvement" goal
- * (repeating build/recovery cycles toward the chosen priority distance). The
- * volume backbone is built from the reconciled effective weekly volume (survey
- * self-report until real device data is established). Non-destructive: only
- * writes the plan's macro fields + weeks (never touches detailed workouts,
- * completions, or feedback). Returns { ok: false } only when the config isn't
- * plannable (no race goal and no priority distance).
+ * Ask the LLM for one block of macro weeks (race or general per training.raceDate),
+ * then overwrite its numbers with the deterministic volume + vertical ramps. Pure
+ * generation — does not store anything. `weekOffset` lets an appended block
+ * continue the existing week numbering (0 for a fresh plan). The ramps key off
+ * array index, so a continued block is rebuilt as its own build→sustain arc from
+ * the athlete's current volume — which is what we want when extending.
  */
-export async function buildMacroPlan(userId: string): Promise<MacroResult> {
-  const config = getOpenAIConfig();
-  if (!config) {
-    return { ok: false, reason: "OpenAI is not configured." };
-  }
-
-  const training = await getTrainingConfigurationByUserId(userId);
-  if (!training || !isPlannableConfiguration(training)) {
-    return { ok: false, reason: "No race or training goal set." };
-  }
+async function generateMacroWeeks(opts: {
+  userId: string;
+  training: TrainingConfiguration;
+  startDate: string;
+  totalWeeks: number;
+  weekOffset: number;
+  today: string;
+  history: string | null;
+  currentWeeklyKm: number | null;
+  config: NonNullable<ReturnType<typeof getOpenAIConfig>>;
+}): Promise<PlanWeekInput[]> {
+  const {
+    userId,
+    training,
+    startDate,
+    totalWeeks,
+    weekOffset,
+    today,
+    history,
+    currentWeeklyKm,
+    config,
+  } = opts;
   const hasRace = Boolean(training.raceDate);
-
-  const today = todayInTimeZone(await getUserTimezone(userId));
-  const startDate = mondayOf(today);
-
-  let totalWeeks: number;
-  if (hasRace) {
-    const raceMonday = mondayOf(training.raceDate as string);
-    const span = Math.round(
-      (parseUTC(raceMonday).getTime() - parseUTC(startDate).getTime()) /
-        (7 * 86_400_000),
-    );
-    totalWeeks = Math.min(MAX_WEEKS, span + 1);
-    if (totalWeeks < 2) {
-      return { ok: false, reason: "Race is too close for a multi-week plan." };
-    }
-  } else {
-    totalWeeks = GENERAL_PLAN_WEEKS;
-  }
-
-  // Reconcile the volume the ramp builds from: trust the survey's self-report
-  // until real device data is established (see reconcile.ts). Zone 2 pace is
-  // captured + reconciled now (not yet consumed by the ramp). Both snapshots are
-  // frozen after the plan is built, for audit + future reconciliation.
-  const inputs = await getOnboardingInputsByUserId(userId);
-  const effectivePace = getEffectiveZone2PaceSPerKm({
-    value: inputs?.zone2PaceSPerKm ?? null,
-    source: inputs?.zone2PaceSource ?? null,
-    capturedAt: inputs?.zone2PaceCapturedAt ?? null,
-  });
-  const [history, effectiveVolume] = await Promise.all([
-    buildAthleteHistorySummary(userId),
-    getEffectiveWeeklyVolumeKm(userId, {
-      value: inputs?.weeklyVolumeKm ?? null,
-      source: inputs?.weeklyVolumeKmSource ?? null,
-      capturedAt: inputs?.weeklyVolumeKmCapturedAt ?? null,
-    }),
-  ]);
-  const currentWeeklyKm = effectiveVolume.value;
   const priorityKm = effectiveDistanceKm(training);
   const ambitionLabel = training.raceAmbition?.replaceAll("_", " ") ?? "finish strong";
   const openai = createOpenAIClient();
@@ -473,6 +450,7 @@ export async function buildMacroPlan(userId: string): Promise<MacroResult> {
     "Use the file_search tool for coaching context, but never mention sources, documents, retrieval, or citations.",
     `Produce EXACTLY ${totalWeeks} weeks, numbered 1..${totalWeeks}. There is no race week and no final taper.`,
     `Periodization: repeating build + recovery cycles (about 3 weeks building, 1 recovery week), progressively improving fitness toward strong ${priorityLabel} performance. The plan keeps cycling — do NOT taper down at the end.`,
+    `On the peak week of each cycle (phase "peak"), set the focus to an OPTIONAL time trial / test of the athlete's ${priorityLabel} target distance at goal effort — a self-checkpoint, not a race. Make clear in the focus/coach_note that it is optional.`,
     "The weekly volume backbone (target_km) and long run are set deterministically from the priority distance and the athlete's ambition, ramping safely (~10%/week) from their current volume to a sustainable peak, then holding with periodic recovery weeks — author your phase labels, focus, and coach_note to match that structure (do not down-scale to the athlete's current low mileage).",
     "If the athlete's terrain is hilly or trail, work climbing into the cycles; otherwise set target_elevation_gain_m to null.",
     "Account for Singapore/SEA heat and humidity in load and emphasis.",
@@ -554,7 +532,7 @@ export async function buildMacroPlan(userId: string): Promise<MacroResult> {
   }
 
   const weeks: PlanWeekInput[] = parsed.weeks.map((w, i) => ({
-    weekNumber: i + 1,
+    weekNumber: weekOffset + i + 1,
     startDate: addDays(startDate, i * 7),
     phase: (WEEK_PHASES as readonly string[]).includes(w.phase) ? w.phase : "base",
     targetKm: Number.isFinite(w.target_km) ? w.target_km : null,
@@ -568,12 +546,82 @@ export async function buildMacroPlan(userId: string): Promise<MacroResult> {
     coachNote: typeof w.coach_note === "string" ? w.coach_note.trim() : null,
   }));
 
-  // Make the numbers reliable rather than trusting the model: first compute the
-  // weekly-volume + long-run backbone to race demand (volume must be set before
-  // the vert ramp, which keys per-week climbing off target_km), then the
-  // vertical ramp for hilly/trail goals.
   const volRamped = applyVolumeRamp(weeks, training, currentWeeklyKm);
-  const ramped = applyVertRamp(volRamped, training);
+  return applyVertRamp(volRamped, training);
+}
+
+/**
+ * Generate and store the full weekly periodization skeleton — for a goal race
+ * (build → peak → taper to race week) or a no-race "general improvement" goal
+ * (repeating build/recovery cycles toward the chosen priority distance). The
+ * volume backbone is built from the reconciled effective weekly volume (survey
+ * self-report until real device data is established). Non-destructive: only
+ * writes the plan's macro fields + weeks (never touches detailed workouts,
+ * completions, or feedback). Returns { ok: false } only when the config isn't
+ * plannable (no race goal and no priority distance).
+ */
+export async function buildMacroPlan(userId: string): Promise<MacroResult> {
+  const config = getOpenAIConfig();
+  if (!config) {
+    return { ok: false, reason: "OpenAI is not configured." };
+  }
+
+  const training = await getTrainingConfigurationByUserId(userId);
+  if (!training || !isPlannableConfiguration(training)) {
+    return { ok: false, reason: "No race or training goal set." };
+  }
+  const hasRace = Boolean(training.raceDate);
+
+  const today = todayInTimeZone(await getUserTimezone(userId));
+  const startDate = mondayOf(today);
+
+  let totalWeeks: number;
+  if (hasRace) {
+    const raceMonday = mondayOf(training.raceDate as string);
+    const span = Math.round(
+      (parseUTC(raceMonday).getTime() - parseUTC(startDate).getTime()) /
+        (7 * 86_400_000),
+    );
+    totalWeeks = Math.min(MAX_WEEKS, span + 1);
+    if (totalWeeks < 2) {
+      return { ok: false, reason: "Race is too close for a multi-week plan." };
+    }
+  } else {
+    totalWeeks = GENERAL_PLAN_WEEKS;
+  }
+
+  // Reconcile the volume the ramp builds from: trust the survey's self-report
+  // until real device data is established (see reconcile.ts). Zone 2 pace is
+  // captured + reconciled now (not yet consumed by the ramp). Both snapshots are
+  // frozen after the plan is built, for audit + future reconciliation.
+  const inputs = await getOnboardingInputsByUserId(userId);
+  const effectivePace = getEffectiveZone2PaceSPerKm({
+    value: inputs?.zone2PaceSPerKm ?? null,
+    source: inputs?.zone2PaceSource ?? null,
+    capturedAt: inputs?.zone2PaceCapturedAt ?? null,
+  });
+  const [history, effectiveVolume] = await Promise.all([
+    buildAthleteHistorySummary(userId),
+    getEffectiveWeeklyVolumeKm(userId, {
+      value: inputs?.weeklyVolumeKm ?? null,
+      source: inputs?.weeklyVolumeKmSource ?? null,
+      capturedAt: inputs?.weeklyVolumeKmCapturedAt ?? null,
+    }),
+  ]);
+  const currentWeeklyKm = effectiveVolume.value;
+  // Make the numbers reliable rather than trusting the model: the LLM authors
+  // phases/focus/notes; applyVolumeRamp + applyVertRamp overwrite the numbers.
+  const ramped = await generateMacroWeeks({
+    userId,
+    training,
+    startDate,
+    totalWeeks,
+    weekOffset: 0,
+    today,
+    history,
+    currentWeeklyKm,
+    config,
+  });
 
   const planId = await getOrCreatePlanId(userId);
   await setPlanMacro(planId, startDate, totalWeeks);
@@ -597,4 +645,62 @@ export async function buildMacroPlan(userId: string): Promise<MacroResult> {
   });
 
   return { ok: true, planId, totalWeeks, startDate };
+}
+
+export type ExtendResult =
+  | { ok: true; addedWeeks: number; fromWeek: number }
+  | { ok: false; reason: string };
+
+/**
+ * Append a fresh general-fitness block AFTER the current plan's final week so a
+ * no-race athlete never runs out of structure. Non-destructive: existing weeks
+ * and all detailed/completed workouts are untouched — the new block starts the
+ * Monday after the current last week and continues its numbering. The new block
+ * is calibrated to the athlete's CURRENT (reconciled) volume, so it carries the
+ * fitness they've built rather than restarting from scratch. Returns ok:false
+ * when not applicable (race goal, no plan yet, or not plannable).
+ */
+export async function extendGeneralPlan(userId: string): Promise<ExtendResult> {
+  const config = getOpenAIConfig();
+  if (!config) return { ok: false, reason: "OpenAI is not configured." };
+
+  const training = await getTrainingConfigurationByUserId(userId);
+  if (!training || !isPlannableConfiguration(training)) {
+    return { ok: false, reason: "No training goal set." };
+  }
+  if (training.raceDate) return { ok: false, reason: "Race plan is not extended." };
+
+  const weeks = await getPlanWeeks(userId);
+  if (weeks.length === 0) return { ok: false, reason: "No plan to extend." };
+  const last = weeks[weeks.length - 1];
+  const nextStart = addDays(last.startDate, 7);
+  const weekOffset = last.weekNumber;
+
+  const today = todayInTimeZone(await getUserTimezone(userId));
+  const inputs = await getOnboardingInputsByUserId(userId);
+  const [history, effectiveVolume] = await Promise.all([
+    buildAthleteHistorySummary(userId),
+    getEffectiveWeeklyVolumeKm(userId, {
+      value: inputs?.weeklyVolumeKm ?? null,
+      source: inputs?.weeklyVolumeKmSource ?? null,
+      capturedAt: inputs?.weeklyVolumeKmCapturedAt ?? null,
+    }),
+  ]);
+
+  const ramped = await generateMacroWeeks({
+    userId,
+    training,
+    startDate: nextStart,
+    totalWeeks: GENERAL_EXTEND_WEEKS,
+    weekOffset,
+    today,
+    history,
+    currentWeeklyKm: effectiveVolume.value,
+    config,
+  });
+
+  const planId = await getOrCreatePlanId(userId);
+  await appendPlanWeeks(planId, userId, ramped);
+
+  return { ok: true, addedWeeks: ramped.length, fromWeek: weekOffset + 1 };
 }

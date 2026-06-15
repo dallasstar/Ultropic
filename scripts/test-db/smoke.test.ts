@@ -36,6 +36,13 @@ import { getTodayView, getWeekView } from "@/lib/training-plans/views";
 const USER = "test-user";
 const ACTIVITY = "act-1";
 
+// UTC date arithmetic for the pure date-logic tests below.
+function addUTC(date: string, days: number): string {
+  const d = new Date(`${date}T00:00:00.000Z`);
+  d.setUTCDate(d.getUTCDate() + days);
+  return d.toISOString().slice(0, 10);
+}
+
 test("getTodayView", async () => {
   await getTodayView(USER);
 });
@@ -236,6 +243,89 @@ test("availability — unavailable weekdays are forced to rest days", async () =
   // Empty availability is a no-op (legacy users without the survey field).
   assert.deepEqual(enforceAvailability(runs, []), runs);
   assert.deepEqual(enforceAvailability(runs, null), runs);
+});
+
+// Race day must land on the calendar as a real prescribed "race" workout when it
+// falls in the window — built from the athlete's race parameters.
+test("injectRaceDay — prescribes the race on race day, leaves other days", async () => {
+  const { injectRaceDay } = await import("@/lib/training-plans/generate");
+  const dates = ["2026-06-15", "2026-06-16", "2026-06-17"];
+  const base = dates.map((date) => ({
+    date,
+    description: "Easy run.",
+    workoutType: "easy",
+    plannedDistanceKm: 8,
+    plannedDurationMin: 45,
+    targetPaceMinSPerKm: 360,
+    targetPaceMaxSPerKm: 390,
+    targetHrZone: 2,
+    targetElevationGainM: null,
+    structure: [],
+    coachRationale: "base",
+  }));
+  // 21.1 km race on the 16th, target 1:45 (105 min), trail, 300m.
+  const training = {
+    raceDate: "2026-06-16",
+    targetDistance: 21.1,
+    targetDistanceUnit: "km",
+    targetElevationGain: 300,
+    targetElevationUnit: "m",
+    targetRaceTimeMinutes: 105,
+    targetSurface: "runnable_trail",
+  };
+
+  const out = injectRaceDay(base, training as never);
+  const raceDay = out.find((w) => w.date === "2026-06-16");
+  assert.equal(raceDay?.workoutType, "race");
+  assert.equal(raceDay?.plannedDistanceKm, 21.1);
+  assert.equal(raceDay?.plannedDurationMin, 105);
+  assert.equal(raceDay?.targetElevationGainM, 300);
+  assert.ok((raceDay?.targetPaceMinSPerKm ?? 0) > 0, "goal pace derived from time");
+  assert.match(raceDay?.description ?? "", /RACE DAY/);
+  // Other days untouched.
+  assert.equal(out.find((w) => w.date === "2026-06-15")?.workoutType, "easy");
+  // No-race goal → no-op.
+  assert.deepEqual(injectRaceDay(base, { raceDate: null } as never), base);
+  // Race outside the window → no-op.
+  assert.deepEqual(
+    injectRaceDay(base, { ...training, raceDate: "2026-07-01" } as never),
+    base,
+  );
+});
+
+// Plan-lifecycle decisions: race finished, and general plan near its end.
+test("lifecycle decisions — racePassed + shouldExtendGeneralPlan", async () => {
+  const { racePassed, shouldExtendGeneralPlan, EXTEND_LEAD_DAYS } = await import(
+    "@/lib/training-plans/lifecycle"
+  );
+  assert.equal(racePassed("2026-06-15", "2026-06-16"), true);
+  assert.equal(racePassed("2026-06-15", "2026-06-15"), false); // race day itself
+  assert.equal(racePassed("2026-06-15", "2026-06-14"), false);
+  assert.equal(EXTEND_LEAD_DAYS, 14);
+
+  // A 16-week plan starting 2026-01-05; final week starts week 16.
+  const weeks = Array.from({ length: 16 }, (_, i) => ({
+    id: `w${i}`,
+    weekNumber: i + 1,
+    startDate: addUTC("2026-01-05", i * 7),
+    phase: "build",
+    targetKm: 50,
+    longRunKm: 18,
+    targetElevationGainM: null,
+    focus: null,
+    coachNote: null,
+  }));
+  const planEnd = addUTC("2026-01-05", 15 * 7 + 6); // last day of week 16
+  // Far from the end → no extend.
+  assert.equal(shouldExtendGeneralPlan(weeks, "2026-02-01"), false);
+  // Exactly 14 days before the end → extend.
+  assert.equal(shouldExtendGeneralPlan(weeks, addUTC(planEnd, -14)), true);
+  // 13 days before → still extend.
+  assert.equal(shouldExtendGeneralPlan(weeks, addUTC(planEnd, -13)), true);
+  // 15 days before → not yet.
+  assert.equal(shouldExtendGeneralPlan(weeks, addUTC(planEnd, -15)), false);
+  // Empty plan → no extend.
+  assert.equal(shouldExtendGeneralPlan([], "2026-06-15"), false);
 });
 
 // Deleting the user row must wipe ALL of their data via ON DELETE CASCADE — the

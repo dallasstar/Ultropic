@@ -44,9 +44,18 @@ function sessionLine(w: StoredTrainingPlanWorkout): string {
  * week's rationale + the window's key sessions. No LLM call. Best-effort:
  * callers wrap this so a failure never breaks generation/roll-forward.
  */
+const OPENING_LINE: Record<string, string> = {
+  generated: "Your plan is ready — I've scheduled the next two weeks to Intervals.",
+  rolled: "I've rolled your plan forward — your next two weeks are set.",
+  extended:
+    "Your current block is wrapping up, so I've added a fresh training block right after it — you won't run out of structure.",
+  race_to_general:
+    "Race done — nice work. I've switched you to general-fitness training and built a fresh block, with the next two weeks already scheduled.",
+};
+
 export async function postPlanMilestone(
   userId: string,
-  kind: "generated" | "rolled",
+  kind: "generated" | "rolled" | "extended" | "race_to_general",
 ): Promise<void> {
   const today = todayInTimeZone(await getUserTimezone(userId));
   const end = addDays(today, WINDOW_DAYS - 1);
@@ -58,11 +67,7 @@ export async function postPlanMilestone(
     return;
   }
 
-  const lines: string[] = [
-    kind === "rolled"
-      ? "I've rolled your plan forward — your next two weeks are set."
-      : "Your plan is ready — I've scheduled the next two weeks to Intervals.",
-  ];
+  const lines: string[] = [OPENING_LINE[kind] ?? OPENING_LINE.generated];
 
   const current: PlanWeek | undefined = weeks.find(
     (w) => today >= w.startDate && today <= addDays(w.startDate, 6),

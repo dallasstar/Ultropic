@@ -824,6 +824,12 @@
   background: var(--u-navy-light);
   color: var(--u-navy);
 }
+.week-view .pill.race {
+  background: var(--u-navy);
+  color: #fff;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
 .week-view .pill.rest,
 .week-view .pill.other {
   background: var(--u-surface);

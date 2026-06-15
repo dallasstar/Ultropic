@@ -25,7 +25,7 @@ import {
   type HeatInfo,
 } from "@/lib/weather/open-meteo";
 
-export type Intensity = "easy" | "tempo" | "long" | "rest" | "other";
+export type Intensity = "easy" | "tempo" | "long" | "rest" | "race" | "other";
 
 export type CompletedStats = {
   distanceKm: number | null;
@@ -81,6 +81,7 @@ const RUNNING_TYPES = new Set([
   "tempo",
   "threshold",
   "intervals",
+  "race",
 ]);
 
 function parseUTC(date: string) {
@@ -123,6 +124,7 @@ function paceRange(min: number | null, max: number | null) {
 function intensityOf(type: string | null): Intensity {
   if (!type) return "other";
   if (type === "rest") return "rest";
+  if (type === "race") return "race";
   if (type === "long") return "long";
   if (type === "tempo" || type === "threshold" || type === "intervals") {
     return "tempo";
