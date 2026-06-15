@@ -30,6 +30,7 @@ export type OnboardingInitial = {
   availableDays: string[];
   weeklyVolumeKm: string;
   zone2Pace: string;
+  goalsNote: string;
   raceDistance: string;
   raceElev: string;
   raceSurface: Surface;
@@ -68,6 +69,7 @@ export default function OnboardingModal({
   const [ambition, setAmbition] = useState<Ambition>(
     initial?.ambition ?? "finish_strong",
   );
+  const [goalsNote, setGoalsNote] = useState(initial?.goalsNote ?? "");
   const [raceDistance, setRaceDistance] = useState(initial?.raceDistance ?? "");
   const [raceElev, setRaceElev] = useState(initial?.raceElev ?? "");
   const [raceSurface, setRaceSurface] = useState<Surface>(initial?.raceSurface ?? "");
@@ -106,6 +108,7 @@ export default function OnboardingModal({
           ambition,
           priorityDistanceKm: distanceKm,
           availableDays: days,
+          goalsDescription: goalsNote.trim(),
           useDeviceVolume,
           weeklyVolumeKm: useDeviceVolume ? null : Number(volume),
           useDevicePace,
@@ -264,6 +267,16 @@ export default function OnboardingModal({
             <option value="finish_strong">Finish strong</option>
             <option value="personal_best">Personal best</option>
           </select>
+        </label>
+
+        <label className="ob-q">
+          Anything else we should know? · optional
+          <textarea
+            onChange={(e) => setGoalsNote(e.target.value)}
+            placeholder="Injuries, time constraints, what you're training for, how you like to train…"
+            rows={3}
+            value={goalsNote}
+          />
         </label>
 
         {goalType === "race" ? (

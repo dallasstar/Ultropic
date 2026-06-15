@@ -73,18 +73,6 @@ const TIME_ZONES: string[] = (() => {
   return FALLBACK_TIME_ZONES;
 })();
 
-export type TrainingForm = {
-  goalsDescription: string;
-  targetDistance: string;
-  targetDistanceUnit: "km" | "mi";
-  targetElevationGain: string;
-  targetElevationUnit: "m" | "ft";
-  targetRaceTime: string;
-  targetSurface: "" | "technical_trail" | "runnable_trail" | "pavement";
-  raceAmbition: "" | "finish" | "finish_strong" | "personal_best";
-  raceDate: string;
-};
-
 export type PlanStatusView = {
   status: PlanStatus;
   updatedAt: string;
@@ -162,7 +150,6 @@ export default function DashboardClient({
   initialConnection,
   initialConnectionMessage,
   initialProfile,
-  initialTraining,
   initialPlan,
   initialSyncState,
   entitlement,
@@ -172,7 +159,6 @@ export default function DashboardClient({
   initialConnection: IntervalsStatus;
   initialConnectionMessage: { type: "success" | "error"; text: string } | null;
   initialProfile: ProfileForm;
-  initialTraining: TrainingForm;
   initialPlan: PlanStatusView;
   initialSyncState: SyncStateView;
   entitlement: Entitlement;
@@ -184,13 +170,11 @@ export default function DashboardClient({
     initialConnectionMessage,
   );
   const [profile, setProfile] = useState(initialProfile);
-  const [training, setTraining] = useState(initialTraining);
   const [plan, setPlan] = useState<PlanStatusView>(initialPlan);
   const [syncState, setSyncState] = useState(initialSyncState);
   const [profileMsg, setProfileMsg] = useState("");
   const [trainingMsg, setTrainingMsg] = useState("");
   const [savingProfile, setSavingProfile] = useState(false);
-  const [savingTraining, setSavingTraining] = useState(false);
   const [regenerating, setRegenerating] = useState(false);
   const [syncing, setSyncing] = useState(false);
   const [unlinking, setUnlinking] = useState(false);
@@ -287,32 +271,6 @@ export default function DashboardClient({
       setProfileMsg(e instanceof Error ? e.message : "Failed to save profile.");
     } finally {
       setSavingProfile(false);
-    }
-  }
-
-  async function saveTraining() {
-    setSavingTraining(true);
-    setTrainingMsg("");
-    try {
-      const res = await fetch("/api/dashboard/training", {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(training),
-      });
-      const data = (await res.json().catch(() => null)) as
-        | { error?: string; training?: TrainingForm; trainingPlan?: ApiPlan }
-        | null;
-      if (!res.ok)
-        throw new Error(data?.error ?? "Failed to save training configuration.");
-      if (data?.training) setTraining(data.training);
-      if (data && "trainingPlan" in data) setPlan(toPlanView(data.trainingPlan ?? null));
-      setTrainingMsg("Saved. Rebuilding your plan…");
-    } catch (e) {
-      setTrainingMsg(
-        e instanceof Error ? e.message : "Failed to save training configuration.",
-      );
-    } finally {
-      setSavingTraining(false);
     }
   }
 
@@ -493,141 +451,7 @@ export default function DashboardClient({
           </div>
         ) : null}
 
-        <form
-          className="grid"
-          onSubmit={(e) => {
-            e.preventDefault();
-            void saveTraining();
-          }}
-        >
-          <label className="full">
-            Description of goals
-            <textarea
-              onChange={(e) =>
-                setTraining((c) => ({ ...c, goalsDescription: e.target.value }))
-              }
-              placeholder="What you want to achieve for your target race."
-              rows={4}
-              value={training.goalsDescription}
-            />
-          </label>
-          <label>
-            Target distance
-            <input
-              min="0"
-              onChange={(e) =>
-                setTraining((c) => ({ ...c, targetDistance: e.target.value }))
-              }
-              step="any"
-              type="number"
-              value={training.targetDistance}
-            />
-          </label>
-          <label>
-            Distance unit
-            <select
-              onChange={(e) =>
-                setTraining((c) => ({
-                  ...c,
-                  targetDistanceUnit: e.target.value as "km" | "mi",
-                }))
-              }
-              value={training.targetDistanceUnit}
-            >
-              <option value="km">km</option>
-              <option value="mi">mi</option>
-            </select>
-          </label>
-          <label>
-            Target elevation gain
-            <input
-              min="0"
-              onChange={(e) =>
-                setTraining((c) => ({ ...c, targetElevationGain: e.target.value }))
-              }
-              step="any"
-              type="number"
-              value={training.targetElevationGain}
-            />
-          </label>
-          <label>
-            Elevation unit
-            <select
-              onChange={(e) =>
-                setTraining((c) => ({
-                  ...c,
-                  targetElevationUnit: e.target.value as "m" | "ft",
-                }))
-              }
-              value={training.targetElevationUnit}
-            >
-              <option value="m">m</option>
-              <option value="ft">ft</option>
-            </select>
-          </label>
-          <label>
-            Target race time (HH:MM)
-            <input
-              onChange={(e) =>
-                setTraining((c) => ({ ...c, targetRaceTime: e.target.value }))
-              }
-              pattern="[0-9]+:[0-5][0-9]"
-              placeholder="01:30"
-              type="text"
-              value={training.targetRaceTime}
-            />
-          </label>
-          <label>
-            Target surface
-            <select
-              onChange={(e) =>
-                setTraining((c) => ({
-                  ...c,
-                  targetSurface: e.target.value as TrainingForm["targetSurface"],
-                }))
-              }
-              value={training.targetSurface}
-            >
-              <option value="">Select surface</option>
-              <option value="technical_trail">Technical trail</option>
-              <option value="runnable_trail">Runnable trail</option>
-              <option value="pavement">Pavement</option>
-            </select>
-          </label>
-          <label>
-            Race ambition
-            <select
-              onChange={(e) =>
-                setTraining((c) => ({
-                  ...c,
-                  raceAmbition: e.target.value as TrainingForm["raceAmbition"],
-                }))
-              }
-              value={training.raceAmbition}
-            >
-              <option value="">Select ambition</option>
-              <option value="finish">Just finish</option>
-              <option value="finish_strong">Finish strong</option>
-              <option value="personal_best">Personal best</option>
-            </select>
-          </label>
-          <label>
-            Race date
-            <input
-              onChange={(e) =>
-                setTraining((c) => ({ ...c, raceDate: e.target.value }))
-              }
-              type="date"
-              value={training.raceDate}
-            />
-          </label>
-          {trainingMsg ? <p className="note full">{trainingMsg}</p> : null}
-          <div className="full">
-            <button className="btn primary" disabled={savingTraining} type="submit">
-              {savingTraining ? "Saving…" : "Save & build plan"}
-            </button>
-          </div>
-        </form>
+        {trainingMsg ? <p className="note">{trainingMsg}</p> : null}
       </section>
 
       {/* Profile */}

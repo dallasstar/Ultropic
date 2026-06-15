@@ -563,19 +563,29 @@ export async function setTrainingConfigSurveyFields(
     priorityRaceDistanceKm: number | null;
     availableDays: string[] | null;
     raceAmbition: Ambition | null;
+    goalsDescription?: string | null;
   },
 ): Promise<void> {
   await pool.query(
     `INSERT INTO training_configurations
-       (user_id, goal_type, priority_race_distance_km, available_days, race_ambition)
-     VALUES ($1, $2, $3, $4, $5)
+       (user_id, goal_type, priority_race_distance_km, available_days, race_ambition, goals_description)
+     VALUES ($1, $2, $3, $4, $5, $6)
      ON CONFLICT (user_id) DO UPDATE SET
        goal_type = EXCLUDED.goal_type,
        priority_race_distance_km = EXCLUDED.priority_race_distance_km,
        available_days = EXCLUDED.available_days,
        race_ambition = EXCLUDED.race_ambition,
+       -- Preserve any prior free-text note when this submit didn't include one.
+       goals_description = COALESCE(EXCLUDED.goals_description, training_configurations.goals_description),
        updated_at = NOW()`,
-    [userId, v.goalType, v.priorityRaceDistanceKm, v.availableDays, v.raceAmbition],
+    [
+      userId,
+      v.goalType,
+      v.priorityRaceDistanceKm,
+      v.availableDays,
+      v.raceAmbition,
+      v.goalsDescription ?? null,
+    ],
   );
 }
 

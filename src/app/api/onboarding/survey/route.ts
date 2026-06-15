@@ -49,6 +49,12 @@ export async function POST(request: Request) {
   const availableDays = Array.isArray(body.availableDays)
     ? body.availableDays.filter((d): d is string => typeof d === "string" && DAYS.has(d))
     : [];
+  // Free-text goal notes (optional). Empty → null so we preserve any prior note
+  // rather than wiping it; capped so a pasted essay can't bloat the prompt.
+  const goalsDescription =
+    typeof body.goalsDescription === "string" && body.goalsDescription.trim()
+      ? body.goalsDescription.trim().slice(0, 1000)
+      : null;
 
   if (
     !goalType ||
@@ -113,10 +119,11 @@ export async function POST(request: Request) {
     priorityRaceDistanceKm,
     availableDays,
     raceAmbition: ambition,
+    goalsDescription,
   });
   if (hasRace) {
     await upsertTrainingConfiguration(userId, {
-      goalsDescription: `${Math.round(raceDistanceKm)} km race`,
+      goalsDescription: goalsDescription ?? `${Math.round(raceDistanceKm)} km race`,
       targetDistance: raceDistanceKm,
       targetDistanceUnit: "km",
       targetElevationGain: raceElevationGainM ?? 0,

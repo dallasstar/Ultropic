@@ -2632,7 +2632,8 @@
   margin-bottom: 14px;
 }
 .ob-modal input,
-.ob-modal select {
+.ob-modal select,
+.ob-modal textarea {
   background: #fff;
   border: 1px solid var(--u-border);
   border-radius: 9px;
@@ -2644,8 +2645,14 @@
   padding: 9px 11px;
   width: 100%;
 }
+.ob-modal textarea {
+  display: block;
+  line-height: 1.45;
+  resize: vertical;
+}
 .ob-modal input:focus,
-.ob-modal select:focus {
+.ob-modal select:focus,
+.ob-modal textarea:focus {
   border-color: var(--u-teal);
   box-shadow: 0 0 0 3px var(--u-teal-bg);
 }

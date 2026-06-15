@@ -16,7 +16,6 @@ import { getLatestTrainingPlanByUserId } from "@/lib/training-plans/store";
 import DashboardClient, {
   type PlanStatusView,
   type ProfileForm,
-  type TrainingForm,
 } from "./dashboard-client";
 
 const CONNECTION_MESSAGES: Record<string, string> = {
@@ -46,6 +45,12 @@ function formatRaceTime(totalMinutes: number | null | undefined) {
 function formatPaceSeconds(s: number | null | undefined) {
   if (s == null || s <= 0) return "";
   return `${Math.floor(s / 60)}:${(s % 60).toString().padStart(2, "0")}`;
+}
+
+// The survey auto-fills goals_description with a "21 km race" placeholder when no
+// free-text note was given; treat that as empty so the notes box shows clean.
+function isPlaceholderGoals(s: string | null | undefined) {
+  return s != null && /^\d+(\.\d+)? km race$/.test(s.trim());
 }
 
 function getConnectionMessage(params: { success?: string; error?: string }) {
@@ -91,28 +96,6 @@ export default async function DashboardPage({
     timezone: profile?.timezone ?? "Asia/Singapore",
   };
 
-  const initialTraining: TrainingForm = {
-    goalsDescription: training?.goalsDescription ?? "",
-    targetDistance: training?.targetDistance?.toString() ?? "",
-    targetDistanceUnit: training?.targetDistanceUnit ?? "km",
-    targetElevationGain: training?.targetElevationGain?.toString() ?? "",
-    targetElevationUnit: training?.targetElevationUnit ?? "m",
-    targetRaceTime: formatRaceTime(training?.targetRaceTimeMinutes),
-    targetSurface:
-      training?.targetSurface === "technical_trail" ||
-      training?.targetSurface === "runnable_trail" ||
-      training?.targetSurface === "pavement"
-        ? training.targetSurface
-        : "",
-    raceAmbition:
-      training?.raceAmbition === "finish" ||
-      training?.raceAmbition === "finish_strong" ||
-      training?.raceAmbition === "personal_best"
-        ? training.raceAmbition
-        : "",
-    raceDate: training?.raceDate ?? "",
-  };
-
   const surveyInitial: OnboardingInitial = {
     goalType:
       training?.goalType ?? (training?.raceDate ? "race" : "general"),
@@ -125,6 +108,9 @@ export default async function DashboardPage({
     availableDays: training?.availableDays ?? [],
     weeklyVolumeKm: inputs?.weeklyVolumeKm?.toString() ?? "",
     zone2Pace: formatPaceSeconds(inputs?.zone2PaceSPerKm),
+    goalsNote: isPlaceholderGoals(training?.goalsDescription)
+      ? ""
+      : training?.goalsDescription ?? "",
     raceDistance: training?.targetDistance?.toString() ?? "",
     raceElev: training?.targetElevationGain?.toString() ?? "",
     raceSurface:
@@ -153,7 +139,6 @@ export default async function DashboardPage({
       initialConnection={toPublicConnection(connection)}
       initialConnectionMessage={getConnectionMessage(params)}
       initialProfile={initialProfile}
-      initialTraining={initialTraining}
       initialPlan={initialPlan}
       initialSyncState={{
         lastSyncedAt: syncState?.lastSyncedAt?.toISOString() ?? null,
