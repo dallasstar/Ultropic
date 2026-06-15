@@ -31,9 +31,9 @@ export type OnboardingInitial = {
   weeklyVolumeKm: string;
   zone2Pace: string;
   goalsNote: string;
+  surface: Surface;
+  elev: string;
   raceDistance: string;
-  raceElev: string;
-  raceSurface: Surface;
   raceTime: string;
   raceDate: string;
 };
@@ -70,9 +70,9 @@ export default function OnboardingModal({
     initial?.ambition ?? "finish_strong",
   );
   const [goalsNote, setGoalsNote] = useState(initial?.goalsNote ?? "");
+  const [surface, setSurface] = useState<Surface>(initial?.surface ?? "");
+  const [elev, setElev] = useState(initial?.elev ?? "");
   const [raceDistance, setRaceDistance] = useState(initial?.raceDistance ?? "");
-  const [raceElev, setRaceElev] = useState(initial?.raceElev ?? "");
-  const [raceSurface, setRaceSurface] = useState<Surface>(initial?.raceSurface ?? "");
   const [raceTime, setRaceTime] = useState(initial?.raceTime ?? "");
   const [raceDate, setRaceDate] = useState(initial?.raceDate ?? "");
   const [busy, setBusy] = useState(false);
@@ -94,8 +94,8 @@ export default function OnboardingModal({
       setError("Pick at least one day you can run.");
       return;
     }
-    if (goalType === "race" && (!(Number(raceDistance) > 0) || !raceDate || !raceSurface)) {
-      setError("Add your race distance, surface, and date.");
+    if (goalType === "race" && (!(Number(raceDistance) > 0) || !raceDate)) {
+      setError("Add your race distance and date.");
       return;
     }
     setBusy(true);
@@ -109,6 +109,8 @@ export default function OnboardingModal({
           priorityDistanceKm: distanceKm,
           availableDays: days,
           goalsDescription: goalsNote.trim(),
+          surface,
+          elevationGainM: elev ? Number(elev) : null,
           useDeviceVolume,
           weeklyVolumeKm: useDeviceVolume ? null : Number(volume),
           useDevicePace,
@@ -116,8 +118,6 @@ export default function OnboardingModal({
           ...(goalType === "race"
             ? {
                 raceDistanceKm: Number(raceDistance),
-                raceElevationGainM: raceElev ? Number(raceElev) : 0,
-                raceSurface,
                 raceTargetTimeMinutes: timeToMinutes(raceTime),
                 raceDate,
               }
@@ -258,6 +258,29 @@ export default function OnboardingModal({
         </label>
 
         <label className="ob-q">
+          Terrain you train / race on
+          <select
+            onChange={(e) => setSurface(e.target.value as Surface)}
+            value={surface}
+          >
+            <option value="">Select terrain</option>
+            <option value="pavement">Road / pavement</option>
+            <option value="runnable_trail">Runnable trail</option>
+            <option value="technical_trail">Technical trail</option>
+          </select>
+        </label>
+
+        <label className="ob-q">
+          Typical elevation gain over that distance (m) · optional
+          <input
+            inputMode="numeric"
+            onChange={(e) => setElev(e.target.value)}
+            placeholder="e.g. 300"
+            value={elev}
+          />
+        </label>
+
+        <label className="ob-q">
           How hard do you want to go at it?
           <select
             onChange={(e) => setAmbition(e.target.value as Ambition)}
@@ -289,27 +312,6 @@ export default function OnboardingModal({
                 placeholder="e.g. 21.1"
                 value={raceDistance}
               />
-            </label>
-            <label className="ob-q">
-              Elevation gain (m) · optional
-              <input
-                inputMode="numeric"
-                onChange={(e) => setRaceElev(e.target.value)}
-                placeholder="e.g. 800"
-                value={raceElev}
-              />
-            </label>
-            <label className="ob-q">
-              Surface
-              <select
-                onChange={(e) => setRaceSurface(e.target.value as Surface)}
-                value={raceSurface}
-              >
-                <option value="">Select surface</option>
-                <option value="pavement">Pavement</option>
-                <option value="runnable_trail">Runnable trail</option>
-                <option value="technical_trail">Technical trail</option>
-              </select>
             </label>
             <label className="ob-q">
               Target finish time (H:MM) · optional

@@ -128,7 +128,9 @@ function isVertGoal(t: TrainingConfiguration): boolean {
     return true;
   }
   const v = raceVertMetres(t);
-  const d = raceDistanceKm(t);
+  // Use the effective distance (race distance, or the priority distance for a
+  // no-race goal) so a hilly general-fitness goal counts as vert, not just races.
+  const d = effectiveDistanceKm(t);
   return v != null && d != null && d > 0 && v / d >= VERT.hillyGainPerKm;
 }
 
@@ -143,7 +145,7 @@ function applyVertRamp(
 ): PlanWeekInput[] {
   if (!isVertGoal(t)) return weeks;
   const raceVertM = raceVertMetres(t);
-  const distKm = raceDistanceKm(t);
+  const distKm = effectiveDistanceKm(t);
   if (raceVertM == null || distKm == null) return weeks;
   const raceGainPerKm = raceVertM / distKm;
   const cap = raceVertM * VERT.peakWeeklyCapMult;
@@ -501,6 +503,7 @@ export async function buildMacroPlan(userId: string): Promise<MacroResult> {
     `- Specialising in: ${priorityLabel}`,
     `- Ambition for that distance: ${ambitionLabel}`,
     `- Terrain: ${training.targetSurface?.replaceAll("_", " ") ?? "road"}`,
+    `- Typical elevation gain over that distance: ${training.targetElevationGain ?? "unspecified"} ${training.targetElevationUnit ?? ""}`,
     `- Goals: ${training.goalsDescription ?? "general improvement"}`,
     currentVolumeLine,
     "",

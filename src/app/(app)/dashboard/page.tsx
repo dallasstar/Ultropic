@@ -111,14 +111,14 @@ export default async function DashboardPage({
     goalsNote: isPlaceholderGoals(training?.goalsDescription)
       ? ""
       : training?.goalsDescription ?? "",
-    raceDistance: training?.targetDistance?.toString() ?? "",
-    raceElev: training?.targetElevationGain?.toString() ?? "",
-    raceSurface:
+    surface:
       training?.targetSurface === "technical_trail" ||
       training?.targetSurface === "runnable_trail" ||
       training?.targetSurface === "pavement"
         ? training.targetSurface
         : "",
+    elev: training?.targetElevationGain?.toString() ?? "",
+    raceDistance: training?.targetDistance?.toString() ?? "",
     raceTime: formatRaceTime(training?.targetRaceTimeMinutes),
     raceDate: training?.raceDate ?? "",
   };

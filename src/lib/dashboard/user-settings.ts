@@ -552,9 +552,11 @@ export async function upsertOnboardingInputs(
 }
 
 /**
- * Mirror the survey's plan-relevant fields into training_configurations (upsert,
- * since a brand-new user may have no config row yet). Race-specific fields
- * (target distance/time/etc.) are written separately via upsertTrainingConfiguration.
+ * Mirror every plan-relevant survey field into training_configurations in one
+ * upsert (a brand-new user may have no config row yet). Terrain + elevation apply
+ * to BOTH general and race goals — the engine's vertical ramp keys off them for
+ * the priority distance, not just races. Race-only fields (target distance/time/
+ * race date) are passed null for a general goal.
  */
 export async function setTrainingConfigSurveyFields(
   userId: string,
@@ -564,12 +566,21 @@ export async function setTrainingConfigSurveyFields(
     availableDays: string[] | null;
     raceAmbition: Ambition | null;
     goalsDescription?: string | null;
+    targetSurface: "technical_trail" | "runnable_trail" | "pavement" | null;
+    targetElevationGain: number | null;
+    targetElevationUnit: "m" | "ft" | null;
+    targetDistance: number | null;
+    targetDistanceUnit: "km" | "mi" | null;
+    targetRaceTimeMinutes: number | null;
+    raceDate: string | null;
   },
 ): Promise<void> {
   await pool.query(
     `INSERT INTO training_configurations
-       (user_id, goal_type, priority_race_distance_km, available_days, race_ambition, goals_description)
-     VALUES ($1, $2, $3, $4, $5, $6)
+       (user_id, goal_type, priority_race_distance_km, available_days, race_ambition,
+        goals_description, target_surface, target_elevation_gain, target_elevation_unit,
+        target_distance, target_distance_unit, target_race_time_minutes, race_date)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
      ON CONFLICT (user_id) DO UPDATE SET
        goal_type = EXCLUDED.goal_type,
        priority_race_distance_km = EXCLUDED.priority_race_distance_km,
@@ -577,6 +588,13 @@ export async function setTrainingConfigSurveyFields(
        race_ambition = EXCLUDED.race_ambition,
        -- Preserve any prior free-text note when this submit didn't include one.
        goals_description = COALESCE(EXCLUDED.goals_description, training_configurations.goals_description),
+       target_surface = EXCLUDED.target_surface,
+       target_elevation_gain = EXCLUDED.target_elevation_gain,
+       target_elevation_unit = EXCLUDED.target_elevation_unit,
+       target_distance = EXCLUDED.target_distance,
+       target_distance_unit = EXCLUDED.target_distance_unit,
+       target_race_time_minutes = EXCLUDED.target_race_time_minutes,
+       race_date = EXCLUDED.race_date,
        updated_at = NOW()`,
     [
       userId,
@@ -585,6 +603,13 @@ export async function setTrainingConfigSurveyFields(
       v.availableDays,
       v.raceAmbition,
       v.goalsDescription ?? null,
+      v.targetSurface,
+      v.targetElevationGain,
+      v.targetElevationUnit,
+      v.targetDistance,
+      v.targetDistanceUnit,
+      v.targetRaceTimeMinutes,
+      v.raceDate,
     ],
   );
 }

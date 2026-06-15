@@ -5,7 +5,6 @@ import {
   markOnboardingCompleted,
   setTrainingConfigSurveyFields,
   upsertOnboardingInputs,
-  upsertTrainingConfiguration,
 } from "@/lib/dashboard/user-settings";
 import { requireSession } from "@/lib/session";
 import { runPlanGeneration } from "@/lib/training-plans/run";
@@ -24,6 +23,7 @@ const PRIORITY_DISTANCES = new Set([5, 10, 21.1, 42.2, 50]);
 const VOLUME_MAX_KM = 250;
 const PACE_MIN_S = 180; // 3:00 / km
 const PACE_MAX_S = 900; // 15:00 / km
+const ELEV_MAX_M = 30000; // generous ceiling so a typo can't drive an absurd vert ramp
 
 function num(v: unknown): number | null {
   const n = typeof v === "number" ? v : Number.parseFloat(String(v));
@@ -88,10 +88,15 @@ export async function POST(request: Request) {
     if (p != null) zone2PaceSPerKm = Math.max(PACE_MIN_S, Math.min(Math.round(p), PACE_MAX_S));
   }
 
+  // Terrain + typical elevation gain over the target distance — needed for BOTH
+  // general and race goals so the engine's vertical ramp can train the climbing.
+  const surface = SURFACES.has(body.surface as Surface) ? (body.surface as Surface) : null;
+  const elevRaw = num(body.elevationGainM);
+  const elevationGainM =
+    elevRaw != null && elevRaw >= 0 ? Math.min(Math.round(elevRaw), ELEV_MAX_M) : null;
+
   // Optional concrete race (race goal only).
   const raceDistanceKm = num(body.raceDistanceKm);
-  const raceElevationGainM = num(body.raceElevationGainM);
-  const raceSurface = SURFACES.has(body.raceSurface as Surface) ? (body.raceSurface as Surface) : null;
   const raceTargetTimeMinutes = num(body.raceTargetTimeMinutes);
   const raceDate =
     typeof body.raceDate === "string" && body.raceDate ? body.raceDate : null;
@@ -107,33 +112,31 @@ export async function POST(request: Request) {
     zone2PaceSPerKm,
     zone2PaceSource: useDevicePace ? "device" : zone2PaceSPerKm != null ? "self_reported" : null,
     upcomingRaceDistanceKm: hasRace ? raceDistanceKm : null,
-    upcomingRaceElevationGainM: hasRace ? raceElevationGainM : null,
-    upcomingRaceSurface: hasRace ? raceSurface : null,
+    upcomingRaceElevationGainM: hasRace ? elevationGainM : null,
+    upcomingRaceSurface: hasRace ? surface : null,
     upcomingRaceTargetTimeMinutes: hasRace ? raceTargetTimeMinutes : null,
     upcomingRaceDate: hasRace ? raceDate : null,
   });
 
-  // Mirror the plan-relevant fields into training_configurations.
+  // One upsert writes every plan-relevant field. Terrain + elevation always;
+  // race-only fields (distance / time / date) null for a general goal. For a
+  // race with no free-text note, fall back to a synthesized "N km race" label.
   await setTrainingConfigSurveyFields(userId, {
     goalType,
     priorityRaceDistanceKm,
     availableDays,
     raceAmbition: ambition,
-    goalsDescription,
+    goalsDescription: hasRace
+      ? goalsDescription ?? `${Math.round(raceDistanceKm ?? 0)} km race`
+      : goalsDescription,
+    targetSurface: surface,
+    targetElevationGain: elevationGainM,
+    targetElevationUnit: elevationGainM != null ? "m" : null,
+    targetDistance: hasRace ? raceDistanceKm : null,
+    targetDistanceUnit: hasRace ? "km" : null,
+    targetRaceTimeMinutes: hasRace ? raceTargetTimeMinutes : null,
+    raceDate: hasRace ? raceDate : null,
   });
-  if (hasRace) {
-    await upsertTrainingConfiguration(userId, {
-      goalsDescription: goalsDescription ?? `${Math.round(raceDistanceKm)} km race`,
-      targetDistance: raceDistanceKm,
-      targetDistanceUnit: "km",
-      targetElevationGain: raceElevationGainM ?? 0,
-      targetElevationUnit: "m",
-      targetRaceTimeMinutes: raceTargetTimeMinutes,
-      targetSurface: raceSurface,
-      raceAmbition: ambition,
-      raceDate,
-    });
-  }
 
   // Decouple onboarding-done from plan-gen success: mark complete on submit so
   // the nudge dismisses; plan status surfaces via the page empty-states.
