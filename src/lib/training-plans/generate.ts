@@ -8,7 +8,10 @@ import {
   isVertGoal,
   methodologyFromTraining,
 } from "@/lib/training-plans/methodology";
-import { sanitizeWindowWorkouts } from "@/lib/training-plans/sanitize";
+import {
+  normalizeStructure,
+  sanitizeWindowWorkouts,
+} from "@/lib/training-plans/sanitize";
 import type { GeneratedWorkout } from "@/lib/training-plans/store";
 import {
   pickWeekSessions,
@@ -569,7 +572,7 @@ export async function generateWindowWorkouts(values: {
       "Prescribe by TIME, not distance. planned_duration_min and each segment's duration (duration_min or duration_sec) are the primary prescription; planned_distance_km is an informational estimate derived from duration and pace.",
       "Break every running workout into a precise segment-by-segment structure (warm-up, work reps, recoveries, cool-down). Each segment MUST carry a duration and, for running segments, a target_pace_min_per_km and target_pace_max_per_km (a tight range, e.g. min \"4:30\" max \"4:40\"). These per-segment paces drive a structured workout that downloads to the runner's watch, so make them specific and followable. Use easy/recovery paces for warm-up, recovery, and cool-down segments.",
       "Durations: set duration_sec (integer seconds) whenever seconds matter — strides, short reps, and the recoveries between them (a 20-second stride is duration_sec 20, a 60-second jog is duration_sec 60); use duration_min for longer steps and set duration_sec to null there. Each segment needs at least one of the two.",
-      "CRITICAL — expand every repeated set into ONE segment PER rep AND one segment per recovery; never collapse reps into a single block. For example '5x20s strides with 60s jog recovery' MUST become ten segments: Stride/20s, Easy jog/60s, repeated five times. Keep the repeated segments identical (same label, duration, and paces) so they form a clean repeat on the watch with each rep and recovery as its own step.",
+      "CRITICAL — expand every repeated set into ONE segment PER rep AND one segment per recovery; never collapse reps into a single block. For example '5x20s strides with 60s jog recovery' MUST become ten segments: Stride/20s, Easy jog/60s, repeated five times. Every repetition MUST be byte-identical: use the SAME label word for every rep ('Rep', NOT 'Rep 1'/'Rep 2'; 'Recovery', NOT 'Recovery 1'/'Recovery 2'), and the SAME duration and the SAME paces on every rep and on every recovery — so they form one clean repeat on the watch.",
       "Hill repeat work intervals must be 8 minutes or shorter — Singapore's longest continuous climb (the paved Bukit Timah summit road, ~1.2 km) takes about that long. For more hill volume prescribe more reps, never longer ones.",
       "Express all paces as min/km strings like \"6:15\" (M:SS). For non-running segments (e.g. mobility, rest) set the segment paces to null. For rest days use type \"rest\", planned_distance_km 0, null workout paces, null HR zone, and an empty or minimal structure.",
       "target_hr_zone is 1-5. Do not include markdown citations or footnotes.",
@@ -621,9 +624,15 @@ export async function generateWindowWorkouts(values: {
   });
 
   const parsed = parseTrainingPlanResponse(response.output_text, startDate, days);
+  // Normalize structured reps so numbered labels / a drifting recovery duration
+  // can't stop a set from folding into a clean "N×" repeat on the card + watch.
+  const normalized = parsed.workouts.map((w) => ({
+    ...w,
+    structure: normalizeStructure(w.structure),
+  }));
   // Availability first (force rest on off-days), then races on top — a race wins
   // even on a normally-unavailable weekday.
-  const available = enforceAvailability(parsed.workouts, training.availableDays);
+  const available = enforceAvailability(normalized, training.availableDays);
   const calendarRaces = values.races ?? [];
   let withRaces = injectRaceFromCalendar(available, calendarRaces);
   // Fallback: an anchor race not yet represented in the calendar (legacy).

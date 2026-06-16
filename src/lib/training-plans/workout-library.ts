@@ -49,7 +49,7 @@ export function prescription(
   switch (session) {
     case "vo2max": {
       const reps = opts.reps ?? 5;
-      return `VO2max intervals — 15min easy warm-up; ${reps} × (~1000m / 3min hard at ${range(z?.vo2SecPerKm)} with 2–3min easy jog recovery); 10min cool-down. Expand each rep AND each recovery jog as its own segment.`;
+      return `VO2max intervals — 15min easy warm-up; ${reps} × (~1000m / 3min hard at ${range(z?.vo2SecPerKm)} with 2min easy jog recovery); 10min cool-down. Expand each rep AND each recovery jog as its own segment, every rep and every recovery identical.`;
     }
     case "ltTempo":
       return `Lactate-threshold tempo — 15min easy warm-up; ${opts.minutes ?? 20}min continuous at ${range(z?.thresholdSecPerKm)}; 10min cool-down.`;

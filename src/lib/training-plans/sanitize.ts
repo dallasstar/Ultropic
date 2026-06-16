@@ -10,7 +10,10 @@
 // synced to the watch. Terrain is the first invariant wired through it; the shape
 // generalises to volume/pace later.
 
-import type { GeneratedWorkout } from "@/lib/training-plans/store";
+import type {
+  GeneratedWorkout,
+  WorkoutSegment,
+} from "@/lib/training-plans/store";
 
 // Standalone elevation tokens that are pure noise on a flat goal and safe to drop
 // (they only ever appear as climbing call-outs): "↑250 m", "250 m of climbing",
@@ -109,4 +112,113 @@ export function sanitizeWindowWorkouts(
     );
   }
   return cleaned;
+}
+
+// ── Structured-workout normalization ──────────────────────────────────────────
+// Make a structured workout's repeated cycles BYTE-IDENTICAL so they fold into a
+// clean "N× (rep; recovery)" block on the card AND on the watch (both use
+// groupSegments, which keys on label + duration + pace). The window LLM is told
+// to keep repeated segments identical, but doesn't always: it numbers the labels
+// ("Rep 1 … Rep 5") and lets a duration drift (a 3-min recovery among 2-min
+// ones), either of which independently prevents folding. This deterministic pass
+// fixes both — prevention makes it rare, this makes a non-grouping set
+// impossible to persist.
+
+const REP_INDEX = /\s+\d+$/; // a trailing " 1", " 2" … on a rep/recovery label
+
+function stripRepIndex(label: string): string {
+  return label.replace(REP_INDEX, "").trim();
+}
+
+function segSeconds(s: WorkoutSegment): number {
+  if (s.durationSec != null && s.durationSec > 0) return s.durationSec;
+  return (s.durationMin ?? 0) * 60;
+}
+
+function durKey(s: WorkoutSegment): string {
+  return `${s.durationMin ?? 0}|${s.durationSec ?? ""}`;
+}
+
+// "Same KIND of step" — ignores duration on purpose, so a 2-min and a 3-min
+// recovery still count as the same cycle position and the outlier can be snapped.
+// A genuine progression (reps at different paces) has different relaxed keys and
+// is therefore never collapsed.
+function relaxedKey(s: WorkoutSegment): string {
+  return [
+    stripRepIndex(s.label ?? ""),
+    s.targetPaceMinSPerKm ?? "",
+    s.targetPaceMaxSPerKm ?? "",
+  ].join("|");
+}
+
+// Snap the segments at one cycle position to their dominant duration — but only
+// outliers WITHIN tolerance, so an intentional long recovery between sets (well
+// beyond the others) is left alone rather than silently shortened.
+function snapCyclePosition(out: WorkoutSegment[], idxs: number[]): void {
+  const counts = new Map<string, { count: number; seg: WorkoutSegment }>();
+  for (const p of idxs) {
+    const key = durKey(out[p]);
+    const existing = counts.get(key);
+    if (existing) existing.count += 1;
+    else counts.set(key, { count: 1, seg: out[p] });
+  }
+  let mode = out[idxs[0]];
+  let bestCount = 0;
+  for (const { count, seg } of counts.values()) {
+    if (count > bestCount) {
+      bestCount = count;
+      mode = seg;
+    }
+  }
+  const modeSec = segSeconds(mode);
+  const tolerance = Math.max(60, modeSec * 0.5); // within 60s or 50% of the mode
+  for (const p of idxs) {
+    if (durKey(out[p]) === durKey(mode)) continue;
+    if (Math.abs(segSeconds(out[p]) - modeSec) > tolerance) continue; // genuine outlier
+    out[p] = { ...out[p], durationMin: mode.durationMin, durationSec: mode.durationSec };
+  }
+}
+
+/**
+ * Strip rep-index numbers from labels and snap near-identical repeated cycles to
+ * byte-identical, so groupSegments folds them into one clean repeat block. Pure;
+ * returns a new array. Mirrors the greedy block detection in groupSegments
+ * (block sizes 1–3, most-covered wins) but matches on the relaxed key so a
+ * duration outlier doesn't hide the repeat.
+ */
+export function normalizeStructure(
+  segments: WorkoutSegment[],
+): WorkoutSegment[] {
+  const out = segments.map((s) => ({ ...s, label: stripRepIndex(s.label ?? "") }));
+  const n = out.length;
+  if (n < 2) return out;
+  const keys = out.map(relaxedKey);
+  let i = 0;
+  while (i < n) {
+    let best = { k: 1, m: 1 };
+    for (let k = 1; k <= 3 && i + 2 * k <= n; k++) {
+      let m = 1;
+      while (
+        i + (m + 1) * k <= n &&
+        Array.from({ length: k }).every(
+          (_, j) => keys[i + m * k + j] === keys[i + j],
+        )
+      ) {
+        m += 1;
+      }
+      if (m >= 2 && m * k > best.m * best.k) best = { k, m };
+    }
+    if (best.m >= 2) {
+      for (let j = 0; j < best.k; j++) {
+        snapCyclePosition(
+          out,
+          Array.from({ length: best.m }, (_, r) => i + r * best.k + j),
+        );
+      }
+      i += best.m * best.k;
+    } else {
+      i += 1;
+    }
+  }
+  return out;
 }

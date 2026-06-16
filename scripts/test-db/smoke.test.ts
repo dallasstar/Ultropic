@@ -978,6 +978,83 @@ test("prescription longRun — terrain clause resolved in code, not by the LLM",
   assert.ok(/hilliest/i.test(vert), "vert long run keeps the hilly-terrain clause");
 });
 
+test("normalizeStructure — numbered labels + drifting recovery fold into one N×", async () => {
+  const { normalizeStructure } = await import("@/lib/training-plans/sanitize");
+  const { groupSegments } = await import("@/lib/coach/session-format");
+  const rep = (n: number) => ({
+    label: `Rep ${n}`,
+    detail: "Hard VO2max effort",
+    durationMin: 3,
+    durationSec: null,
+    targetPaceMinSPerKm: 335,
+    targetPaceMaxSPerKm: 345,
+  });
+  const rec = (n: number, min: number) => ({
+    label: `Recovery ${n}`,
+    detail: "Easy jog",
+    durationMin: min,
+    durationSec: null,
+    targetPaceMinSPerKm: 420,
+    targetPaceMaxSPerKm: 440,
+  });
+  // The exact Thursday workout: numbered labels, last recovery 3 min not 2.
+  const structure = [
+    { label: "Warm-up", detail: "Easy", durationMin: 15, durationSec: null },
+    rep(1), rec(1, 2), rep(2), rec(2, 2), rep(3), rec(3, 2),
+    rep(4), rec(4, 2), rep(5), rec(5, 3),
+    { label: "Cool-down", detail: "Easy", durationMin: 10, durationSec: null },
+  ];
+  const groups = groupSegments(normalizeStructure(structure as never));
+  const repeat = groups.find((g) => g.reps > 1);
+  assert.ok(repeat, "the reps fold into a repeat block");
+  assert.equal(repeat!.reps, 5, "all five cycles fold (3-min recovery snapped to 2)");
+  assert.deepEqual(
+    repeat!.segments.map((s) => s.label),
+    ["Rep", "Recovery"],
+    "labels de-numbered to a single repeated cycle",
+  );
+  assert.equal(repeat!.segments[1].durationMin, 2, "recovery snapped to the 2-min mode");
+  // Warm-up and cool-down stay their own single steps.
+  assert.equal(groups[0].reps, 1);
+  assert.equal(groups[groups.length - 1].reps, 1);
+});
+
+test("normalizeStructure — a paced progression is NOT collapsed", async () => {
+  const { normalizeStructure } = await import("@/lib/training-plans/sanitize");
+  const { groupSegments } = await import("@/lib/coach/session-format");
+  // Reps at DIFFERENT paces (a progression) → different relaxed keys → no fold,
+  // no snapping.
+  const prog = [
+    { label: "Rep 1", detail: "x", durationMin: 3, durationSec: null, targetPaceMinSPerKm: 360, targetPaceMaxSPerKm: 370 },
+    { label: "Recovery 1", detail: "y", durationMin: 2, durationSec: null, targetPaceMinSPerKm: 420, targetPaceMaxSPerKm: 440 },
+    { label: "Rep 2", detail: "x", durationMin: 3, durationSec: null, targetPaceMinSPerKm: 345, targetPaceMaxSPerKm: 355 },
+    { label: "Recovery 2", detail: "y", durationMin: 2, durationSec: null, targetPaceMinSPerKm: 420, targetPaceMaxSPerKm: 440 },
+    { label: "Rep 3", detail: "x", durationMin: 3, durationSec: null, targetPaceMinSPerKm: 330, targetPaceMaxSPerKm: 340 },
+  ];
+  const normalized = normalizeStructure(prog as never);
+  // Durations untouched, and the differently-paced reps never merge.
+  assert.deepEqual(normalized.map((s) => s.targetPaceMinSPerKm), [360, 420, 345, 420, 330]);
+  const groups = groupSegments(normalized);
+  assert.ok(
+    !groups.some((g) => g.reps > 1 && g.segments[0].label === "Rep"),
+    "differently-paced reps are not collapsed",
+  );
+});
+
+test("normalizeStructure — a deliberately long recovery is left alone", async () => {
+  const { normalizeStructure } = await import("@/lib/training-plans/sanitize");
+  const { groupSegments } = await import("@/lib/coach/session-format");
+  const rep = (n: number) => ({ label: `Rep ${n}`, detail: "x", durationMin: 3, durationSec: null, targetPaceMinSPerKm: 335, targetPaceMaxSPerKm: 345 });
+  const rec = (n: number, min: number) => ({ label: `Recovery ${n}`, detail: "y", durationMin: min, durationSec: null, targetPaceMinSPerKm: 420, targetPaceMaxSPerKm: 440 });
+  // Last recovery is 10 min — a real long recovery, well outside snap tolerance.
+  const structure = [rep(1), rec(1, 2), rep(2), rec(2, 2), rep(3), rec(3, 2), rep(4), rec(4, 2), rep(5), rec(5, 10)];
+  const normalized = normalizeStructure(structure as never);
+  assert.equal(normalized[9].durationMin, 10, "the 10-min recovery is NOT shortened");
+  const groups = groupSegments(normalized);
+  assert.ok(groups.some((g) => g.reps === 4), "first four cycles still fold to 4×");
+  assert.ok(!groups.some((g) => g.reps === 5), "but not a false 5×");
+});
+
 test("paceZones — Riegel from race seed; offsets from Zone-2", async () => {
   const { paceZones } = await import("@/lib/training-plans/generate-zones");
   // 20:00 5K → 240 s/km race pace.
