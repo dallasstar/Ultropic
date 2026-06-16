@@ -91,6 +91,11 @@ export async function detailWindow(userId: string, planId: string) {
     buildAthleteHistorySummary(userId),
   ]);
   const overlapping = weeksOverlapping(weeks, start, end);
+  // The phase of the macro week that contains today, so the window detailer
+  // picks phase-appropriate key sessions (e.g. taper → a single sharpener).
+  const currentWeek = weeks.find(
+    (w) => start >= w.startDate && start <= addDays(w.startDate, 6),
+  );
 
   const generated = await generateWindowWorkouts({
     userId,
@@ -99,6 +104,7 @@ export async function detailWindow(userId: string, planId: string) {
     days: WINDOW_DAYS,
     macroContext: macroContext(overlapping),
     historySummary: history,
+    phaseHint: currentWeek?.phase ?? null,
   });
 
   const dates = Array.from({ length: WINDOW_DAYS }, (_, i) => addDays(start, i));

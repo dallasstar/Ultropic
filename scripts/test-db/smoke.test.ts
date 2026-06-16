@@ -702,6 +702,56 @@ test("paceZones — Riegel from race seed; offsets from Zone-2", async () => {
   );
 });
 
+test("workout-library — prescriptions + week-session selection", async () => {
+  const { prescription, pickWeekSessions, renderWeekSessions } = await import(
+    "@/lib/training-plans/workout-library"
+  );
+  const { selectMethodology } = await import("@/lib/training-plans/methodology");
+  const { paceZones } = await import("@/lib/training-plans/generate-zones");
+  const z = paceZones({ raceTimeMinutes: 20, raceDistanceKm: 5, zone2SecPerKm: null });
+
+  // Prescriptions: reps stated, paces filled, one-segment rule, 8-min hill cap.
+  const vo2 = prescription("vo2max", z, { reps: 6 });
+  assert.match(vo2, /6 ×/);
+  assert.match(vo2, /own segment/i);
+  assert.match(vo2, /\d:\d\d–\d:\d\d\/km/, "VO2 pace range filled");
+  const hills = prescription("hillReps", z, { minutes: 12 });
+  assert.match(hills, /8min/, "hill rep capped to 8 min");
+  assert.doesNotMatch(hills, /12min/);
+  // No pace seed → effort-based wording.
+  assert.match(prescription("ltTempo", null, {}), /by effort\/HR/);
+
+  const mk = (distanceKm: number, surface: string, gainPerKm: number | null) =>
+    selectMethodology({ distanceKm, surface: surface as never, isRace: true, gainPerKm });
+
+  // 5K → VO2max-primary; half → LT-primary; marathon → MP long-run endurance.
+  assert.equal(pickWeekSessions({ methodology: mk(5, "pavement", null), phase: "build", availableDays: 4, isInTaper: false }).quality[0], "vo2max");
+  assert.equal(pickWeekSessions({ methodology: mk(21.1, "pavement", null), phase: "build", availableDays: 5, isInTaper: false }).quality[0], "ltTempo");
+  const mar = pickWeekSessions({ methodology: mk(42.2, "pavement", null), phase: "build", availableDays: 5, isInTaper: false });
+  assert.deepEqual(mar.endurance, ["mpLongRun"]);
+
+  // Trail ultra → climbing quality + back-to-back endurance.
+  const ultra = pickWeekSessions({ methodology: mk(50, "technical_trail", 40), phase: "build", availableDays: 6, isInTaper: false });
+  assert.deepEqual(ultra.endurance, ["backToBack"]);
+  assert.ok(ultra.quality.includes("effortClimb"));
+
+  // Technical trail half (overlay 0.7) folds in hill + downhill work.
+  const trailHalf = pickWeekSessions({ methodology: mk(21.1, "technical_trail", 71), phase: "build", availableDays: 6, isInTaper: false });
+  assert.ok(trailHalf.quality.includes("hillReps"));
+  assert.ok(trailHalf.quality.includes("downhillReps"));
+
+  // Quality count capped to max(1, days-1); taper keeps a single sharpener.
+  assert.equal(pickWeekSessions({ methodology: mk(5, "pavement", null), phase: "build", availableDays: 2, isInTaper: false }).quality.length, 1, "2-day athlete → 1 quality");
+  assert.equal(pickWeekSessions({ methodology: mk(5, "pavement", null), phase: "taper", availableDays: 5, isInTaper: true }).quality.length, 1, "taper → 1 quality");
+
+  // Phase scaling: a taper REDUCES volume vs peak (keeps intensity) — taper must
+  // not mirror peak's rep count.
+  const pick5k = (phase: string, isInTaper: boolean) =>
+    pickWeekSessions({ methodology: mk(5, "pavement", null), phase, availableDays: 5, isInTaper });
+  assert.match(renderWeekSessions(pick5k("peak", false), "peak", z), /6 ×/, "peak VO2 = 6 reps");
+  assert.match(renderWeekSessions(pick5k("taper", true), "taper", z), /4 ×/, "taper VO2 = 4 reps (reduced)");
+});
+
 test("racePrep — A/B/C plan levers", async () => {
   const { racePrep } = await import("@/lib/training-plans/race-prep");
   const a = racePrep("A");

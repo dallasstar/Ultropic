@@ -6,6 +6,10 @@ import type { TrainingConfiguration } from "@/lib/dashboard/user-settings";
 import { paceZones, formatPaceSecPerKm } from "@/lib/training-plans/generate-zones";
 import { methodologyFromTraining } from "@/lib/training-plans/methodology";
 import type { GeneratedWorkout } from "@/lib/training-plans/store";
+import {
+  pickWeekSessions,
+  renderWeekSessions,
+} from "@/lib/training-plans/workout-library";
 
 const WORKOUT_TYPES = [
   "easy",
@@ -359,6 +363,7 @@ export async function generateWindowWorkouts(values: {
   days: number;
   macroContext?: string | null;
   historySummary?: string | null;
+  phaseHint?: string | null;
 }) {
   const config = requireOpenAIConfig();
   const { training, startDate, days } = values;
@@ -385,6 +390,21 @@ export async function generateWindowWorkouts(values: {
   const paceLine = zones
     ? `Target paces (min/km) — easy ${formatPaceSecPerKm(zones.easySecPerKm)}, lactate-threshold/tempo ${formatPaceSecPerKm(zones.thresholdSecPerKm)}, VO2max ${formatPaceSecPerKm(zones.vo2SecPerKm)}, marathon-pace ${formatPaceSecPerKm(zones.marathonSecPerKm)}. Prescribe the matching session types at these paces (tight ranges around them).${zones.confidence === "low" ? " These are estimated from the athlete's easy pace — treat as approximate and lean on effort/HR for the hardest reps." : ""}`
     : null;
+
+  // The methodology-correct key sessions for this block (the LLM places them on
+  // days + scales reps to the athlete's volume; the deterministic km ramp still
+  // governs total weekly volume).
+  const phase = values.phaseHint ?? "build";
+  const sessionsBlock = renderWeekSessions(
+    pickWeekSessions({
+      methodology,
+      phase,
+      availableDays: training.availableDays?.length || 6,
+      isInTaper: phase === "taper",
+    }),
+    phase,
+    zones,
+  );
   const endDate = toDateString(
     addDays(new Date(`${startDate}T00:00:00.000Z`), days - 1),
   );
@@ -449,6 +469,7 @@ export async function generateWindowWorkouts(values: {
           `Create daily workouts from ${startDate} through ${endDate} (${days} days).`,
           `Methodology: this is a ${methodology.label}. ${methodology.emphasis} Shape the key sessions accordingly.`,
           paceLine ?? "",
+          sessionsBlock,
           "",
           availabilityBlock ?? "",
           raceDayNote ?? "",
