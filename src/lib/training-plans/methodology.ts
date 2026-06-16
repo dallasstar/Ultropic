@@ -192,6 +192,35 @@ function effectiveDistanceKm(t: TrainingConfiguration): number | null {
     : null;
 }
 
+/** ≥ this many metres of climbing per km ⇒ a meaningfully hilly goal. */
+export const HILLY_GAIN_PER_KM = 12;
+
+function goalElevationMetres(t: TrainingConfiguration): number | null {
+  if (t.targetElevationGain == null || t.targetElevationGain <= 0) return null;
+  return t.targetElevationUnit === "ft"
+    ? t.targetElevationGain * 0.3048
+    : t.targetElevationGain;
+}
+
+/**
+ * THE single source of truth for "does this goal train vertical?" — shared by the
+ * macro vert ramp, the window detailer, the post-LLM sanitizer, and every piece
+ * of prompt text that branches on terrain. Terrain is decided HERE, in code, with
+ * ONE threshold, so the LLM is never asked to re-classify a goal from prose (the
+ * root cause of flat-goal plans leaking hill prescriptions). A goal is a vert goal
+ * when its surface is trail, OR its climb rate (gain ÷ effective distance) meets
+ * the hilly threshold.
+ */
+export function isVertGoal(t: TrainingConfiguration | null): boolean {
+  if (!t) return false;
+  if (t.targetSurface === "technical_trail" || t.targetSurface === "runnable_trail") {
+    return true;
+  }
+  const v = goalElevationMetres(t);
+  const d = effectiveDistanceKm(t);
+  return v != null && d != null && d > 0 && v / d >= HILLY_GAIN_PER_KM;
+}
+
 /** Adapter: derive the methodology from a stored training configuration. */
 export function methodologyFromTraining(
   t: TrainingConfiguration | null,

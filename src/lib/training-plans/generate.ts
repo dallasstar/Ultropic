@@ -4,7 +4,11 @@ import { createOpenAIClient } from "@/lib/openai/client";
 import { requireOpenAIConfig, resolveVectorStore } from "@/lib/openai/config";
 import type { Race, TrainingConfiguration } from "@/lib/dashboard/user-settings";
 import { paceZones, formatPaceSecPerKm } from "@/lib/training-plans/generate-zones";
-import { methodologyFromTraining } from "@/lib/training-plans/methodology";
+import {
+  isVertGoal,
+  methodologyFromTraining,
+} from "@/lib/training-plans/methodology";
+import { sanitizeWindowWorkouts } from "@/lib/training-plans/sanitize";
 import type { GeneratedWorkout } from "@/lib/training-plans/store";
 import {
   pickWeekSessions,
@@ -443,6 +447,10 @@ export async function generateWindowWorkouts(values: {
   const { training, startDate, days } = values;
   // Scope retrieval to the goal's methodology store(s) (distance × surface).
   const methodology = methodologyFromTraining(training);
+  // Resolve terrain ONCE, in code (the single source of truth) — threaded into
+  // the session prescriptions, the elevation instruction, and the post-LLM
+  // sanitizer so the LLM is never asked to decide "is this goal hilly?".
+  const isVert = isVertGoal(training);
   const storeIds = resolveVectorStore(config, methodology.vectorStoreKeys);
   if (!storeIds.length) {
     throw new Error("No book vector store is configured.");
@@ -478,6 +486,7 @@ export async function generateWindowWorkouts(values: {
     }),
     phase,
     zones,
+    isVert,
   );
   const endDate = toDateString(
     addDays(new Date(`${startDate}T00:00:00.000Z`), days - 1),
@@ -533,6 +542,17 @@ export async function generateWindowWorkouts(values: {
         .join(" ")
     : null;
 
+  // Terrain instruction resolved in code: a flat goal gets ONE hard suppression
+  // line (no buried "for flat goals, null" carve-out the model must self-apply,
+  // and no fabricated climbing example to anchor on); a vert goal gets the
+  // climbing-distribution guidance. The sanitizer enforces this regardless.
+  const windowElevationLine = isVert
+    ? "If the week has an elevation-gain (climbing) target, the daily workouts MUST add up to it. The LONG RUN is the primary vehicle for vertical and carries the majority — roughly two-thirds — of the week's climbing (specific endurance on terrain); uphill/hill sessions supply the rest. Hill repeats alone do NOT substitute for climbing on the long run. Set target_elevation_gain_m on the long run and the hill/vert session(s) so the week's total is met, and state the terrain in the description (e.g. 'hilly — steady effort on the ups'). In flat areas (e.g. Singapore), reach the vert with hill repeats, stairs, or treadmill incline, and put the long run on the hilliest terrain available."
+    : "This is a FLAT-ROAD goal. Set target_elevation_gain_m to null on EVERY workout. Use no hill, climbing, elevation, uphill, vertical, or 'hilly terrain' language anywhere — prescribe the long run and all sessions on flat-to-rolling, race-representative terrain.";
+  const windowElevationField = isVert
+    ? "target_elevation_gain_m (metres of climbing on hilly long runs / hill sessions, else null)"
+    : "target_elevation_gain_m (always null — this is a flat goal)";
+
   const response = await openai.responses.create({
     model: config.models.window,
     instructions: [
@@ -541,11 +561,11 @@ export async function generateWindowWorkouts(values: {
       "Use the retrieved material as private guidance only. Do not mention sources, documents, vector stores, citations, retrieval, or file search.",
       "Sound like a coach talking to the runner, not an encyclopedia or search engine.",
       "If this window's weekly plan targets are provided, make the daily workouts add up to each week's volume, long run, and focus.",
-      "If the week has an elevation-gain (climbing) target, the daily workouts MUST add up to it. The LONG RUN is the primary vehicle for vertical and carries the majority — roughly two-thirds — of the week's climbing (specific endurance on terrain); uphill/hill sessions supply the rest. Hill repeats alone do NOT substitute for climbing on the long run. Set target_elevation_gain_m on the long run and the hill/vert session(s) so the week's total is met, and state the terrain in the description (e.g. 'hilly — ~600m of climbing, steady effort on the ups'). For flat/easy days and flat-road goals, leave target_elevation_gain_m null. In flat areas (e.g. Singapore), reach the vert with hill repeats, stairs, or treadmill incline, and put the long run on the hilliest terrain available.",
+      windowElevationLine,
       "If recent training history is provided, calibrate volume, pace, and intensity to it. Respect a safe weekly progression and do not prescribe more than the athlete's recent training supports.",
       "Create one calendar item for each date in the requested range. Include rest days as short recovery or mobility guidance.",
       "Keep descriptions concise but specific enough to execute. Prefer running-specific prescriptions, effort cues, terrain notes, and recovery instructions.",
-      "For every workout also fill the structured fields: type, planned_distance_km, planned_duration_min, target pace range, target HR zone, target_elevation_gain_m (metres of climbing on hilly long runs / hill sessions, else null), a segment breakdown, and a one-sentence coach_rationale.",
+      `For every workout also fill the structured fields: type, planned_distance_km, planned_duration_min, target pace range, target HR zone, ${windowElevationField}, a segment breakdown, and a one-sentence coach_rationale.`,
       "Prescribe by TIME, not distance. planned_duration_min and each segment's duration (duration_min or duration_sec) are the primary prescription; planned_distance_km is an informational estimate derived from duration and pace.",
       "Break every running workout into a precise segment-by-segment structure (warm-up, work reps, recoveries, cool-down). Each segment MUST carry a duration and, for running segments, a target_pace_min_per_km and target_pace_max_per_km (a tight range, e.g. min \"4:30\" max \"4:40\"). These per-segment paces drive a structured workout that downloads to the runner's watch, so make them specific and followable. Use easy/recovery paces for warm-up, recovery, and cool-down segments.",
       "Durations: set duration_sec (integer seconds) whenever seconds matter — strides, short reps, and the recoveries between them (a 20-second stride is duration_sec 20, a 60-second jog is duration_sec 60); use duration_min for longer steps and set duration_sec to null there. Each segment needs at least one of the two.",
@@ -613,9 +633,13 @@ export async function generateWindowWorkouts(values: {
   ) {
     withRaces = injectRaceDay(withRaces, training);
   }
+  // Terrain guardrail LAST: a flat goal can't keep any fabricated climbing the
+  // model slipped in. Runs after race injection so a genuinely hilly B/C race
+  // (exempt by type) keeps its real elevation.
+  const sanitized = sanitizeWindowWorkouts(withRaces, { isVert });
   return {
     responseId: response.id,
     vectorStoreId: storeIds[0] ?? null,
-    workouts: withRaces,
+    workouts: sanitized,
   };
 }

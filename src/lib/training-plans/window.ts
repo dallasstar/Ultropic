@@ -13,6 +13,7 @@ import { withUserLock } from "@/lib/locks";
 import { todayInTimeZone } from "@/lib/time";
 import { generateWindowWorkouts } from "@/lib/training-plans/generate";
 import { buildAthleteHistorySummary } from "@/lib/training-plans/history-summary";
+import { isVertGoal } from "@/lib/training-plans/methodology";
 import {
   getPlanRollState,
   getPlanWeeks,
@@ -45,7 +46,7 @@ function weeksOverlapping(weeks: PlanWeek[], start: string, end: string) {
   });
 }
 
-function macroContext(weeks: PlanWeek[]): string | null {
+function macroContext(weeks: PlanWeek[], isVert: boolean): string | null {
   if (weeks.length === 0) {
     return null;
   }
@@ -54,7 +55,9 @@ function macroContext(weeks: PlanWeek[]): string | null {
       const parts = [`Week ${w.weekNumber} (${w.phase || "training"})`];
       if (w.targetKm != null) parts.push(`target ${Math.round(w.targetKm)}km`);
       if (w.longRunKm != null) parts.push(`long run ${Math.round(w.longRunKm)}km`);
-      if (w.targetElevationGainM != null && w.targetElevationGainM > 0) {
+      // Read-path guard: a flat goal never feeds a climbing target into the
+      // detailer prompt, even if a pre-fix plan left a stale value in storage.
+      if (isVert && w.targetElevationGainM != null && w.targetElevationGainM > 0) {
         parts.push(`↑${w.targetElevationGainM}m climbing`);
       }
       const head = parts.join(", ");
@@ -104,7 +107,7 @@ export async function detailWindow(userId: string, planId: string) {
     training,
     startDate: start,
     days: WINDOW_DAYS,
-    macroContext: macroContext(overlapping),
+    macroContext: macroContext(overlapping, isVertGoal(training)),
     historySummary: history,
     phaseHint: currentWeek?.phase ?? null,
     races,

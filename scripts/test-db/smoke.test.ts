@@ -783,6 +783,157 @@ test("applyVolumeRamp — methodology taper length changes the ramp", async () =
   assert.ok((r2[n - 1].targetKm ?? 0) < peak2 * 0.6, "race week is well below peak");
 });
 
+test("isVertGoal — single source of truth for terrain", async () => {
+  const { isVertGoal } = await import("@/lib/training-plans/methodology");
+  const flat = {
+    targetSurface: "pavement",
+    targetElevationGain: 0,
+    targetElevationUnit: "m",
+    priorityRaceDistanceKm: 10,
+    targetDistance: null,
+  } as never;
+  assert.equal(isVertGoal(flat), false, "flat pavement, 0 elevation → not vert");
+  assert.equal(
+    isVertGoal({ targetSurface: "runnable_trail" } as never),
+    true,
+    "trail surface → vert",
+  );
+  assert.equal(
+    isVertGoal({
+      targetSurface: "pavement",
+      targetElevationGain: 400,
+      targetElevationUnit: "m",
+      targetDistance: 21.1,
+      targetDistanceUnit: "km",
+    } as never),
+    true,
+    "hilly road (≈19 m/km ≥ 12) → vert",
+  );
+  assert.equal(
+    isVertGoal({
+      targetSurface: "pavement",
+      targetElevationGain: 100,
+      targetElevationUnit: "m",
+      targetDistance: 21.1,
+      targetDistanceUnit: "km",
+    } as never),
+    false,
+    "mildly undulating road (≈4.7 m/km < 12) → flat",
+  );
+  assert.equal(isVertGoal(null), false, "no config → not vert");
+});
+
+test("applyVertRamp — bidirectional: flat goal forced to null, vert goal computed", async () => {
+  const { applyVertRamp } = await import("@/lib/training-plans/generate-macro");
+  const base = "2026-01-05";
+  // Planted LLM elevation (500m) that a flat goal must NOT keep — the old
+  // early-return left these untouched; the fix zeroes them.
+  const weeks = Array.from({ length: 8 }, (_, i) => ({
+    weekNumber: i + 1,
+    startDate: addUTC(base, i * 7),
+    phase: "build",
+    targetKm: 40,
+    longRunKm: 16,
+    targetElevationGainM: 500,
+    focus: null,
+    coachNote: null,
+  }));
+  const flat = {
+    targetSurface: "pavement",
+    targetElevationGain: 0,
+    targetElevationUnit: "m",
+    priorityRaceDistanceKm: 10,
+    targetDistance: null,
+  } as never;
+  const flatRamped = applyVertRamp(weeks as never, flat);
+  assert.ok(
+    flatRamped.every((w) => w.targetElevationGainM === null),
+    "flat goal → every week's climbing forced to null",
+  );
+  const vert = {
+    targetSurface: "runnable_trail",
+    targetDistance: 50,
+    targetDistanceUnit: "km",
+    targetElevationGain: 2000,
+    targetElevationUnit: "m",
+    raceDate: "2026-12-01",
+  } as never;
+  const vertRamped = applyVertRamp(weeks as never, vert);
+  assert.ok(
+    vertRamped.some((w) => (w.targetElevationGainM ?? 0) > 0),
+    "vert goal → climbing ramp computed (non-null)",
+  );
+});
+
+test("stripTerrainLanguage — kills leaks, spares false positives", async () => {
+  const { stripTerrainLanguage } = await import("@/lib/training-plans/sanitize");
+  const leaked =
+    "90 min long run on the hilliest available terrain; ~250 m of climbing. Hilly route, ↑250 m, steady effort.";
+  const cleaned = stripTerrainLanguage(leaked) ?? "";
+  assert.ok(!/hill/i.test(cleaned), "no 'hill*' survives a flat strip");
+  assert.ok(!/\d+\s*m of climbing/i.test(cleaned), "no 'N m of climbing' survives");
+  assert.ok(!/↑\s*\d+/.test(cleaned), "no elevation arrow survives");
+  assert.ok(!/[,.;]\s*[,.;]/.test(cleaned), "no doubled punctuation left by removal");
+  // False-positive traps: non-terrain uses of climb/elevation must be untouched.
+  assert.equal(
+    stripTerrainLanguage("Climb the pace ladder through the reps."),
+    "Climb the pace ladder through the reps.",
+    "metaphorical 'climb' is untouched",
+  );
+  assert.equal(
+    stripTerrainLanguage("Hold your elevation of effort on the last rep."),
+    "Hold your elevation of effort on the last rep.",
+    "'elevation of effort' is untouched",
+  );
+  assert.equal(stripTerrainLanguage(null), null, "null passes through");
+});
+
+test("sanitizeWindowWorkouts — flat nulls + strips, race exempt, vert no-op", async () => {
+  const { sanitizeWindowWorkouts } = await import("@/lib/training-plans/sanitize");
+  const mk = (over: Record<string, unknown>) => ({
+    date: "2026-06-20",
+    description: "easy run",
+    workoutType: "easy",
+    plannedDistanceKm: 10,
+    plannedDurationMin: 60,
+    targetPaceMinSPerKm: null,
+    targetPaceMaxSPerKm: null,
+    targetHrZone: 2,
+    targetElevationGainM: null,
+    structure: [],
+    coachRationale: null,
+    ...over,
+  });
+  const longRun = mk({
+    workoutType: "long",
+    description: "90 min long run on the hilliest available terrain; ~250 m of climbing.",
+    targetElevationGainM: 250,
+    coachRationale: "Hilly long run builds strength.",
+  });
+  const trailRace = mk({
+    workoutType: "race",
+    description: "B RACE — 21 km on trail, ↑1200 m.",
+    targetElevationGainM: 1200,
+  });
+
+  const flat = sanitizeWindowWorkouts([longRun, trailRace] as never, { isVert: false });
+  assert.equal(flat[0].targetElevationGainM, null, "flat long run → elevation nulled");
+  assert.ok(!/hill/i.test(flat[0].description), "flat long run → hill prose stripped");
+  assert.equal(flat[1].targetElevationGainM, 1200, "injected trail race → elevation kept");
+  assert.ok(/1200/.test(flat[1].description), "race description untouched");
+
+  const vert = sanitizeWindowWorkouts([longRun, trailRace] as never, { isVert: true });
+  assert.equal(vert[0].targetElevationGainM, 250, "vert goal → no-op, climbing kept");
+});
+
+test("prescription longRun — terrain clause resolved in code, not by the LLM", async () => {
+  const { prescription } = await import("@/lib/training-plans/workout-library");
+  const flat = prescription("longRun", null, { minutes: 90, isVert: false });
+  assert.ok(!/hill/i.test(flat), "flat long run carries no hill terrain clause");
+  const vert = prescription("longRun", null, { minutes: 90, isVert: true });
+  assert.ok(/hilliest/i.test(vert), "vert long run keeps the hilly-terrain clause");
+});
+
 test("paceZones — Riegel from race seed; offsets from Zone-2", async () => {
   const { paceZones } = await import("@/lib/training-plans/generate-zones");
   // 20:00 5K → 240 s/km race pace.

@@ -44,7 +44,7 @@ function range(center: number | undefined, band = 5): string {
 export function prescription(
   session: KeySession,
   z: PaceZones | null,
-  opts: { reps?: number; minutes?: number } = {},
+  opts: { reps?: number; minutes?: number; isVert?: boolean } = {},
 ): string {
   switch (session) {
     case "vo2max": {
@@ -59,8 +59,15 @@ export function prescription(
     }
     case "mpLongRun":
       return `Marathon-pace long run — ${opts.minutes ?? 100}min total: easy at ${range(z?.easySecPerKm)}, with the middle ${Math.round((opts.minutes ?? 100) * 0.5)}min at marathon pace ${range(z?.marathonSecPerKm)}.`;
-    case "longRun":
-      return `Long run — ${opts.minutes ?? 90}min steady at ${range(z?.easySecPerKm)} (run the hilliest available terrain when the goal is hilly).`;
+    case "longRun": {
+      // Terrain is resolved in CODE (opts.isVert), never via a "when the goal is
+      // hilly" conditional the LLM has to self-apply — a flat goal must NOT be
+      // handed the phrase "hilliest available terrain".
+      const terrain = opts.isVert
+        ? " on the hilliest terrain you can find, steady effort on the climbs"
+        : "";
+      return `Long run — ${opts.minutes ?? 90}min steady at ${range(z?.easySecPerKm)}${terrain}.`;
+    }
     case "hillReps": {
       const reps = opts.reps ?? 6;
       const min = Math.min(opts.minutes ?? 2, HILL_REP_CAP_MIN);
@@ -169,9 +176,10 @@ export function renderWeekSessions(
   picked: { quality: KeySession[]; endurance: KeySession[] },
   phase: string,
   z: PaceZones | null,
+  isVert = false,
 ): string {
   const lines = [...picked.quality, ...picked.endurance].map(
-    (s) => `- ${prescription(s, z, paramsFor(s, phase))}`,
+    (s) => `- ${prescription(s, z, { ...paramsFor(s, phase), isVert })}`,
   );
   return `Key sessions to include this block (place on available days, scale reps to the athlete's volume, keep hard days non-consecutive):\n${lines.join("\n")}`;
 }

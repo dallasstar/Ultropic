@@ -12,7 +12,11 @@ import { createOpenAIClient } from "@/lib/openai/client";
 import { getOpenAIConfig, resolveVectorStore } from "@/lib/openai/config";
 import { todayInTimeZone } from "@/lib/time";
 import { buildAthleteHistorySummary } from "@/lib/training-plans/history-summary";
-import { methodologyFromTraining } from "@/lib/training-plans/methodology";
+import {
+  isVertGoal,
+  methodologyFromTraining,
+} from "@/lib/training-plans/methodology";
+import { stripTerrainLanguage } from "@/lib/training-plans/sanitize";
 import {
   getEffectiveWeeklyVolumeKm,
   getEffectiveZone2PaceSPerKm,
@@ -97,14 +101,19 @@ function hashUserId(userId: string) {
 //     own.
 //   • Singapore is "vertically deprived" (Ch. 5): we still prescribe the real
 //     target; the prose keeps the hill-reps/stairs/treadmill guidance for HOW.
-// Constants isolated for calibration against the book.
+// Constants isolated for calibration against the book. (The "is this a hilly
+// goal?" threshold lives with isVertGoal in methodology.ts — the single source of
+// truth shared by the ramp, the window detailer, and the sanitizer.)
 const VERT = {
-  hillyGainPerKm: 12, // ≥12 m/km of climbing ⇒ a meaningfully hilly course
   baseSpecificity: 0.5, // earliest week sits at half the race's climb-rate
   specificWeeksOut: 3, // race-specific climb-rate reached ~3 weeks out, then held
   peakWeeklyCapMult: 2, // sanity: a week never exceeds ~2× the race's total climb
 };
 
+// These compute the ramp's MAGNITUDE (gain × distance). They must stay in
+// lockstep with methodology.ts's goalElevationMetres/effectiveDistanceKm, which
+// back isVertGoal — the predicate that gates whether this ramp even runs. Same
+// unit/fallback rules in both, so classification can't diverge from execution.
 function raceVertMetres(t: TrainingConfiguration): number | null {
   if (t.targetElevationGain == null) return null;
   const m =
@@ -129,27 +138,21 @@ function effectiveDistanceKm(t: TrainingConfiguration): number | null {
     : null;
 }
 
-function isVertGoal(t: TrainingConfiguration): boolean {
-  if (t.targetSurface === "technical_trail" || t.targetSurface === "runnable_trail") {
-    return true;
-  }
-  const v = raceVertMetres(t);
-  // Use the effective distance (race distance, or the priority distance for a
-  // no-race goal) so a hilly general-fitness goal counts as vert, not just races.
-  const d = effectiveDistanceKm(t);
-  return v != null && d != null && d > 0 && v / d >= VERT.hillyGainPerKm;
-}
-
 /**
  * Overwrite each week's target_elevation_gain_m with the deterministic ramp for
- * hilly/trail goals (flat-road goals keep the LLM value / null). The LLM still
- * authors phase/focus/coach_note — only the climbing number is made reliable.
+ * hilly/trail goals. BIDIRECTIONAL, like applyVolumeRamp: a flat-road goal is
+ * forced to null climbing on EVERY week — the macro LLM's value is never trusted,
+ * so a leaked elevation can't survive to storage (and can't re-feed the window
+ * detailer via macroContext). The LLM still authors phase/focus/coach_note; only
+ * the climbing number is made reliable.
  */
-function applyVertRamp(
+export function applyVertRamp(
   weeks: PlanWeekInput[],
   t: TrainingConfiguration,
 ): PlanWeekInput[] {
-  if (!isVertGoal(t)) return weeks;
+  if (!isVertGoal(t)) {
+    return weeks.map((w) => ({ ...w, targetElevationGainM: null }));
+  }
   const raceVertM = raceVertMetres(t);
   const distKm = effectiveDistanceKm(t);
   if (raceVertM == null || distKm == null) return weeks;
@@ -447,6 +450,21 @@ async function generateMacroWeeks(opts: {
   // the prompt can never claim a longer taper than a short plan leaves room for.
   const effectiveTaperWeeks = Math.max(1, Math.min(methodology.taperWeeks, totalWeeks - 3));
 
+  // Terrain is resolved HERE, in code — the LLM is handed a FACT, never a
+  // "if the goal is hilly ..." conditional it must self-apply (the root cause of
+  // flat goals leaking hill prescriptions). applyVertRamp recomputes/forces the
+  // number regardless, so these lines only govern the authored prose.
+  const isVert = isVertGoal(training);
+  const macroElevationLine = isVert
+    ? "This is a HILLY/TRAIL goal. Set each week's target_elevation_gain_m (total ascent in metres) on a progressive build that concentrates the climbing in the long run — the exact figure is recomputed for you, so just provide a sensible ramp."
+    : "This is a FLAT-ROAD goal. Set target_elevation_gain_m to null for EVERY week, and use no hill, climbing, elevation, uphill, or vertical language anywhere in the focus or coach_note.";
+  const macroElevationField = isVert
+    ? "target_elevation_gain_m (metres of ascent)"
+    : "target_elevation_gain_m (null — this is a flat goal)";
+  const macroHeatLine = isVert
+    ? "Account for Singapore/SEA heat and humidity in load and emphasis, and note that big vertical is hard to find locally (hill repeats, stairs, or treadmill incline may be needed)."
+    : "Account for Singapore/SEA heat and humidity in load and emphasis.";
+
   const currentVolumeLine =
     currentWeeklyKm != null
       ? `- Current weekly volume: ~${Math.round(currentWeeklyKm)} km/week.`
@@ -460,9 +478,9 @@ async function generateMacroWeeks(opts: {
     `Produce EXACTLY ${totalWeeks} weeks, numbered 1..${totalWeeks}, week ${totalWeeks} being race week.`,
     `Periodization: build aerobic base first, then progressive build blocks with periodic recovery weeks, peak a few weeks out, then a ${effectiveTaperWeeks}-week taper into race week — follow the methodology above for the emphasis of each phase. The exact weekly volume, long run, and taper length are computed for you; author phase labels, focus, and coach_note to match.`,
     "The weekly volume backbone (target_km) and long run are set deterministically from the race distance and the athlete's stated ambition, ramping safely (~10%/week) from their current volume and peaking well above the race distance — author your phase labels, focus, and coach_note to match a build of that scale (do not down-scale the plan to the athlete's current low mileage). Still provide target_km/long_run_km values consistent with this build.",
-    "If the goal is hilly or trail (an elevation-gain target is set, or the surface is trail), set each week's target_elevation_gain_m (total ascent in metres) to ramp the athlete's weekly vertical from their current level toward race-specific demands — progressive build, peak ~3-4 weeks out, then taper — concentrating the climbing in the long run. For a flat road goal, set target_elevation_gain_m to null.",
-    "Account for Singapore/SEA heat and humidity in load and emphasis, and note that big vertical is hard to find locally (hill repeats, stairs, or treadmill incline may be needed).",
-    "For each week give: phase, target_km (total), long_run_km, target_elevation_gain_m (metres, or null if flat), a short focus (the week's key session/emphasis), and a one-sentence coach_note.",
+    macroElevationLine,
+    macroHeatLine,
+    `For each week give: phase, target_km (total), long_run_km, ${macroElevationField}, a short focus (the week's key session/emphasis), and a one-sentence coach_note.`,
     "Return JSON matching the schema. No markdown.",
   ];
 
@@ -474,9 +492,9 @@ async function generateMacroWeeks(opts: {
     `Periodization: repeating build + recovery cycles (about 3 weeks building, 1 recovery week), progressively improving fitness toward strong ${priorityLabel} performance. The plan keeps cycling — do NOT taper down at the end.`,
     `On the peak week of each cycle (phase "peak"), set the focus to an OPTIONAL time trial / test of the athlete's ${priorityLabel} target distance at goal effort — a self-checkpoint, not a race. Make clear in the focus/coach_note that it is optional.`,
     "The weekly volume backbone (target_km) and long run are set deterministically from the priority distance and the athlete's ambition, ramping safely (~10%/week) from their current volume to a sustainable peak, then holding with periodic recovery weeks — author your phase labels, focus, and coach_note to match that structure (do not down-scale to the athlete's current low mileage).",
-    "If the athlete's terrain is hilly or trail, work climbing into the cycles; otherwise set target_elevation_gain_m to null.",
+    macroElevationLine,
     "Account for Singapore/SEA heat and humidity in load and emphasis.",
-    "For each week give: phase, target_km (total), long_run_km, target_elevation_gain_m (metres, or null if flat), a short focus (the week's key session/emphasis), and a one-sentence coach_note.",
+    `For each week give: phase, target_km (total), long_run_km, ${macroElevationField}, a short focus (the week's key session/emphasis), and a one-sentence coach_note.`,
     "Return JSON matching the schema. No markdown.",
   ];
 
@@ -572,7 +590,16 @@ async function generateMacroWeeks(opts: {
     currentWeeklyKm,
     methodology.taperWeeks,
   );
-  return applyVertRamp(volRamped, training);
+  // applyVertRamp forces the climbing NUMBER to null for a flat goal; also scrub
+  // any hill language the LLM authored into the focus / coach_note prose so a
+  // flat plan reads flat end to end.
+  const vertRamped = applyVertRamp(volRamped, training);
+  if (isVert) return vertRamped;
+  return vertRamped.map((w) => ({
+    ...w,
+    focus: stripTerrainLanguage(w.focus),
+    coachNote: stripTerrainLanguage(w.coachNote),
+  }));
 }
 
 /**

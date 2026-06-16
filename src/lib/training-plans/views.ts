@@ -11,6 +11,7 @@ import { routesForWorkout } from "@/lib/routes/for-workout";
 import type { RouteSuggestion } from "@/lib/routes/recommend";
 import { todayInTimeZone } from "@/lib/time";
 import { getPlanWeeks, type PlanWeek } from "@/lib/training-plans/macro-store";
+import { isVertGoal } from "@/lib/training-plans/methodology";
 import {
   getLatestTrainingPlanByUserId,
   type StoredTrainingPlanWorkout,
@@ -566,10 +567,11 @@ export async function getWeekView(
   const ids = plan.workouts
     .map((w) => w.completedActivityId)
     .filter((id): id is string => Boolean(id));
-  const [completed, heatMap, weeks] = await Promise.all([
+  const [completed, heatMap, weeks, training] = await Promise.all([
     fetchActivityStats(ids),
     loadUserHeat(userId),
     getPlanWeeks(userId),
+    getTrainingConfigurationByUserId(userId),
   ]);
   const byDate = new Map(plan.workouts.map((w) => [w.date, w]));
 
@@ -602,10 +604,14 @@ export async function getWeekView(
 
   // Weekly climbing: the macro target for the VIEWED week (vert/trail goals
   // only) + the ascent actually logged this week, so the runner can track it.
+  // Read-path guard on the SINGLE terrain truth: a flat goal never renders a
+  // climbing target even if a pre-fix plan left a stale value in storage.
   const vertWeek = weeks.find(
     (w) => weekStart >= w.startDate && weekStart <= addDays(w.startDate, 6),
   );
-  const weeklyVertTarget = vertWeek?.targetElevationGainM ?? null;
+  const weeklyVertTarget = isVertGoal(training)
+    ? (vertWeek?.targetElevationGainM ?? null)
+    : null;
   let weeklyVertActual = 0;
   if (weeklyVertTarget != null && weeklyVertTarget > 0) {
     const gainRes = await pool.query<{ sum: string | null }>(
