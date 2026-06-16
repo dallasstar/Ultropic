@@ -65,7 +65,7 @@ export default function DeviceConnectModal({
 
   steps.push({
     title: "Connect your watch to intervals.icu",
-    help: "Link COROS, Garmin, Apple Watch, or your phone app so your runs flow in automatically. Got a new watch? Add it here too.",
+    help: "Link your Garmin, COROS, Polar, or Suunto so your runs flow in automatically. Got a new watch? Add it here too.",
     action: (
       <a
         className="dc-steplink"

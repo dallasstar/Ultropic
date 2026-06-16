@@ -489,41 +489,18 @@ export default function DashboardClient({
           your weekly volume, pace, available days, and ambition. Saving rebuilds
           your plan.
         </p>
-        {plan ? (
-          plan.status === "push_failed" ? (
-            // The plan is built and saved — "push_failed" just means it couldn't
-            // be written to the athlete's watch, which (with long-lived Intervals
-            // tokens) means the watch isn't connected. So prompt the real fix
-            // instead of a cryptic "sync needs attention".
-            <div className="planbar">
-              <span>
-                {connection.linked
-                  ? "Your plan is ready — we’ll finish sending it to your watch shortly."
-                  : "Your plan is ready. Connect your watch to put these workouts on it."}
-              </span>
-              {!connection.linked ? (
-                <button
-                  className="btn primary sm"
-                  onClick={() => setDeviceModalOpen(true)}
-                  type="button"
-                >
-                  Connect your watch
-                </button>
-              ) : null}
-            </div>
-          ) : (
-            <div className={`planbar ${plan.status}`}>
-              <span>
-                {inFlight(plan) && !stalled(plan) ? <i className="spin" /> : null}
-                {stalled(plan)
-                  ? "This is taking longer than expected."
-                  : planStatusLine(plan)}
-                {plan.status === "generation_failed" && plan.generationError
-                  ? ` — ${plan.generationError}`
-                  : ""}
-              </span>
-            </div>
-          )
+        {plan && plan.status !== "push_failed" ? (
+          <div className={`planbar ${plan.status}`}>
+            <span>
+              {inFlight(plan) && !stalled(plan) ? <i className="spin" /> : null}
+              {stalled(plan)
+                ? "This is taking longer than expected."
+                : planStatusLine(plan)}
+              {plan.status === "generation_failed" && plan.generationError
+                ? ` — ${plan.generationError}`
+                : ""}
+            </span>
+          </div>
         ) : null}
 
         <div className="btnrow">
@@ -550,6 +527,29 @@ export default function DashboardClient({
             </button>
           ) : null}
         </div>
+
+        {/* The plan is built and saved — "push_failed" just means it couldn't be
+            written to the athlete's watch, which (with long-lived Intervals
+            tokens) means the watch isn't connected. Prompt the real fix, placed
+            below the actions rather than as a header alarm. */}
+        {plan && plan.status === "push_failed" ? (
+          <div className="planbar">
+            <span>
+              {connection.linked
+                ? "Your plan is ready — we’ll finish sending it to your watch shortly."
+                : "Your plan is ready. Connect your watch to put these workouts on it."}
+            </span>
+            {!connection.linked ? (
+              <button
+                className="btn primary sm"
+                onClick={() => setDeviceModalOpen(true)}
+                type="button"
+              >
+                Connect your watch
+              </button>
+            ) : null}
+          </div>
+        ) : null}
 
         {trainingMsg ? <p className="note">{trainingMsg}</p> : null}
       </section>
