@@ -533,7 +533,7 @@ export default function DashboardClient({
             tokens) means the watch isn't connected. Prompt the real fix, placed
             below the actions rather than as a header alarm. */}
         {plan && plan.status === "push_failed" ? (
-          <div className="planbar">
+          <div className="planbar standalone">
             <span>
               {connection.linked
                 ? "Your plan is ready — we’ll finish sending it to your watch shortly."

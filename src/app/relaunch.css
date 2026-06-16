@@ -1012,7 +1012,7 @@
   border-radius: 9px;
   color: var(--u-t2);
   font-size: 13px;
-  margin: 0;
+  margin: 0 0 12px;
   padding: 10px 12px;
 }
 .settings-view .btnrow {
@@ -1087,6 +1087,11 @@
   background: var(--u-amber-bg);
   border-color: rgba(186, 117, 23, 0.3);
   color: var(--u-amber-text);
+}
+/* A planbar placed AFTER the action row (e.g. the connect-watch prompt) needs
+   its separating space on top, not just the default bottom margin. */
+.settings-view .planbar.standalone {
+  margin-top: 14px;
 }
 .settings-view .planbar span:first-child {
   align-items: center;
