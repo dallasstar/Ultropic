@@ -7,9 +7,10 @@ import {
 import type { OnboardingInitial } from "@/app/(app)/onboarding-modal";
 import {
   getConnectionByUserId,
+  getWatchStatus,
   toPublicConnection,
 } from "@/lib/intervals/connections";
-import { getSyncState } from "@/lib/intervals/sync";
+import { getSyncState, syncIntervalsData } from "@/lib/intervals/sync";
 import { requireSession } from "@/lib/session";
 import { getLatestTrainingPlanByUserId } from "@/lib/training-plans/store";
 
@@ -79,16 +80,33 @@ export default async function DashboardPage({
 }) {
   const session = await requireSession();
   const params = await searchParams;
-  const [connection, profile, training, plan, syncState, entitlement, inputs] =
-    await Promise.all([
-      getConnectionByUserId(session.user.id),
-      getUserProfileByUserId(session.user.id),
-      getTrainingConfigurationByUserId(session.user.id),
-      getLatestTrainingPlanByUserId(session.user.id),
-      getSyncState(session.user.id),
-      getEntitlement(session.user.id),
-      getOnboardingInputsByUserId(session.user.id),
-    ]);
+
+  // Just landed back from connecting? Pull a fresh batch up front so the "are
+  // your runs coming through?" status reflects reality immediately instead of an
+  // empty table mid-sync. Best-effort — never block the page on it.
+  if (params.success === "linked" || params.success === "linked_limited") {
+    await syncIntervalsData(session.user.id, { force: true }).catch(() => {});
+  }
+
+  const [
+    connection,
+    profile,
+    training,
+    plan,
+    syncState,
+    entitlement,
+    inputs,
+    watchStatus,
+  ] = await Promise.all([
+    getConnectionByUserId(session.user.id),
+    getUserProfileByUserId(session.user.id),
+    getTrainingConfigurationByUserId(session.user.id),
+    getLatestTrainingPlanByUserId(session.user.id),
+    getSyncState(session.user.id),
+    getEntitlement(session.user.id),
+    getOnboardingInputsByUserId(session.user.id),
+    getWatchStatus(session.user.id),
+  ]);
 
   const initialProfile: ProfileForm = {
     name: profile?.name ?? session.user.name ?? "",
@@ -148,6 +166,7 @@ export default async function DashboardPage({
       entitlement={entitlement}
       surveyInitial={surveyInitial}
       intervalsConnected={Boolean(connection)}
+      watchStatus={watchStatus}
     />
   );
 }

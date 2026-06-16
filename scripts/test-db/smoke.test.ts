@@ -865,6 +865,50 @@ test("applyVertRamp — bidirectional: flat goal forced to null, vert goal compu
   );
 });
 
+test("getWatchStatus — linked + runs flowing / linked + no runs / not linked", async () => {
+  const { getWatchStatus } = await import("@/lib/intervals/connections");
+  const { pool } = await import("@/lib/db");
+
+  // Seeded test-user has a connection AND activities → runs are flowing.
+  const flowing = await getWatchStatus("test-user");
+  assert.equal(flowing.linked, true, "seeded user is linked");
+  assert.equal(
+    flowing.linked && flowing.runsSeen,
+    true,
+    "seeded user has runs → runsSeen true",
+  );
+  if (flowing.linked && flowing.runsSeen) {
+    assert.ok(flowing.totalRuns >= 1, "counts the seeded activities");
+    assert.ok(flowing.lastRunDate, "reports the latest run date");
+  }
+
+  // No connection row → not linked.
+  const none = await getWatchStatus("ghost-user-no-connection");
+  assert.deepEqual(none, { linked: false }, "no connection → linked:false");
+
+  // Connected but zero activities → the friendly "waiting for your first run".
+  await pool.query(
+    `INSERT INTO "user" (id, name, email, "emailVerified", "createdAt", "updatedAt")
+     VALUES ('watch-empty', 'Empty', 'empty@example.com', true, NOW(), NOW())
+     ON CONFLICT (id) DO NOTHING`,
+  );
+  await pool.query(
+    `INSERT INTO intervals_connections (user_id, athlete_id, access_token, refresh_token, expires_at)
+     VALUES ('watch-empty', 'ath-empty', 'tok', 'ref', CURRENT_DATE + 365)
+     ON CONFLICT (user_id) DO NOTHING`,
+  );
+  try {
+    const waiting = await getWatchStatus("watch-empty");
+    assert.deepEqual(
+      waiting,
+      { linked: true, runsSeen: false },
+      "linked but no activities → runsSeen:false",
+    );
+  } finally {
+    await pool.query(`DELETE FROM "user" WHERE id = 'watch-empty'`);
+  }
+});
+
 test("stripTerrainLanguage — kills leaks, spares false positives", async () => {
   const { stripTerrainLanguage } = await import("@/lib/training-plans/sanitize");
   const leaked =

@@ -1,10 +1,12 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 
 import { authClient } from "@/lib/auth-client";
 import type { Entitlement } from "@/lib/billing/entitlement";
+import type { WatchStatus } from "@/lib/intervals/connections";
 import DeviceConnectModal from "@/app/(app)/device-connect-modal";
 import OnboardingModal, {
   type OnboardingInitial,
@@ -131,6 +133,22 @@ function relativeTime(iso: string | null) {
   return `${days} day${days === 1 ? "" : "s"} ago`;
 }
 
+// Friendly relative label for a run's calendar date (YYYY-MM-DD), computed in
+// the viewer's local time. "today" / "yesterday" / "3 days ago" / "14 Jun".
+function runDateLabel(date: string): string {
+  const d = new Date(`${date}T00:00:00`);
+  if (Number.isNaN(d.getTime())) return date;
+  const startOfDay = (x: Date) =>
+    new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+  const diffDays = Math.round(
+    (startOfDay(new Date()) - startOfDay(d)) / 86_400_000,
+  );
+  if (diffDays <= 0) return "today";
+  if (diffDays === 1) return "yesterday";
+  if (diffDays < 7) return `${diffDays} days ago`;
+  return d.toLocaleDateString(undefined, { day: "numeric", month: "short" });
+}
+
 function planStatusLine(plan: NonNullable<PlanStatusView>) {
   switch (plan.status) {
     case "pushed":
@@ -156,6 +174,7 @@ export default function DashboardClient({
   entitlement,
   surveyInitial,
   intervalsConnected,
+  watchStatus,
 }: {
   initialConnection: IntervalsStatus;
   initialConnectionMessage: { type: "success" | "error"; text: string } | null;
@@ -165,8 +184,14 @@ export default function DashboardClient({
   entitlement: Entitlement;
   surveyInitial: OnboardingInitial;
   intervalsConnected: boolean;
+  watchStatus: WatchStatus;
 }) {
+  const router = useRouter();
   const [connection, setConnection] = useState(initialConnection);
+  const [checkingRuns, setCheckingRuns] = useState(false);
+  // Are the runner's workouts actually arriving? (server snapshot; refreshed by
+  // "Check for runs"). Drives the friendly connected / waiting-for-runs states.
+  const runsSeen = watchStatus.linked && watchStatus.runsSeen === true;
   const [connectionMessage, setConnectionMessage] = useState(
     initialConnectionMessage,
   );
@@ -298,6 +323,20 @@ export default function DashboardClient({
     }
   }
 
+  // Pull a fresh batch, then re-render the server component so the "are your
+  // runs coming through?" status reflects whatever just arrived.
+  async function checkForRuns() {
+    setCheckingRuns(true);
+    try {
+      await fetch("/api/integrations/intervals/sync", { method: "POST" });
+      router.refresh();
+    } catch {
+      // leave the current state; they can try again
+    } finally {
+      setCheckingRuns(false);
+    }
+  }
+
   async function syncNow() {
     setSyncing(true);
     try {
@@ -358,8 +397,39 @@ export default function DashboardClient({
         ) : null}
         <p className="line">
           <strong>Your watch:</strong>{" "}
-          {connection.linked ? "Connected" : "Not connected"}
+          {!connection.linked
+            ? "Not connected"
+            : runsSeen
+              ? "Connected"
+              : "Connected — waiting for your first run"}
         </p>
+
+        {connection.linked && runsSeen && watchStatus.linked && watchStatus.runsSeen ? (
+          <p className="conn-flow ok">
+            ✓ We’re seeing your runs
+            {watchStatus.deviceName ? ` from your ${watchStatus.deviceName}` : ""} —
+            last one {runDateLabel(watchStatus.lastRunDate)}.
+          </p>
+        ) : null}
+
+        {connection.linked && !runsSeen ? (
+          <div className="conn-flow wait">
+            <p>
+              We haven’t seen any runs come in yet. They’ll appear here
+              automatically after your next run. If you’ve already run, finish
+              setting up your watch and tap Check for runs.
+            </p>
+            <button
+              className="btn ghost sm"
+              disabled={checkingRuns}
+              onClick={() => void checkForRuns()}
+              type="button"
+            >
+              {checkingRuns ? "Checking…" : "Check for runs"}
+            </button>
+          </div>
+        ) : null}
+
         <div className="btnrow">
           {connection.linked ? (
             <>
@@ -368,7 +438,7 @@ export default function DashboardClient({
                 onClick={() => setDeviceModalOpen(true)}
                 type="button"
               >
-                Reconnect
+                {runsSeen ? "Reconnect" : "Set up my watch"}
               </button>
               <button
                 className="btn danger"
@@ -578,6 +648,7 @@ export default function DashboardClient({
           open
           onClose={() => setDeviceModalOpen(false)}
           alreadyConnected={connection.linked}
+          runsSeen={connection.linked ? runsSeen : undefined}
           returnPath="settings"
         />
       ) : null}

@@ -984,6 +984,24 @@
   color: var(--u-red);
   font-size: 13px;
 }
+.settings-view .conn-flow {
+  border-radius: 9px;
+  font-size: 13px;
+  line-height: 1.5;
+  margin: 0 0 12px;
+  padding: 10px 12px;
+}
+.settings-view .conn-flow.ok {
+  background: var(--u-teal-bg);
+  color: var(--u-teal);
+}
+.settings-view .conn-flow.wait {
+  background: var(--u-amber-bg);
+  color: var(--u-amber-text);
+}
+.settings-view .conn-flow.wait p {
+  margin: 0 0 9px;
+}
 .settings-view .note {
   background: var(--u-surface);
   border-radius: 9px;
@@ -2792,6 +2810,11 @@
   font-weight: 500;
   margin: 0 0 16px;
   padding: 9px 12px;
+}
+.dc-banner.wait {
+  background: var(--u-amber-bg);
+  border-color: var(--u-amber);
+  color: var(--u-amber-text);
 }
 .dc-steps {
   display: flex;

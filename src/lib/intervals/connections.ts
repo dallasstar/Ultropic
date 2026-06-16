@@ -143,3 +143,68 @@ export function toPublicConnection(connection: IntervalsConnection | null) {
     updatedAt: connection.updatedAt.toISOString(),
   };
 }
+
+/**
+ * "Are the runner's workouts actually coming through?" — the friendly signal we
+ * surface instead of a bare connected/not-connected.
+ *
+ * The intervals.icu API exposes NO way to query whether a COROS/Garmin watch is
+ * linked to the athlete's account (the connected-services list lives only in
+ * intervals.icu's own settings UI). So we infer the only thing that actually
+ * matters: activities arriving. Any synced activity ⇒ the
+ * watch→intervals.icu→Ultropic pipeline works end to end. `deviceName` (pulled
+ * from the activity's FIT metadata, e.g. "COROS PACE 2") is a bonus confidence
+ * cue, never the gate.
+ *
+ * Reads our own mirror table (cheap, indexed) — callers wanting a fresh answer
+ * (e.g. right after connecting) should sync first.
+ */
+export type WatchStatus =
+  | { linked: false }
+  | { linked: true; runsSeen: false }
+  | {
+      linked: true;
+      runsSeen: true;
+      totalRuns: number;
+      lastRunDate: string;
+      lastRunName: string | null;
+      deviceName: string | null;
+    };
+
+export async function getWatchStatus(userId: string): Promise<WatchStatus> {
+  const connection = await getConnectionByUserId(userId);
+  if (!connection) {
+    return { linked: false };
+  }
+
+  const result = await pool.query<{
+    total: number;
+    last_date: string | null;
+    last_name: string | null;
+    device_name: string | null;
+  }>(
+    `SELECT
+       (SELECT count(*)::int FROM intervals_activities WHERE user_id = $1) AS total,
+       a.start_date::text AS last_date,
+       a.name AS last_name,
+       NULLIF(btrim(a.raw->>'device_name'), '') AS device_name
+     FROM intervals_activities a
+     WHERE a.user_id = $1
+     ORDER BY a.start_date DESC, a.id DESC
+     LIMIT 1`,
+    [userId],
+  );
+
+  const row = result.rows[0];
+  if (!row || !row.last_date) {
+    return { linked: true, runsSeen: false };
+  }
+  return {
+    linked: true,
+    runsSeen: true,
+    totalRuns: row.total,
+    lastRunDate: row.last_date,
+    lastRunName: row.last_name,
+    deviceName: row.device_name,
+  };
+}

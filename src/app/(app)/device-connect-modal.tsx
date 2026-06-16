@@ -21,14 +21,22 @@ export default function DeviceConnectModal({
   open,
   onClose,
   alreadyConnected,
+  runsSeen,
   returnPath,
 }: {
   open: boolean;
   onClose: () => void;
   alreadyConnected: boolean;
+  // Whether the runner's workouts are actually arriving. undefined = unknown
+  // (we don't show a runs verdict). Only meaningful when alreadyConnected.
+  runsSeen?: boolean;
   returnPath: "onboarding" | "settings";
 }) {
   if (!open) return null;
+
+  // Connected but nothing has synced yet → the watch probably isn't linked to
+  // intervals.icu. Nudge gently toward the watch step rather than the sign-up.
+  const waitingForRuns = alreadyConnected && runsSeen === false;
 
   const oauthHref = OAUTH_HREFS[returnPath];
 
@@ -98,13 +106,23 @@ export default function DeviceConnectModal({
           </button>
         </div>
         <p className="ob-modal-sub">
-          {alreadyConnected
-            ? "Your watch is linked — here's how to manage it."
-            : "Three quick steps to sync your runs to Ultropic."}
+          {waitingForRuns
+            ? "You're connected — let's get your runs coming through."
+            : alreadyConnected
+              ? "Your watch is linked — here's how to manage it."
+              : "Three quick steps to sync your runs to Ultropic."}
         </p>
 
-        {alreadyConnected ? (
-          <p className="dc-banner">✓ Your watch is connected</p>
+        {waitingForRuns ? (
+          <p className="dc-banner wait">
+            Connected, but no runs yet — make sure your watch is linked below.
+          </p>
+        ) : alreadyConnected ? (
+          <p className="dc-banner">
+            {runsSeen
+              ? "✓ Your watch is connected and your runs are coming through"
+              : "✓ Your watch is connected"}
+          </p>
         ) : null}
 
         <ol className="dc-steps">
