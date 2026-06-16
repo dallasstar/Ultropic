@@ -1,5 +1,6 @@
-// Upload the Pfitzinger training books to per-book OpenAI vector stores for the
-// methodology router (Koop already lives in OPENAI_BOOK_VECTOR_STORE_ID).
+// Upload the training books to per-book OpenAI vector stores for the methodology
+// router: Koop (re-stored with proper per-chapter chunking — the original upload
+// was a crude blob), Advanced Marathoning, and Faster Road Racing.
 //
 // It reads the extracted book text, splits each book into TOPIC sections,
 // strips the raw weekly schedule GRIDS (so retrieval surfaces methodology prose,
@@ -10,8 +11,10 @@
 //   node scripts/upload-vector-stores.mjs --dry-run        # inspect, no API calls, no key needed
 //   OPENAI_API_KEY=sk-... node scripts/upload-vector-stores.mjs   # create + upload
 //
-// Inputs (override with env): AM_TXT (default /tmp/AM.txt), FRR_TXT (/tmp/FRR.txt).
-// Regenerate the inputs from the EPUBs with scripts/epub-to-text.mjs if /tmp was cleared.
+// Inputs (override with env): KOOP_TXT (/tmp/KOOP.txt), AM_TXT (/tmp/AM.txt),
+// FRR_TXT (/tmp/FRR.txt). Regenerate with scripts/pdf-to-text.mjs (Koop PDF) and
+// scripts/epub-to-text.mjs (the two EPUBs) if /tmp was cleared.
+// Use --only=koop (etc.) to (re-)store a single book.
 //
 // Prints the two vector-store IDs at the end — set them in Render as
 // OPENAI_VS_PFITZINGER_AM and OPENAI_VS_PFITZINGER_FRR (and optionally
@@ -20,8 +23,37 @@
 import { readFileSync } from "node:fs";
 
 const DRY = process.argv.includes("--dry-run");
+// --only=koop,faster_road_racing limits which books are processed (re-store one).
+const ONLY = process.argv
+  .find((a) => a.startsWith("--only="))
+  ?.split("=")[1]
+  ?.split(",")
+  .map((s) => s.trim())
+  .filter(Boolean);
 
 const BOOKS = [
+  {
+    key: "koop",
+    title: "Training Essentials for Ultrarunning (Koop)",
+    path: process.env.KOOP_TXT ?? "/tmp/KOOP.txt",
+    storeName: "Ultropic — Training Essentials for Ultrarunning",
+    envVar: "OPENAI_VS_KOOP",
+    topicRules: [
+      [/key workouts|train smarter/i, "key_workouts"],
+      [/long[- ]range plan|organizing your training/i, "periodization"],
+      [/short[- ]range plan|activating your training/i, "short_range_plan"],
+      [/fueling|hydrating/i, "fueling"],
+      [/race strateg|personal race/i, "race_strategy"],
+      [/racing wisely/i, "racing"],
+      [/four disciplines/i, "disciplines"],
+      [/physiology|better engine/i, "physiology"],
+      [/failure points/i, "durability"],
+      [/technology/i, "technology"],
+      [/coaching guide|north american ultras/i, "races_reference"],
+      [/high[- ]performance/i, "performance"],
+      [/ultrarunning revolution/i, "intro"],
+    ],
+  },
   {
     key: "advanced_marathoning",
     title: "Advanced Marathoning (Pfitzinger & Douglas)",
@@ -60,12 +92,12 @@ const TOPIC_RULES = [
 const SKIP_SECTION =
   /title|copyright|contents|^index|about the author|acknowledg|dedication|epigraph|foreword|^cover|praise for/i;
 
-function classify(firstChunk) {
-  // The chapter HEADING (first ~160 chars) is the strongest signal; fall back to
+function classify(firstChunk, rules = TOPIC_RULES) {
+  // The chapter HEADING (first ~200 chars) is the strongest signal; fall back to
   // the broader opening only if the heading matches nothing.
-  const heading = firstChunk.split("\n").find((l) => l.trim().length > 3) ?? "";
-  for (const [re, topic] of TOPIC_RULES) if (re.test(heading.slice(0, 160))) return topic;
-  for (const [re, topic] of TOPIC_RULES) if (re.test(firstChunk)) return topic;
+  const heading = firstChunk.slice(0, 200);
+  for (const [re, topic] of rules) if (re.test(heading)) return topic;
+  for (const [re, topic] of rules) if (re.test(firstChunk)) return topic;
   return "principles";
 }
 
@@ -120,7 +152,7 @@ function prepareBook(book) {
       skipped++; // pure-grid schedule tables collapse to ~nothing → drop
       continue;
     }
-    const topic = classify(first);
+    const topic = classify(first, book.topicRules);
     buckets.set(topic, (buckets.get(topic) ?? "") + "\n\n" + prose);
   }
 
@@ -139,7 +171,8 @@ async function run() {
     client = new OpenAI({ apiKey: process.env.OPENAI_API_KEY });
   }
 
-  for (const book of BOOKS) {
+  const books = ONLY ? BOOKS.filter((b) => ONLY.includes(b.key)) : BOOKS;
+  for (const book of books) {
     const { buckets, sectionCount, skipped } = prepareBook(book);
     const topics = [...buckets.entries()].map(([topic, text]) => ({
       topic,
