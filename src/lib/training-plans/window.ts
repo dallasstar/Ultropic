@@ -1,5 +1,6 @@
 import { postPlanMilestone } from "@/lib/coach/plan-milestone";
 import {
+  getRacesInRange,
   getTrainingConfigurationByUserId,
   getUserTimezone,
 } from "@/lib/dashboard/user-settings";
@@ -86,9 +87,10 @@ export async function detailWindow(userId: string, planId: string) {
 
   const start = todayInTimeZone(await getUserTimezone(userId));
   const end = addDays(start, WINDOW_DAYS - 1);
-  const [weeks, history] = await Promise.all([
+  const [weeks, history, races] = await Promise.all([
     getPlanWeeks(userId),
     buildAthleteHistorySummary(userId),
+    getRacesInRange(userId, start, end),
   ]);
   const overlapping = weeksOverlapping(weeks, start, end);
   // The phase of the macro week that contains today, so the window detailer
@@ -105,6 +107,7 @@ export async function detailWindow(userId: string, planId: string) {
     macroContext: macroContext(overlapping),
     historySummary: history,
     phaseHint: currentWeek?.phase ?? null,
+    races,
   });
 
   const dates = Array.from({ length: WINDOW_DAYS }, (_, i) => addDays(start, i));

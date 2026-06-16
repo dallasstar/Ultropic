@@ -4,7 +4,7 @@ import {
   type Race,
 } from "@/lib/dashboard/user-settings";
 import { todayInTimeZone } from "@/lib/time";
-import { TAPER_WEEKS } from "@/lib/training-plans/generate-macro";
+import { methodologyFromRace } from "@/lib/training-plans/methodology";
 import { racePrep, type RacePrepPlan } from "@/lib/training-plans/race-prep";
 
 // ---------------------------------------------------------------------------
@@ -37,9 +37,10 @@ export type RaceInBlock = {
   /** Signed day offset from the anchor; negative = before the anchor. */
   daysFromAnchor: number;
   /**
-   * PROVISIONAL: within TAPER_WEEKS*7 days before the anchor. The engine's real
-   * taper is clamped per-plan (min(TAPER_WEEKS, n-3)), so the coaching sprint
-   * recomputes exact taper-window membership against the built macro.
+   * Within the anchor's distance-specific taper window (its methodology taperWeeks
+   * × 7 days before the anchor). Approximate: the engine clamps the taper per-plan
+   * (min(taperWeeks, n-3)) on very short plans, so exact membership is recomputed
+   * against the built macro when needed.
    */
   isInTaper: boolean;
   /** The A/B/C levers (inject type, taper lead, recovery cost). */
@@ -97,7 +98,11 @@ export function computeRaceCalendarPlanning(
   const startDate = mondayOf(today);
   const endDate = anchorRace.raceDate;
   const anchorDay = dayNum(endDate);
-  const taperLead = TAPER_WEEKS * 7;
+  // The taper window is the ANCHOR's distance-specific taper (Phase 2), not a
+  // flat constant — so isInTaper / the A's taperLeadDays can't desync from the
+  // taper applyVolumeRamp actually builds.
+  const anchorTaperWeeks = methodologyFromRace(anchorRace).taperWeeks;
+  const taperLead = anchorTaperWeeks * 7;
 
   const inBlock = races.filter(
     (r) =>
@@ -112,7 +117,9 @@ export function computeRaceCalendarPlanning(
       race: r,
       daysFromAnchor,
       isInTaper: daysFromAnchor < 0 && daysFromAnchor >= -taperLead,
-      prep: racePrep(r.priority),
+      // The anchor's taper governs the block; a B/C inside it is demoted (the A
+      // peak is inviolable) — the engine reads prep.injectType + isInTaper.
+      prep: racePrep(r.priority, anchorTaperWeeks),
     };
   });
 

@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 
 import { createOpenAIClient } from "@/lib/openai/client";
 import { requireOpenAIConfig, resolveVectorStore } from "@/lib/openai/config";
-import type { TrainingConfiguration } from "@/lib/dashboard/user-settings";
+import type { Race, TrainingConfiguration } from "@/lib/dashboard/user-settings";
 import { paceZones, formatPaceSecPerKm } from "@/lib/training-plans/generate-zones";
 import { methodologyFromTraining } from "@/lib/training-plans/methodology";
 import type { GeneratedWorkout } from "@/lib/training-plans/store";
@@ -284,29 +284,26 @@ function raceElevationMOf(t: TrainingConfiguration): number | null {
   );
 }
 
-/**
- * Put the athlete's actual goal race on the calendar as a real prescribed
- * workout (type "race") on race day — not just an assumed endpoint — whenever
- * race day falls inside this window. Built deterministically from the user's
- * race parameters (distance, target time, terrain, elevation) so it overrides
- * whatever the LLM put there, and it beats availability (you race even on a day
- * you'd normally rest). No-op for no-race goals or when race day is outside the
- * window.
- */
-export function injectRaceDay(
-  workouts: GeneratedWorkout[],
-  training: TrainingConfiguration,
-): GeneratedWorkout[] {
-  const raceDate = training.raceDate;
-  if (!raceDate) return workouts;
-  if (!workouts.some((w) => w.date === raceDate)) return workouts;
+function fmtHM(min: number): string {
+  return `${Math.floor(min / 60)}:${(min % 60).toString().padStart(2, "0")}`;
+}
 
-  const distKm = raceDistanceKmOf(training);
-  const elevM = raceElevationMOf(training);
-  const timeMin = training.targetRaceTimeMinutes;
-  const terrain = training.targetSurface?.replaceAll("_", " ") ?? null;
+const PRIORITY_RANK: Record<"A" | "B" | "C", number> = { A: 3, B: 2, C: 1 };
 
-  // Goal pace (s/km) from target time ÷ distance, with a tight ± window.
+// Build the race-day workout for one race, framed by priority. A = goal race; B =
+// a sharpener (race it, but ease only 1–2 days and recover quickly); C = a hard
+// training effort / fun run (train through).
+function buildRaceWorkout(params: {
+  date: string;
+  distKm: number | null;
+  elevM: number | null;
+  timeMin: number | null;
+  surface: string | null;
+  priority: "A" | "B" | "C";
+}): GeneratedWorkout {
+  const { date, distKm, elevM, timeMin, surface, priority } = params;
+  const terrain = surface?.replaceAll("_", " ") ?? null;
+
   let paceMin: number | null = null;
   let paceMax: number | null = null;
   if (timeMin != null && timeMin > 0 && distKm != null && distKm > 0) {
@@ -315,13 +312,24 @@ export function injectRaceDay(
     paceMax = goal + 5;
   }
 
-  const distLabel = distKm != null ? `${Math.round(distKm * 10) / 10} km` : "your goal";
-  const timeClause =
-    timeMin != null && timeMin > 0
-      ? ` Target: ${Math.floor(timeMin / 60)}:${(timeMin % 60).toString().padStart(2, "0")}.`
-      : "";
+  const distLabel = distKm != null ? `${Math.round(distKm * 10) / 10} km` : "your race";
+  const timeClause = timeMin != null && timeMin > 0 ? ` Target: ${fmtHM(timeMin)}.` : "";
   const elevClause = elevM != null ? `, ↑${elevM} m` : "";
   const terrainClause = terrain ? ` on ${terrain}` : "";
+  const spec = `${distLabel}${terrainClause}${elevClause}`;
+
+  const description =
+    priority === "A"
+      ? `RACE DAY — ${spec}.${timeClause} Execute your plan: controlled start, settle into goal effort, finish strong.`
+      : priority === "B"
+        ? `B RACE — ${spec}.${timeClause} Race it well, but it's a sharpener, not your goal: ease the day or two before, recover quickly, and get back to training.`
+        : `C RACE — ${spec}.${timeClause} Treat it as a hard training effort / fun run — no taper and no real recovery needed; train through it.`;
+  const coachRationale =
+    priority === "A"
+      ? "Your goal race — everything has pointed here."
+      : priority === "B"
+        ? "A B-priority race — a sharpening effort inside your build."
+        : "A C-priority race — folded in as a hard session / fun run.";
 
   const structure =
     timeMin != null && timeMin > 0
@@ -337,23 +345,88 @@ export function injectRaceDay(
         ]
       : [];
 
-  return workouts.map((w) =>
-    w.date === raceDate
-      ? {
-          date: w.date,
-          description: `RACE DAY — ${distLabel}${terrainClause}${elevClause}.${timeClause} Execute your plan: controlled start, settle into goal effort, finish strong.`,
-          workoutType: "race",
-          plannedDistanceKm: distKm != null ? Math.round(distKm * 10) / 10 : null,
-          plannedDurationMin: timeMin ?? null,
-          targetPaceMinSPerKm: paceMin,
-          targetPaceMaxSPerKm: paceMax,
-          targetHrZone: null,
-          targetElevationGainM: elevM,
-          structure,
-          coachRationale: "Your goal race — everything has pointed here.",
-        }
-      : w,
-  );
+  return {
+    date,
+    description,
+    workoutType: "race",
+    plannedDistanceKm: distKm != null ? Math.round(distKm * 10) / 10 : null,
+    plannedDurationMin: timeMin ?? null,
+    targetPaceMinSPerKm: paceMin,
+    targetPaceMaxSPerKm: paceMax,
+    targetHrZone: null,
+    targetElevationGainM: elevM,
+    structure,
+    coachRationale,
+  };
+}
+
+/**
+ * Put the athlete's goal (A) race on the calendar as a real prescribed workout
+ * on race day. Deterministic from the config's race params; overrides the LLM
+ * and beats availability (you race even on a normally-unavailable day). Kept as
+ * a fallback for an anchor not represented in the races calendar.
+ */
+export function injectRaceDay(
+  workouts: GeneratedWorkout[],
+  training: TrainingConfiguration,
+): GeneratedWorkout[] {
+  const raceDate = training.raceDate;
+  if (!raceDate) return workouts;
+  if (!workouts.some((w) => w.date === raceDate)) return workouts;
+  const race = buildRaceWorkout({
+    date: raceDate,
+    distKm: raceDistanceKmOf(training),
+    elevM: raceElevationMOf(training),
+    timeMin: training.targetRaceTimeMinutes,
+    surface: training.targetSurface,
+    priority: "A",
+  });
+  return workouts.map((w) => (w.date === raceDate ? race : w));
+}
+
+/**
+ * Put EVERY in-window planned race (A/B/C) from the calendar on its day as a real
+ * "race" workout, built from that race's OWN parameters and framed by priority.
+ * Runs after availability so a race on a normally-rest day still appears; when
+ * two races share a day the higher priority wins. No-op when no in-window races.
+ */
+export function injectRaceFromCalendar(
+  workouts: GeneratedWorkout[],
+  races: Race[],
+): GeneratedWorkout[] {
+  if (!races.length) return workouts;
+  const byDate = new Map<string, Race>();
+  for (const r of races) {
+    if (r.status !== "planned") continue;
+    if (!workouts.some((w) => w.date === r.raceDate)) continue;
+    const existing = byDate.get(r.raceDate);
+    if (!existing || PRIORITY_RANK[r.priority] > PRIORITY_RANK[existing.priority]) {
+      byDate.set(r.raceDate, r);
+    }
+  }
+  if (!byDate.size) return workouts;
+  return workouts.map((w) => {
+    const r = byDate.get(w.date);
+    if (!r) return w;
+    const distKm =
+      r.distance != null && r.distance > 0
+        ? r.distanceUnit === "mi"
+          ? r.distance * 1.609344
+          : r.distance
+        : null;
+    const elevM =
+      r.elevationGain != null && r.elevationGain > 0
+        ? Math.round(r.elevationUnit === "ft" ? r.elevationGain * 0.3048 : r.elevationGain)
+        : null;
+    return buildRaceWorkout({
+      date: w.date,
+      distKm,
+      elevM,
+      timeMin: r.targetTimeMinutes,
+      surface: r.targetSurface,
+      priority: r.priority,
+    });
+  });
 }
 
 export async function generateWindowWorkouts(values: {
@@ -364,6 +437,7 @@ export async function generateWindowWorkouts(values: {
   macroContext?: string | null;
   historySummary?: string | null;
   phaseHint?: string | null;
+  races?: Race[];
 }) {
   const config = requireOpenAIConfig();
   const { training, startDate, days } = values;
@@ -441,6 +515,24 @@ export async function generateWindowWorkouts(values: {
     ? null
     : `If this window's weekly focus calls for an optional time trial or test of the athlete's target distance, prescribe it as a quality effort at goal race pace with a thorough warm-up and cool-down (it is optional — frame it that way).`;
 
+  // In-window B/C races are prescribed separately on their day; tell the model so
+  // it eases around them and doesn't stack another hard session that week.
+  const bcRaces = (values.races ?? []).filter(
+    (r) =>
+      r.status === "planned" &&
+      r.priority !== "A" &&
+      r.raceDate >= startDate &&
+      r.raceDate <= endDate,
+  );
+  const bcRaceNote = bcRaces.length
+    ? bcRaces
+        .map(
+          (r) =>
+            `${r.raceDate} is a ${r.priority}-priority race${r.distance != null ? ` (${r.distance}${r.distanceUnit ?? "km"})` : ""}, prescribed separately. ${r.priority === "B" ? "Ease the 1–2 days before it and keep the rest of that week's running easy — it replaces that week's hard session; no extra quality session." : "Treat it as that week's hard effort / fun run — keep the surrounding days easy; no taper needed."}`,
+        )
+        .join(" ")
+    : null;
+
   const response = await openai.responses.create({
     model: config.trainingPlanModel,
     instructions: [
@@ -473,6 +565,7 @@ export async function generateWindowWorkouts(values: {
           "",
           availabilityBlock ?? "",
           raceDayNote ?? "",
+          bcRaceNote ?? "",
           timeTrialNote ?? "",
           raceBlock,
           values.macroContext
@@ -508,12 +601,21 @@ export async function generateWindowWorkouts(values: {
   });
 
   const parsed = parseTrainingPlanResponse(response.output_text, startDate, days);
-  // Availability first (force rest on off-days), then the race day on top — race
-  // day wins even if it lands on a normally-unavailable weekday.
+  // Availability first (force rest on off-days), then races on top — a race wins
+  // even on a normally-unavailable weekday.
   const available = enforceAvailability(parsed.workouts, training.availableDays);
+  const calendarRaces = values.races ?? [];
+  let withRaces = injectRaceFromCalendar(available, calendarRaces);
+  // Fallback: an anchor race not yet represented in the calendar (legacy).
+  if (
+    training.raceDate &&
+    !calendarRaces.some((r) => r.raceDate === training.raceDate && r.status === "planned")
+  ) {
+    withRaces = injectRaceDay(withRaces, training);
+  }
   return {
     responseId: response.id,
     vectorStoreId: storeIds[0] ?? null,
-    workouts: injectRaceDay(available, training),
+    workouts: withRaces,
   };
 }

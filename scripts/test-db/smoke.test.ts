@@ -296,6 +296,64 @@ test("injectRaceDay — prescribes the race on race day, leaves other days", asy
   );
 });
 
+// Every in-window planned race (A/B/C) lands on its day with priority framing.
+test("injectRaceFromCalendar — A/B/C races on the calendar", async () => {
+  const { injectRaceFromCalendar } = await import("@/lib/training-plans/generate");
+  const dates = ["2026-06-15", "2026-06-16", "2026-06-17", "2026-06-18"];
+  const base = dates.map((date) => ({
+    date,
+    description: "Easy run.",
+    workoutType: "easy",
+    plannedDistanceKm: 8,
+    plannedDurationMin: 45,
+    targetPaceMinSPerKm: 360,
+    targetPaceMaxSPerKm: 390,
+    targetHrZone: 2,
+    targetElevationGainM: null,
+    structure: [],
+    coachRationale: "base",
+  }));
+  let seq = 0;
+  const race = (over: Record<string, unknown>) => ({
+    raceId: `r${(seq += 1)}`,
+    status: "planned",
+    raceDate: "2026-06-16",
+    priority: "A",
+    distance: 21.1,
+    distanceUnit: "km",
+    elevationGain: null,
+    elevationUnit: null,
+    targetTimeMinutes: 105,
+    targetSurface: "pavement",
+    ...over,
+  });
+
+  const out = injectRaceFromCalendar(base, [
+    race({ priority: "A", raceDate: "2026-06-16" }),
+    race({ priority: "B", raceDate: "2026-06-18", distance: 10, targetTimeMinutes: 42 }),
+    race({ priority: "C", raceDate: "2026-07-01" }), // outside the window
+  ] as never);
+  assert.equal(out.find((w) => w.date === "2026-06-16")?.workoutType, "race");
+  assert.match(out.find((w) => w.date === "2026-06-16")!.description, /RACE DAY/);
+  assert.equal(out.find((w) => w.date === "2026-06-18")?.workoutType, "race");
+  assert.match(out.find((w) => w.date === "2026-06-18")!.description, /B RACE/);
+  assert.equal(out.find((w) => w.date === "2026-06-15")?.workoutType, "easy", "no race that day");
+
+  // Higher priority wins on a shared date.
+  const dup = injectRaceFromCalendar(base, [
+    race({ priority: "C", raceDate: "2026-06-15" }),
+    race({ priority: "A", raceDate: "2026-06-15" }),
+  ] as never);
+  assert.match(dup.find((w) => w.date === "2026-06-15")!.description, /RACE DAY/, "A beats C");
+
+  // Completed races and empty lists are no-ops.
+  assert.equal(
+    injectRaceFromCalendar(base, [race({ status: "completed", raceDate: "2026-06-16" })] as never).find((w) => w.date === "2026-06-16")?.workoutType,
+    "easy",
+  );
+  assert.deepEqual(injectRaceFromCalendar(base, []), base);
+});
+
 // Plan-lifecycle decisions: race finished, and general plan near its end.
 test("lifecycle decisions — racePassed + shouldExtendGeneralPlan", async () => {
   const { racePassed, shouldExtendGeneralPlan, EXTEND_LEAD_DAYS } = await import(
@@ -514,8 +572,9 @@ test("computeRaceCalendarPlanning — anchor, block, in-block races, conflicts",
   assert.equal(noA.upcomingRaces.length, 2);
   assert.equal(noA.upcomingRaces[0].raceDate, addUTC(today, 7), "sorted soonest first");
 
-  // Anchor + in-block B/C + a later A + a taper-edge B.
-  const anchor = mk({ priority: "A", raceDate: addUTC(today, 90) });
+  // Anchor + in-block B/C + a later A + a taper-edge B. The anchor is a marathon
+  // → 3-week (21-day) taper window, so the -21/-22 boundary holds.
+  const anchor = mk({ priority: "A", raceDate: addUTC(today, 90), distance: 42.2, distanceUnit: "km" });
   const bMid = mk({ priority: "B", raceDate: addUTC(today, 14) });
   const cEarly = mk({ priority: "C", raceDate: addUTC(today, 7) });
   const bTaper = mk({ priority: "B", raceDate: addUTC(today, 69) }); // anchor - 21d
@@ -752,18 +811,61 @@ test("workout-library — prescriptions + week-session selection", async () => {
   assert.match(renderWeekSessions(pick5k("taper", true), "taper", z), /4 ×/, "taper VO2 = 4 reps (reduced)");
 });
 
-test("racePrep — A/B/C plan levers", async () => {
+test("racePrep — A/B/C plan levers + single-source taper", async () => {
   const { racePrep } = await import("@/lib/training-plans/race-prep");
   const a = racePrep("A");
   assert.equal(a.injectType, "race");
   assert.equal(a.triggersLifecycleTransition, true);
-  assert.equal(a.taperLeadDays, 21); // TAPER_WEEKS (3) * 7
+  assert.equal(a.taperLeadDays, 21); // default TAPER_WEEKS (3) * 7
+  assert.equal(racePrep("A", 2).taperLeadDays, 14, "5K-anchor taper window = 2 weeks");
+  assert.equal(racePrep("A", 4).taperLeadDays, 28, "ultra-anchor taper window = 4 weeks");
   const b = racePrep("B");
   assert.equal(b.injectType, "hard");
   assert.equal(b.triggersLifecycleTransition, false);
   const c = racePrep("C");
   assert.equal(c.injectType, "none");
   assert.equal(c.recoveryCostDays, 0);
+
+  // methodologyFromRace routes a race on its own distance/surface.
+  const { methodologyFromRace } = await import("@/lib/training-plans/methodology");
+  assert.equal(
+    methodologyFromRace({ distance: 10, distanceUnit: "km", targetSurface: "pavement", elevationGain: null, elevationUnit: null } as never).bookKey,
+    "pfitzingerFRR",
+  );
+  assert.equal(
+    methodologyFromRace({ distance: 50, distanceUnit: "km", targetSurface: "technical_trail", elevationGain: 2000, elevationUnit: "m" } as never).taperWeeks,
+    4,
+    "trail ultra → 4-week taper",
+  );
+});
+
+// End-to-end (minus OpenAI): a real A+B+C calendar in the DB → the planning
+// contract reflects it, with the taper window from the anchor's methodology.
+test("getRaceCalendarForPlanning — A+B+C block from the DB", async () => {
+  const { pool } = await import("@/lib/db");
+  const { createRace, getUserTimezone } = await import("@/lib/dashboard/user-settings");
+  const { getRaceCalendarForPlanning } = await import("@/lib/training-plans/race-calendar");
+  const { todayInTimeZone } = await import("@/lib/time");
+  const uid = "test-user";
+  await pool.query(`DELETE FROM races WHERE user_id = $1`, [uid]);
+  const today = todayInTimeZone(await getUserTimezone(uid));
+  await createRace(uid, { raceDate: addUTC(today, 90), priority: "A", distance: 42.2, distanceUnit: "km" });
+  await createRace(uid, { raceDate: addUTC(today, 14), priority: "B", distance: 10, distanceUnit: "km" });
+  await createRace(uid, { raceDate: addUTC(today, 7), priority: "C", distance: 5, distanceUnit: "km" });
+
+  const cal = await getRaceCalendarForPlanning(uid);
+  assert.equal(cal.anchorRace?.priority, "A");
+  assert.equal(cal.currentBlock?.endDate, addUTC(today, 90), "block ends on the A");
+  assert.deepEqual(
+    cal.racesInBlock.map((x) => x.race.priority).sort(),
+    ["B", "C"],
+    "B + C are in the block",
+  );
+  assert.equal(
+    cal.racesInBlock.find((x) => x.race.priority === "B")?.prep.injectType,
+    "hard",
+  );
+  assert.equal(cal.conflictingAnchors.length, 0);
 });
 
 // Deleting the user row must wipe ALL of their data via ON DELETE CASCADE — the

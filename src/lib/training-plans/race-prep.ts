@@ -24,12 +24,18 @@ export type RacePrepPlan = {
   triggersLifecycleTransition: boolean;
 };
 
-export function racePrep(priority: RacePriority): RacePrepPlan {
+// taperWeeks defaults to the engine fallback (TAPER_WEEKS); callers that know the
+// A-race's distance-specific taper (Phase 2) pass it so the A taper window here
+// can't desync from what applyVolumeRamp actually builds.
+export function racePrep(
+  priority: RacePriority,
+  taperWeeks: number = TAPER_WEEKS,
+): RacePrepPlan {
   switch (priority) {
     case "A":
       return {
         injectType: "race",
-        taperLeadDays: TAPER_WEEKS * 7,
+        taperLeadDays: taperWeeks * 7,
         recoveryCostDays: 7,
         triggersRecovery: true,
         triggersLifecycleTransition: true,

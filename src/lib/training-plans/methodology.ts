@@ -1,4 +1,4 @@
-import type { TrainingConfiguration } from "@/lib/dashboard/user-settings";
+import type { Race, TrainingConfiguration } from "@/lib/dashboard/user-settings";
 import type { BookKey } from "@/lib/openai/config";
 
 // ---------------------------------------------------------------------------
@@ -219,6 +219,34 @@ export function methodologyFromTraining(
     distanceKm,
     surface: t.targetSurface,
     isRace: Boolean(t.raceDate),
+    gainPerKm,
+  });
+}
+
+/** Adapter: derive the methodology from a single race on the calendar (its own
+ * distance/surface/elevation — a B 10K-trail under a 100-mile A is routed on its
+ * own terms). */
+export function methodologyFromRace(race: Race): Methodology {
+  const distanceKm =
+    race.distance != null && race.distance > 0
+      ? race.distanceUnit === "mi"
+        ? race.distance * 1.609344
+        : race.distance
+      : null;
+  const elevM =
+    race.elevationGain == null
+      ? null
+      : race.elevationUnit === "ft"
+        ? race.elevationGain * 0.3048
+        : race.elevationGain;
+  const gainPerKm =
+    elevM != null && elevM > 0 && distanceKm != null && distanceKm > 0
+      ? elevM / distanceKm
+      : null;
+  return selectMethodology({
+    distanceKm,
+    surface: race.targetSurface,
+    isRace: true,
     gainPerKm,
   });
 }
