@@ -188,14 +188,14 @@ export default function OnboardingClient({
 
         {step === 0 ? (
           <div className="ob-body">
-            <h1>Your personal endurance coach, built for the tropics.</h1>
+            <h1>Your personal endurance coach.</h1>
             <p>
               We will build a training plan around your race goal, your schedule,
-              and the Southeast Asian heat. It takes about three minutes.
+              and how your training actually goes. It takes about three minutes.
             </p>
             <ul className="ob-benefits">
               <li>A plan adapted to your real training</li>
-              <li>Heat-aware pacing for Singapore and SEA</li>
+              <li>Pacing built from your own runs</li>
               <li>Coaching that adapts when life gets in the way</li>
             </ul>
             <button className="ob-primary" onClick={() => setStep(1)} type="button">
@@ -379,8 +379,8 @@ export default function OnboardingClient({
             <h1>Build my plan</h1>
             <p>
               We will create your plan from your goal
-              {isLinked ? " and your recent training" : ""}, with heat-aware
-              pacing. You can adjust anything afterwards.
+              {isLinked ? " and your recent training" : ""}. You can adjust
+              anything afterwards.
             </p>
             <button
               className="ob-primary"

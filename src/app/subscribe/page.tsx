@@ -43,8 +43,8 @@ export default async function SubscribePage() {
             : "Subscribe to keep training"}
         </h1>
         <p className="pay-sub">
-          Keep your adaptive, heat-aware coaching going — your plan, weekly
-          re-planning, post-run feedback, and coach chat.
+          Keep your adaptive coaching going — your plan, weekly re-planning,
+          post-run feedback, and coach chat.
         </p>
 
         <div className="pay-price">
@@ -53,7 +53,7 @@ export default async function SubscribePage() {
         </div>
         <ul className="pay-list">
           <li>A plan built on your real training</li>
-          <li>Heat-aware pacing for Southeast Asia</li>
+          <li>Pacing built from your own runs</li>
           <li>Coaching that adapts when life gets in the way</li>
           <li>Cancel anytime</li>
         </ul>

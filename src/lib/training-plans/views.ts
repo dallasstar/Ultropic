@@ -139,17 +139,6 @@ function typeLabel(type: string | null) {
   return type.charAt(0).toUpperCase() + type.slice(1);
 }
 
-function heatNoteFor(type: string | null) {
-  // SEA coaching default until live weather lands: outdoor running sessions
-  // are best run before the morning heat. Not a live temperature reading.
-  if (type && RUNNING_TYPES.has(type)) {
-    return type === "long" || type === "tempo" || type === "threshold"
-      ? "Beat the heat — start before 7:30am"
-      : "Heat-aware — easier before 8am";
-  }
-  return null;
-}
-
 async function fetchActivityStats(ids: string[]) {
   const map = new Map<string, CompletedStats>();
   if (ids.length === 0) {
@@ -231,13 +220,10 @@ function buildWorkoutView(
       ? stripCitations(workout.coachRationale)
       : null,
     status: workout.status,
-    heatNote: heat?.note ?? heatNoteFor(workout.workoutType),
-    heatLevel:
-      heat && heat.level !== "none"
-        ? heat.level
-        : heatNoteFor(workout.workoutType)
-          ? "moderate"
-          : null,
+    // Live forecast only — a factual temperature when it's genuinely warm, no
+    // canned "run before the heat" note.
+    heatNote: heat?.note ?? null,
+    heatLevel: heat && heat.level !== "none" ? heat.level : null,
     heatShort: heat?.short ?? null,
     heatPaceAdjustSecPerKm: heat?.paceAdjustSecPerKm ?? null,
     coachFeedback: workout.coachFeedback

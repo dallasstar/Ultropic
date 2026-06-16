@@ -68,9 +68,9 @@ function TodayCardMock() {
     <div className="pm-today" aria-hidden="true">
       <div className="pm-today-tag">TODAY · TEMPO</div>
       <div className="pm-today-title">5 km tempo + strides</div>
-      <div className="pm-today-sub">Out before the heat — 5:10–5:20/km on the tempo block</div>
+      <div className="pm-today-sub">5:10–5:20/km on the tempo block, easy on either side</div>
       <div className="pm-today-badges">
-        <span className="pm-badge heat">🌡 31°C · run before 8am</span>
+        <span className="pm-badge heat">🌡 31°C</span>
         <span className="pm-badge zone">Zone 3</span>
       </div>
       <div className="pm-today-btn">Mark complete</div>

@@ -50,9 +50,9 @@ export default function OpengraphImage() {
           <div style={{ fontSize: 56 }}>Ultropic</div>
         </div>
         <div style={{ display: "flex", flexDirection: "column" }}>
-          <div style={{ fontSize: 62 }}>Train smarter in the heat.</div>
+          <div style={{ fontSize: 62 }}>Train smarter, not just harder.</div>
           <div style={{ fontSize: 28, marginTop: 14, color: "#FFE3C9" }}>
-            AI running coach for Southeast Asia · built for the tropics
+            AI running coach for Southeast Asia · built on your real runs
           </div>
         </div>
       </div>

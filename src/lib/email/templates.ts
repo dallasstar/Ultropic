@@ -54,7 +54,7 @@ export function welcomeEmail(o: { name: string | null; appUrl: string }): Email 
       preview: "Your free trial is on. Let's build your first week.",
       heading: `Welcome, ${firstName(o.name)} 👋`,
       bodyHtml:
-        p("Your <strong>14-day free trial</strong> is live. Ultropic will build an adaptive, heat-aware plan around your goal race and write it to your calendar.") +
+        p("Your <strong>14-day free trial</strong> is live. Ultropic will build an adaptive plan around your goal race and write it to your calendar.") +
         p("Open today's session to get started — and check back through the week as your plan adapts to how your runs actually go.") +
         p(`<span style="color:${MUTED};font-size:13px;">After your trial it's SGD 20/month. Cancel anytime.</span>`),
       ctaLabel: "Open today's plan",
@@ -113,7 +113,7 @@ export function trialEndedEmail(o: {
       preview: "Subscribe to resume your coaching. Your plan is safe.",
       heading: "Your free trial has ended",
       bodyHtml:
-        p("Your training plan is safe — subscribe to pick up right where you left off, with coaching that keeps adapting to your runs and the heat.") +
+        p("Your training plan is safe — subscribe to pick up right where you left off, with coaching that keeps adapting to your runs.") +
         p("<strong>SGD 20/month.</strong> Cancel anytime."),
       ctaLabel: "Subscribe — SGD 20/month",
       ctaHref: `${o.appUrl}/subscribe`,

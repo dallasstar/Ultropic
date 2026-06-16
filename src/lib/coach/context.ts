@@ -105,7 +105,7 @@ export async function buildCoachContext(userId: string): Promise<string> {
   const lines: string[] = [];
 
   lines.push(
-    `Athlete: ${profile?.name ?? "the runner"} (based in Singapore / Southeast Asia, trains in heat and humidity).`,
+    `Athlete: ${profile?.name ?? "the runner"} (based in Singapore / Southeast Asia).`,
   );
 
   if (config?.raceDate) {

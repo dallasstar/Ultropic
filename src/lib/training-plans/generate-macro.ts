@@ -461,9 +461,12 @@ async function generateMacroWeeks(opts: {
   const macroElevationField = isVert
     ? "target_elevation_gain_m (metres of ascent)"
     : "target_elevation_gain_m (null — this is a flat goal)";
-  const macroHeatLine = isVert
-    ? "Account for Singapore/SEA heat and humidity in load and emphasis, and note that big vertical is hard to find locally (hill repeats, stairs, or treadmill incline may be needed)."
-    : "Account for Singapore/SEA heat and humidity in load and emphasis.";
+  // No generic "account for the heat" line — the heat is a constant here, so a
+  // daily heat warning is noise, not coaching. Keep only the actionable local
+  // note: vertical is genuinely hard to find, so hilly goals need a how-to.
+  const macroLocalNote = isVert
+    ? "Vertical is hard to find locally — build the climbing with hill repeats, stairs, or treadmill incline."
+    : null;
 
   const currentVolumeLine =
     currentWeeklyKm != null
@@ -479,7 +482,7 @@ async function generateMacroWeeks(opts: {
     `Periodization: build aerobic base first, then progressive build blocks with periodic recovery weeks, peak a few weeks out, then a ${effectiveTaperWeeks}-week taper into race week — follow the methodology above for the emphasis of each phase. The exact weekly volume, long run, and taper length are computed for you; author phase labels, focus, and coach_note to match.`,
     "The weekly volume backbone (target_km) and long run are set deterministically from the race distance and the athlete's stated ambition, ramping safely (~10%/week) from their current volume and peaking well above the race distance — author your phase labels, focus, and coach_note to match a build of that scale (do not down-scale the plan to the athlete's current low mileage). Still provide target_km/long_run_km values consistent with this build.",
     macroElevationLine,
-    macroHeatLine,
+    ...(macroLocalNote ? [macroLocalNote] : []),
     `For each week give: phase, target_km (total), long_run_km, ${macroElevationField}, a short focus (the week's key session/emphasis), and a one-sentence coach_note.`,
     "Return JSON matching the schema. No markdown.",
   ];
@@ -493,7 +496,7 @@ async function generateMacroWeeks(opts: {
     `On the peak week of each cycle (phase "peak"), set the focus to an OPTIONAL time trial / test of the athlete's ${priorityLabel} target distance at goal effort — a self-checkpoint, not a race. Make clear in the focus/coach_note that it is optional.`,
     "The weekly volume backbone (target_km) and long run are set deterministically from the priority distance and the athlete's ambition, ramping safely (~10%/week) from their current volume to a sustainable peak, then holding with periodic recovery weeks — author your phase labels, focus, and coach_note to match that structure (do not down-scale to the athlete's current low mileage).",
     macroElevationLine,
-    "Account for Singapore/SEA heat and humidity in load and emphasis.",
+    ...(macroLocalNote ? [macroLocalNote] : []),
     `For each week give: phase, target_km (total), long_run_km, ${macroElevationField}, a short focus (the week's key session/emphasis), and a one-sentence coach_note.`,
     "Return JSON matching the schema. No markdown.",
   ];

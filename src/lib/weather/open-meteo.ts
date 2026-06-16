@@ -84,9 +84,11 @@ export type HeatInfo = {
 };
 
 /**
- * Turn a day's forecast into a coaching heat note + pace adjustment.
- * Uses feels-like (which accounts for humidity) — the number that matters in
- * the tropics. Returns null for non-running sessions or when no data.
+ * Turn a day's forecast into a FACTUAL heat readout. Uses feels-like (which
+ * accounts for humidity). Deliberately no "run before 7:30am" guidance — the
+ * athlete decides when they run; we just surface the day's temperature so it's
+ * visible. Only returns a value when it's genuinely warm (≥29°C feels-like), so
+ * the badge isn't noise on a mild day. Null for non-running sessions / no data.
  */
 export function assessHeat(
   day: DayHeat | undefined,
@@ -96,36 +98,15 @@ export function assessHeat(
     return null;
   }
   const feels = day.feelsMaxC ?? day.tempMaxC;
-  if (feels === null) {
+  if (feels === null || feels < 29) {
     return null;
   }
   const feelsR = Math.round(feels);
   const tempR = day.tempMaxC !== null ? Math.round(day.tempMaxC) : feelsR;
-  const short = `${tempR}°C`;
-
-  if (feels >= 33) {
-    return {
-      level: "high",
-      paceAdjustSecPerKm: 20,
-      short,
-      note: `${tempR}°C · feels ${feelsR}°C · run before 7:30am`,
-    };
-  }
-  if (feels >= 29) {
-    return {
-      level: "moderate",
-      paceAdjustSecPerKm: 12,
-      short,
-      note: `${tempR}°C · feels ${feelsR}°C · run before 8am`,
-    };
-  }
-  if (feels >= 25) {
-    return {
-      level: "moderate",
-      paceAdjustSecPerKm: 6,
-      short,
-      note: `${tempR}°C · ease off in the heat`,
-    };
-  }
-  return null;
+  return {
+    level: feels >= 33 ? "high" : "moderate",
+    paceAdjustSecPerKm: feels >= 33 ? 20 : 12,
+    short: `${tempR}°C`,
+    note: `${tempR}°C · feels ${feelsR}°C`,
+  };
 }

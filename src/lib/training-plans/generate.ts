@@ -572,7 +572,7 @@ export async function generateWindowWorkouts(values: {
       "CRITICAL — expand every repeated set into ONE segment PER rep AND one segment per recovery; never collapse reps into a single block. For example '5x20s strides with 60s jog recovery' MUST become ten segments: Stride/20s, Easy jog/60s, repeated five times. Keep the repeated segments identical (same label, duration, and paces) so they form a clean repeat on the watch with each rep and recovery as its own step.",
       "Hill repeat work intervals must be 8 minutes or shorter — Singapore's longest continuous climb (the paved Bukit Timah summit road, ~1.2 km) takes about that long. For more hill volume prescribe more reps, never longer ones.",
       "Express all paces as min/km strings like \"6:15\" (M:SS). For non-running segments (e.g. mobility, rest) set the segment paces to null. For rest days use type \"rest\", planned_distance_km 0, null workout paces, null HR zone, and an empty or minimal structure.",
-      "target_hr_zone is 1-5. Account for Singapore/SEA heat and humidity. Do not include markdown citations or footnotes.",
+      "target_hr_zone is 1-5. Do not include markdown citations or footnotes.",
     ].join("\n"),
     input: [
       {
