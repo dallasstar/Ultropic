@@ -62,9 +62,11 @@ export default function TodayClient({ view }: { view: TodayView }) {
   const rest = view.today ? view.upcoming : view.upcoming.slice(1);
   const building =
     view.planStatus === "queued" || view.planStatus === "generating";
-  const failed =
-    view.planStatus === "generation_failed" ||
-    view.planStatus === "push_failed";
+  // Only a real generation failure shows the "we hit a snag" retry state.
+  // push_failed means the plan IS built (just not on the watch yet), so it never
+  // belongs here — the workout renders normally and the device nudge handles
+  // connecting the watch.
+  const failed = view.planStatus === "generation_failed";
 
   // While generating, poll so the plan appears (or flips to a failed state)
   // without the user having to refresh manually.
