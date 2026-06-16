@@ -40,8 +40,10 @@ export default function DeviceConnectModal({
 
   const oauthHref = OAUTH_HREFS[returnPath];
 
-  // The numbered steps, built in order. A connected athlete skips sign-up and
-  // the remaining steps renumber themselves (1, 2 instead of 2, 3).
+  // The numbered steps. A NOT-yet-connected runner sees the full chain (account
+  // → watch → authorise Ultropic). An ALREADY-connected runner has authorised
+  // Ultropic for good, so we never re-offer that — they only ever need the watch
+  // step (to start data flowing, or to add a new watch). There is no "reconnect".
   const steps: { title: string; help: string; action: React.ReactNode }[] = [];
 
   if (!alreadyConnected) {
@@ -76,15 +78,17 @@ export default function DeviceConnectModal({
     ),
   });
 
-  steps.push({
-    title: alreadyConnected ? "Reconnect to Ultropic" : "Link it to Ultropic",
-    help: "Authorise Ultropic to read your runs. Last step — your workouts and history sync automatically after this.",
-    action: (
-      <a className="ob-modal-go dc-stepgo" href={oauthHref}>
-        {alreadyConnected ? "Reconnect" : "Connect"}
-      </a>
-    ),
-  });
+  if (!alreadyConnected) {
+    steps.push({
+      title: "Link it to Ultropic",
+      help: "Authorise Ultropic to read your runs. Last step — your workouts and history sync automatically after this.",
+      action: (
+        <a className="ob-modal-go dc-stepgo" href={oauthHref}>
+          Connect
+        </a>
+      ),
+    });
+  }
 
   return (
     <div className="ob-modal-overlay" onClick={onClose}>
@@ -109,7 +113,7 @@ export default function DeviceConnectModal({
           {waitingForRuns
             ? "You're connected — let's get your runs coming through."
             : alreadyConnected
-              ? "Your watch is linked — here's how to manage it."
+              ? "You're all set. Switched watches? Here's how to add a new one."
               : "Three quick steps to sync your runs to Ultropic."}
         </p>
 

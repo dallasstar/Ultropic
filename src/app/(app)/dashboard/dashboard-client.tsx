@@ -416,39 +416,39 @@ export default function DashboardClient({
           <div className="conn-flow wait">
             <p>
               We haven’t seen any runs come in yet. They’ll appear here
-              automatically after your next run. If you’ve already run, finish
-              setting up your watch and tap Check for runs.
+              automatically after your next run. If you’ve already run,
+              double-check your watch is set up to send your runs.
             </p>
-            <button
-              className="btn ghost sm"
-              disabled={checkingRuns}
-              onClick={() => void checkForRuns()}
-              type="button"
-            >
-              {checkingRuns ? "Checking…" : "Check for runs"}
-            </button>
+            <div className="conn-flow-actions">
+              <button
+                className="btn ghost sm"
+                disabled={checkingRuns}
+                onClick={() => void checkForRuns()}
+                type="button"
+              >
+                {checkingRuns ? "Checking…" : "Check for runs"}
+              </button>
+              <button
+                className="btn ghost sm"
+                onClick={() => setDeviceModalOpen(true)}
+                type="button"
+              >
+                Show me how
+              </button>
+            </div>
           </div>
         ) : null}
 
         <div className="btnrow">
           {connection.linked ? (
-            <>
-              <button
-                className="btn ghost"
-                onClick={() => setDeviceModalOpen(true)}
-                type="button"
-              >
-                {runsSeen ? "Reconnect" : "Set up my watch"}
-              </button>
-              <button
-                className="btn danger"
-                disabled={unlinking}
-                onClick={() => void handleUnlink()}
-                type="button"
-              >
-                {unlinking ? "Disconnecting…" : "Disconnect"}
-              </button>
-            </>
+            <button
+              className="btn danger"
+              disabled={unlinking}
+              onClick={() => void handleUnlink()}
+              type="button"
+            >
+              {unlinking ? "Disconnecting…" : "Disconnect"}
+            </button>
           ) : (
             <button
               className="btn primary"

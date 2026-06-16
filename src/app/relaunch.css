@@ -1002,6 +1002,11 @@
 .settings-view .conn-flow.wait p {
   margin: 0 0 9px;
 }
+.settings-view .conn-flow-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
 .settings-view .note {
   background: var(--u-surface);
   border-radius: 9px;
