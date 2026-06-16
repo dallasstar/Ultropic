@@ -2,9 +2,16 @@
 // can't pull ultra chunks (inter-book bleed is impossible by construction).
 export type BookKey = "koop" | "pfitzingerAM" | "pfitzingerFRR";
 
+// The four LLM surfaces. Each can run a different model (e.g. a stronger model
+// for the runner-facing window detailer, mini for the rest) via OPENAI_MODEL_*,
+// each defaulting to the shared OPENAI_TRAINING_PLAN_MODEL.
+export type ModelSurface = "macro" | "window" | "feedback" | "coach";
+
 export type OpenAIConfig = {
   apiKey: string;
+  // The shared default model (back-compat). Per-surface models live in `models`.
   trainingPlanModel: string;
+  models: Record<ModelSurface, string>;
   // Legacy single store (today: Koop). Retained as the fallback every per-book
   // key resolves to until its dedicated store is provisioned — so this ships
   // DARK: behaviour is unchanged until the OPENAI_VS_* env vars are set.
@@ -20,10 +27,17 @@ export function getOpenAIConfig(): OpenAIConfig | null {
   }
 
   const legacy = process.env.OPENAI_BOOK_VECTOR_STORE_ID ?? null;
+  const baseModel = process.env.OPENAI_TRAINING_PLAN_MODEL ?? "gpt-5.4-mini";
 
   return {
     apiKey,
-    trainingPlanModel: process.env.OPENAI_TRAINING_PLAN_MODEL ?? "gpt-5.4-mini",
+    trainingPlanModel: baseModel,
+    models: {
+      macro: process.env.OPENAI_MODEL_MACRO ?? baseModel,
+      window: process.env.OPENAI_MODEL_WINDOW ?? baseModel,
+      feedback: process.env.OPENAI_MODEL_FEEDBACK ?? baseModel,
+      coach: process.env.OPENAI_MODEL_COACH ?? baseModel,
+    },
     bookVectorStoreId: legacy,
     bookVectorStores: {
       koop: process.env.OPENAI_VS_KOOP ?? legacy,

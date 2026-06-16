@@ -167,7 +167,7 @@ export async function POST(request: Request) {
   const instructions = workoutContext
     ? `${COACH_INSTRUCTIONS}\n\nAthlete context:\n${context}\n\n${workoutContext}`
     : `${COACH_INSTRUCTIONS}\n\nAthlete context:\n${context}`;
-  const model = config.trainingPlanModel;
+  const model = config.models.coach;
 
   const encoder = new TextEncoder();
   const body$ = new ReadableStream<Uint8Array>({

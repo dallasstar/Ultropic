@@ -534,7 +534,7 @@ export async function generateWindowWorkouts(values: {
     : null;
 
   const response = await openai.responses.create({
-    model: config.trainingPlanModel,
+    model: config.models.window,
     instructions: [
       "You are Ultropic, a direct, practical running coach.",
       "Generate the requested window of daily running workouts using the file_search tool for coaching context.",

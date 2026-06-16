@@ -678,10 +678,12 @@ test("selectMethodology — distance × surface routing", async () => {
 
 test("resolveVectorStore — fallback + dedup", async () => {
   const { resolveVectorStore } = await import("@/lib/openai/config");
+  const models = { macro: "m", window: "m", feedback: "m", coach: "m" };
   // AM/FRR not provisioned → both fall back to the legacy Koop store.
   const cfg = {
     apiKey: "k",
     trainingPlanModel: "m",
+    models,
     bookVectorStoreId: "vs_legacy_koop",
     bookVectorStores: {
       koop: "vs_legacy_koop",
@@ -700,6 +702,50 @@ test("resolveVectorStore — fallback + dedup", async () => {
   // No stores at all → empty (caller degrades to no retrieval).
   const cfg3 = { ...cfg, bookVectorStoreId: null, bookVectorStores: { koop: null, pfitzingerAM: null, pfitzingerFRR: null } };
   assert.deepEqual(resolveVectorStore(cfg3, ["pfitzingerFRR"]), []);
+});
+
+test("per-surface model config — shared default + overrides", async () => {
+  const { getOpenAIConfig } = await import("@/lib/openai/config");
+  const KEYS = [
+    "OPENAI_API_KEY",
+    "OPENAI_TRAINING_PLAN_MODEL",
+    "OPENAI_MODEL_MACRO",
+    "OPENAI_MODEL_WINDOW",
+    "OPENAI_MODEL_FEEDBACK",
+    "OPENAI_MODEL_COACH",
+  ];
+  const saved = Object.fromEntries(KEYS.map((k) => [k, process.env[k]]));
+  try {
+    for (const k of KEYS) delete process.env[k];
+    process.env.OPENAI_API_KEY = "x";
+
+    // No model envs → every surface gets the built-in default.
+    const c1 = getOpenAIConfig();
+    assert.ok(c1, "config present when OPENAI_API_KEY set");
+    assert.equal(c1.models.macro, "gpt-5.4-mini");
+    assert.equal(c1.models.window, "gpt-5.4-mini");
+    assert.equal(c1.models.coach, "gpt-5.4-mini");
+
+    // Shared override applies to all surfaces.
+    process.env.OPENAI_TRAINING_PLAN_MODEL = "shared";
+    const c2 = getOpenAIConfig();
+    assert.ok(c2);
+    assert.equal(c2.models.macro, "shared");
+    assert.equal(c2.models.feedback, "shared");
+
+    // A per-surface override beats the shared one, others stay shared.
+    process.env.OPENAI_MODEL_WINDOW = "big";
+    const c3 = getOpenAIConfig();
+    assert.ok(c3);
+    assert.equal(c3.models.window, "big", "window upgraded");
+    assert.equal(c3.models.macro, "shared", "macro still shared");
+    assert.equal(c3.trainingPlanModel, "shared", "back-compat field = base");
+  } finally {
+    for (const k of KEYS) {
+      if (saved[k] === undefined) delete process.env[k];
+      else process.env[k] = saved[k];
+    }
+  }
 });
 
 // The taper length now flows from the methodology into the deterministic ramp.

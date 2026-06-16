@@ -209,7 +209,7 @@ async function generatePendingFeedbackLocked(
       if (!session) continue;
 
       const response = await openai.responses.create({
-        model: config.trainingPlanModel,
+        model: config.models.feedback,
         instructions: [
           "You are Ultropic, a direct, warm running coach giving feedback after a run.",
           "Use the file_search tool for coaching context, but never mention sources, documents, retrieval, or citations.",

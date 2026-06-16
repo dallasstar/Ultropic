@@ -513,7 +513,7 @@ async function generateMacroWeeks(opts: {
   ];
 
   const response = await openai.responses.create({
-    model: config.trainingPlanModel,
+    model: config.models.macro,
     instructions: (hasRace ? raceInstructions : generalInstructions).join("\n"),
     input: [
       {
