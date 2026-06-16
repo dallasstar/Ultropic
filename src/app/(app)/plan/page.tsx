@@ -69,7 +69,7 @@ export default async function PlanPage() {
           {isRacePlan
             ? `${total} weeks to race day. `
             : "Your continuous training block. "}
-          Ultropic publishes the next two weeks to Intervals.icu and adapts the
+          Ultropic publishes the next two weeks to your watch and adapts the
           rest as you go.
         </p>
       </header>

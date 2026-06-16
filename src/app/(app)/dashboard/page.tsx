@@ -19,16 +19,17 @@ import DashboardClient, {
 } from "./dashboard-client";
 
 const CONNECTION_MESSAGES: Record<string, string> = {
-  linked: "Your Intervals.icu account is now linked.",
+  linked: "Your watch is now connected.",
   linked_limited:
-    "Your Intervals.icu account is linked. Automatic token refresh was not granted, so you may need to relink later.",
-  access_denied: "Intervals.icu access was not granted.",
+    "Your watch is connected. Automatic reconnection wasn't granted, so you may need to reconnect later.",
+  access_denied: "Watch connection was not granted.",
+  // Admin-facing: only appears when the environment's OAuth isn't configured.
   intervals_not_configured:
     "Intervals.icu OAuth is not configured on this environment yet.",
-  invalid_state: "The OAuth request expired or was invalid. Please try again.",
-  missing_code: "Intervals.icu did not return an authorization code.",
-  link_failed: "We could not complete the Intervals.icu link. Please try again.",
-  oauth_failed: "Intervals.icu returned an OAuth error.",
+  invalid_state: "The connection request expired or was invalid. Please try again.",
+  missing_code: "The connection didn't complete. Please try again.",
+  link_failed: "We couldn't finish connecting your watch. Please try again.",
+  oauth_failed: "The connection returned an error. Please try again.",
 };
 
 function formatRaceTime(totalMinutes: number | null | undefined) {
@@ -65,7 +66,7 @@ function getConnectionMessage(params: { success?: string; error?: string }) {
       type: "error" as const,
       text:
         CONNECTION_MESSAGES[params.error] ??
-        "Something went wrong while connecting Intervals.icu.",
+        "Something went wrong while connecting your watch.",
     };
   }
   return null;

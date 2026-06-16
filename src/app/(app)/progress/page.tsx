@@ -153,7 +153,7 @@ export default async function ProgressPage() {
           </div>
         ) : (
           <p className="empty">
-            Sync your Intervals.icu history (Settings → Sync now) to see your
+            Sync your watch history (Settings → Sync now) to see your
             fitness trend.
           </p>
         )}

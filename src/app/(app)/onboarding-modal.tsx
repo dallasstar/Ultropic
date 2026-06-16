@@ -138,7 +138,7 @@ export default function OnboardingModal({
     }
   }
 
-  const deviceTag = <span className="ob-fromdevice">from intervals.icu</span>;
+  const deviceTag = <span className="ob-fromdevice">from your watch</span>;
 
   return (
     <div className="ob-modal-overlay" onClick={onClose}>

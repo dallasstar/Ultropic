@@ -7,7 +7,7 @@ export const metadata: Metadata = {
   metadataBase: new URL("https://ultropic.com"),
   title: "Ultropic — AI running coach for Southeast Asia",
   description:
-    "Connect Intervals.icu and get a heat-aware training plan that reads your real training and adapts as you go. Built for runners in Singapore and Southeast Asia.",
+    "Connect your running watch and get a heat-aware training plan that reads your real training and adapts as you go. Built for runners in Singapore and Southeast Asia.",
   openGraph: {
     title: "Ultropic — Train smarter in the heat",
     description:

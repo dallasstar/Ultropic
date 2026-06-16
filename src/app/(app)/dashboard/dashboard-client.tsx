@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 
 import { authClient } from "@/lib/auth-client";
 import type { Entitlement } from "@/lib/billing/entitlement";
+import DeviceConnectModal from "@/app/(app)/device-connect-modal";
 import OnboardingModal, {
   type OnboardingInitial,
 } from "@/app/(app)/onboarding-modal";
@@ -133,7 +134,7 @@ function relativeTime(iso: string | null) {
 function planStatusLine(plan: NonNullable<PlanStatusView>) {
   switch (plan.status) {
     case "pushed":
-      return "Plan synced to Intervals.icu";
+      return "Plan synced to your watch";
     case "push_failed":
       return "Plan saved, sync needs attention";
     case "generation_failed":
@@ -183,6 +184,7 @@ export default function DashboardClient({
   const [resetting, setResetting] = useState(false);
   const [resetMsg, setResetMsg] = useState("");
   const [editGoalsOpen, setEditGoalsOpen] = useState(false);
+  const [deviceModalOpen, setDeviceModalOpen] = useState(false);
 
   async function handleResetAccount() {
     const ok = window.confirm(
@@ -318,14 +320,14 @@ export default function DashboardClient({
     setConnectionMessage(null);
     try {
       const res = await fetch("/api/integrations/intervals", { method: "DELETE" });
-      if (!res.ok) throw new Error("Could not unlink your Intervals.icu account.");
+      if (!res.ok) throw new Error("Could not disconnect your watch.");
       setConnection({ linked: false });
-      // Clear any device-nudge snooze so the "connect your device" prompt
+      // Clear any device-nudge snooze so the "connect your watch" prompt
       // returns immediately rather than honouring an old 3-day snooze.
       window.localStorage.removeItem("ultropic-device-nudge-dismissed");
       setConnectionMessage({
         type: "success",
-        text: "Your Intervals.icu account has been unlinked.",
+        text: "Your watch has been disconnected.",
       });
     } catch (e) {
       setConnectionMessage({
@@ -355,17 +357,19 @@ export default function DashboardClient({
           </p>
         ) : null}
         <p className="line">
-          <strong>Intervals.icu:</strong>{" "}
-          {connection.linked
-            ? `Connected as athlete ${connection.athleteId}`
-            : "Not connected"}
+          <strong>Your watch:</strong>{" "}
+          {connection.linked ? "Connected" : "Not connected"}
         </p>
         <div className="btnrow">
           {connection.linked ? (
             <>
-              <a className="btn ghost" href="/api/integrations/intervals/connect">
-                Relink
-              </a>
+              <button
+                className="btn ghost"
+                onClick={() => setDeviceModalOpen(true)}
+                type="button"
+              >
+                Reconnect
+              </button>
               <button
                 className="btn danger"
                 disabled={unlinking}
@@ -376,9 +380,13 @@ export default function DashboardClient({
               </button>
             </>
           ) : (
-            <a className="btn primary" href="/api/integrations/intervals/connect">
-              Link Intervals.icu account
-            </a>
+            <button
+              className="btn primary"
+              onClick={() => setDeviceModalOpen(true)}
+              type="button"
+            >
+              Connect your watch
+            </button>
           )}
         </div>
         {connection.linked ? (
@@ -562,6 +570,15 @@ export default function DashboardClient({
           onClose={() => setEditGoalsOpen(false)}
           open
           title="Edit your goals"
+        />
+      ) : null}
+
+      {deviceModalOpen ? (
+        <DeviceConnectModal
+          open
+          onClose={() => setDeviceModalOpen(false)}
+          alreadyConnected={connection.linked}
+          returnPath="settings"
         />
       ) : null}
     </div>

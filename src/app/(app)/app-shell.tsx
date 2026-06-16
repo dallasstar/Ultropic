@@ -11,6 +11,7 @@ import type { RaceInfo } from "@/lib/training-plans/views";
 
 import CoachPanel from "./coach-panel";
 import { CoachPanelProvider, type Msg } from "./coach-panel-context";
+import DeviceConnectModal from "./device-connect-modal";
 import DeviceNudge from "./device-nudge";
 import OnboardingModal from "./onboarding-modal";
 import OnboardingNudge from "./onboarding-nudge";
@@ -81,6 +82,7 @@ export default function AppShell({
   const [moreOpen, setMoreOpen] = useState(false);
   const [upgrading, setUpgrading] = useState(false);
   const [surveyOpen, setSurveyOpen] = useState(false);
+  const [deviceModalOpen, setDeviceModalOpen] = useState(false);
   const closeMore = () => setMoreOpen(false);
 
   async function handleUpgrade() {
@@ -186,7 +188,10 @@ export default function AppShell({
           show={!onboardingCompleted}
           onStart={() => setSurveyOpen(true)}
         />
-        <DeviceNudge show={onboardingCompleted && !intervalsConnected} />
+        <DeviceNudge
+          show={onboardingCompleted && !intervalsConnected}
+          onConnect={() => setDeviceModalOpen(true)}
+        />
         {showTrialBanner ? (
           <div className={trialUrgent ? "trial-banner urgent" : "trial-banner"}>
             <span className="trial-msg">
@@ -290,6 +295,15 @@ export default function AppShell({
           open
           onClose={() => setSurveyOpen(false)}
           intervalsConnected={intervalsConnected}
+        />
+      ) : null}
+
+      {deviceModalOpen ? (
+        <DeviceConnectModal
+          open
+          onClose={() => setDeviceModalOpen(false)}
+          alreadyConnected={intervalsConnected}
+          returnPath="onboarding"
         />
       ) : null}
 

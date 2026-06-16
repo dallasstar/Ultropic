@@ -249,7 +249,7 @@ export default function LoginClient({
             <p className="note price">Free for 14 days — no credit card required</p>
             <p className="note">Then SGD 20/month · cancel anytime</p>
             <p className="note">
-              Works with Intervals.icu · your data stays private
+              Syncs with your running watch · your data stays private
             </p>
           </div>
           <Link className="authalt" href="/">

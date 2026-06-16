@@ -2782,6 +2782,72 @@
   opacity: 0.7;
 }
 
+/* ============== Device-connect modal: numbered steps ============== */
+.dc-banner {
+  background: var(--u-teal-bg);
+  border: 0.5px solid var(--u-teal-border);
+  border-radius: 9px;
+  color: var(--u-teal);
+  font-size: 13px;
+  font-weight: 500;
+  margin: 0 0 16px;
+  padding: 9px 12px;
+}
+.dc-steps {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  list-style: none;
+  margin: 0 0 18px;
+  padding: 0;
+}
+.dc-step {
+  display: flex;
+  gap: 12px;
+}
+.dc-stepnum {
+  align-items: center;
+  background: var(--u-teal);
+  border-radius: 999px;
+  color: #fff;
+  display: flex;
+  flex: 0 0 auto;
+  font-size: 12.5px;
+  font-weight: 600;
+  height: 24px;
+  justify-content: center;
+  width: 24px;
+}
+.dc-stepbody {
+  flex: 1;
+  min-width: 0;
+}
+.dc-steptitle {
+  color: var(--u-t1);
+  font-size: 14px;
+  font-weight: 500;
+}
+.dc-stephelp {
+  color: var(--u-t2);
+  font-size: 12.5px;
+  line-height: 1.45;
+  margin: 3px 0 9px;
+}
+.dc-steplink {
+  color: var(--u-teal);
+  font-size: 13px;
+  font-weight: 500;
+  text-decoration: none;
+}
+.dc-steplink:hover {
+  text-decoration: underline;
+}
+.dc-stepgo {
+  display: inline-block;
+  margin-left: 0;
+  text-decoration: none;
+}
+
 /* ===================== Billing: trial banner ===================== */
 .trial-banner {
   align-items: center;

@@ -3,6 +3,8 @@
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 
+import DeviceConnectModal from "@/app/(app)/device-connect-modal";
+
 export type OnboardingTraining = {
   goalsDescription: string;
   targetDistance: string;
@@ -74,6 +76,7 @@ export default function OnboardingClient({
   const [postalCode, setPostalCode] = useState(initialPostalCode);
   const [training, setTraining] = useState(initialTraining);
   const [isLinked] = useState(linked || justLinked);
+  const [deviceModalOpen, setDeviceModalOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
@@ -348,21 +351,22 @@ export default function OnboardingClient({
 
         {step === 3 ? (
           <div className="ob-body">
-            <h1>Connect your training data</h1>
+            <h1>Connect your watch</h1>
             <p>
-              Ultropic is a much smarter coach when it can see your real history.
-              Connect Intervals.icu to calibrate your plan and sync workouts to
-              your calendar.
+              Ultropic is a much smarter coach when it can see your real runs.
+              Connect your watch to calibrate your plan and sync workouts straight
+              to it.
             </p>
             {isLinked ? (
-              <p className="ob-linked">✓ Intervals.icu connected</p>
+              <p className="ob-linked">✓ Your watch is connected</p>
             ) : (
-              <a
-                className="ob-primary ob-link"
-                href="/api/integrations/intervals/connect?return=onboarding"
+              <button
+                className="ob-primary"
+                onClick={() => setDeviceModalOpen(true)}
+                type="button"
               >
-                Connect Intervals.icu
-              </a>
+                Connect your watch
+              </button>
             )}
             <button className="ob-skip" onClick={() => setStep(4)} type="button">
               {isLinked ? "Continue" : "Skip for now — I can connect later"}
@@ -427,6 +431,15 @@ export default function OnboardingClient({
           Your data stays private. You can adjust everything later.
         </p>
       </div>
+
+      {deviceModalOpen ? (
+        <DeviceConnectModal
+          open
+          onClose={() => setDeviceModalOpen(false)}
+          alreadyConnected={isLinked}
+          returnPath="onboarding"
+        />
+      ) : null}
     </main>
   );
 }

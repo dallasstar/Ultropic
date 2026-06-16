@@ -31,7 +31,7 @@ export default function SyncNowButton() {
       type="button"
       onClick={() => void onClick()}
       disabled={busy}
-      title="Pull your latest runs from Intervals.icu"
+      title="Pull your latest runs from your watch"
     >
       {busy ? "Syncing…" : "↻ Sync now"}
     </button>
