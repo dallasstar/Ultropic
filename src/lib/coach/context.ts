@@ -16,6 +16,8 @@ import { getActiveNoRunWindows } from "@/lib/dashboard/no-run-windows";
 import { classifyMissedRunDisposition } from "@/lib/coach/missed-run";
 import { todayInTimeZone } from "@/lib/time";
 import { getPlanWeeks } from "@/lib/training-plans/macro-store";
+import { computeFuelingTarget } from "@/lib/training-plans/fueling-targets";
+import { weeksToRace } from "@/lib/training-plans/views";
 import { buildAthleteHistorySummary } from "@/lib/training-plans/history-summary";
 import { computeRaceCalendarPlanning } from "@/lib/training-plans/race-calendar";
 import { getLatestTrainingPlanByUserId } from "@/lib/training-plans/store";
@@ -287,6 +289,32 @@ export async function buildCoachContext(userId: string): Promise<string> {
       "How the athlete has been feeling lately (from their own words — reference it, it makes them feel heard):",
       ...stateLines,
     );
+  }
+
+  // Race-day fuelling progression — so chat can speak to the gut-training target.
+  // In-run carbs/hour only; the dietitian boundary lives in COACH_INSTRUCTIONS.
+  if (config?.raceDate && config.targetDistance != null) {
+    const raceKm =
+      config.targetDistanceUnit === "mi"
+        ? config.targetDistance * 1.609344
+        : config.targetDistance;
+    const gutMem = memory.find((m) => m.key === "gut_tolerance_carbs_per_hour");
+    const gutN = gutMem ? Number.parseInt(gutMem.value, 10) : NaN;
+    const fueling = computeFuelingTarget({
+      raceDistanceKm: raceKm,
+      targetRaceTimeMinutes: config.targetRaceTimeMinutes,
+      weeksToRace: weeksToRace(config.raceDate, today),
+      methodologyIsUltra: (config.targetSurface ?? "").includes("trail"),
+      recentFuelingProse: recentState
+        .map((s) => (s.fueling == null ? "" : String(s.fueling)))
+        .filter(Boolean),
+      gutToleranceMemoryCarbsPerHour: Number.isFinite(gutN) ? gutN : null,
+    });
+    if (fueling && raceKm >= 25) {
+      lines.push(
+        `Race-day fuelling target: ~${fueling.carbsPerHourMin}–${fueling.carbsPerHourMax} g carbs/hour on long runs (gut training toward race day). In-run carbs/hour only — meal plans / supplements are a dietitian's job.`,
+      );
+    }
   }
 
   // No-run windows the athlete is in or heading into (travel / illness / injury).

@@ -20,6 +20,8 @@ import {
   renderWeekSessions,
 } from "@/lib/training-plans/workout-library";
 import { getActiveNoRunWindows } from "@/lib/dashboard/no-run-windows";
+import { getAthleteMemory, getRecentDailyState } from "@/lib/coach/agent";
+import { computeFuelingTarget } from "@/lib/training-plans/fueling-targets";
 
 const WORKOUT_TYPES = [
   "easy",
@@ -546,6 +548,15 @@ export async function generateWindowWorkouts(values: {
   historySummary?: string | null;
   phaseHint?: string | null;
   races?: Race[];
+  // Phase 7: race countdown + this week's macro targets (for course simulation
+  // framing + the long-run vert floor). Computed by the caller (detailWindow).
+  weeksToRace?: number | null;
+  macroWeek?: {
+    targetElevationGainM: number | null;
+    targetKm: number | null;
+    longRunKm: number | null;
+    phase: string | null;
+  } | null;
 }) {
   const config = requireOpenAIConfig();
   const { training, startDate, days } = values;
@@ -679,6 +690,51 @@ export async function generateWindowWorkouts(values: {
     ? `Supplemental (non-running) sessions: include ONE strength day and ONE body-maintenance day this week if there's room. STRENGTH — type "strength", prescribe EXACTLY: "${NONRUN_SESSIONS.strength.description}"; place it in the PM a few hours after a run and NEVER the day before a hard/quality session; leave distance, pace, and HR zone null. BODY-MAINTENANCE — type "mobility", prescribe EXACTLY: "${NONRUN_SESSIONS.mobility.description}" on an easy or rest day. Never invent new strength routines — use these. Non-running sessions carry an effort/RPE and a duration only — no pace, distance, HR zone, or elevation.${isFlexible ? " In flexible mode, frame these as optional too." : ""}`
     : null;
 
+  // Phase 7 — course simulation: FRAME the macro's already-computed weekly vert
+  // as a fraction of the race (the ramp OWNS the budget; the LLM only relates it).
+  const weeksToRace = values.weeksToRace ?? null;
+  const raceVertM = raceElevationMOf(training);
+  const weekVertM = values.macroWeek?.targetElevationGainM ?? null;
+  const courseSimLine =
+    isVert &&
+    weeksToRace != null &&
+    weeksToRace <= 6 &&
+    weekVertM != null &&
+    weekVertM > 0 &&
+    raceVertM != null &&
+    raceVertM > 0 &&
+    raceKm != null
+      ? `Race-specific now — about ${weeksToRace} week${weeksToRace === 1 ? "" : "s"} out. The race climbs ~${raceVertM} m over ${Math.round(raceKm)} km (~${(raceVertM / raceKm).toFixed(0)} m/km on ${training.targetSurface?.replaceAll("_", " ") ?? "its terrain"}). This week targets ${Math.round(weekVertM)} m of climbing — about ${Math.round((weekVertM / raceVertM) * 100)}% of the race total. Frame the LONG RUN as a course rehearsal carrying roughly two-thirds of that on the hilliest terrain available, and say so concretely (e.g. "about a third of race-day climbing"). Match the race's climb-rate and surface; in flat Singapore reach it with repeats on one hill, stairs, or treadmill incline. Run the climbs by EFFORT, and note real local terrain will differ from the race. Do NOT change the numeric climbing targets you were given — only relate them to the race.`
+      : null;
+
+  // Phase 7 — in-run fuelling as gut training (in-run carbs/hour ONLY; the
+  // dietitian boundary is enforced here + in the coach chat instructions).
+  const fuelingProse = (await getRecentDailyState(values.userId, 10))
+    .map((s) => (s.fueling == null ? "" : String(s.fueling)))
+    .filter(Boolean);
+  const gutMemory = (await getAthleteMemory(values.userId)).find(
+    (m) => m.key === "gut_tolerance_carbs_per_hour",
+  );
+  const gutToleranceCarbs = gutMemory ? Number.parseInt(gutMemory.value, 10) : NaN;
+  const fuelingTarget = isFlexible
+    ? null
+    : computeFuelingTarget({
+        raceDistanceKm: raceKm,
+        targetRaceTimeMinutes: training.targetRaceTimeMinutes,
+        weeksToRace,
+        methodologyIsUltra: methodology.surfaceMode !== "road",
+        recentFuelingProse: fuelingProse,
+        gutToleranceMemoryCarbsPerHour: Number.isFinite(gutToleranceCarbs)
+          ? gutToleranceCarbs
+          : null,
+      });
+  const fuelingActive =
+    fuelingTarget != null && raceKm != null && raceKm >= 25;
+  const windowFuelingLine =
+    fuelingActive && fuelingTarget
+      ? `In-run fuelling (gut training): on long or back-to-back runs of 90 min or more, prescribe ${fuelingTarget.carbsPerHourMin}–${fuelingTarget.carbsPerHourMax} g of carbohydrate per hour, starting ~${fuelingTarget.activateAfterMin} min in. ${fuelingTarget.note} Frame it as race-day practice using gels, sports drink, or real food generically. Do NOT specify brands, meal plans, pre-race meals, supplements, or any medical/GI nutrition — that is a dietitian's job.`
+      : null;
+
   const response = await openai.responses.create({
     model: config.models.window,
     instructions: [
@@ -693,8 +749,10 @@ export async function generateWindowWorkouts(values: {
       "If recent training history is provided, calibrate volume, pace, and intensity to it. Respect a safe weekly progression and do not prescribe more than the athlete's recent training supports.",
       "Create one calendar item for each date in the requested range. Include rest days as short recovery or mobility guidance.",
       "Keep descriptions concise but specific enough to execute. Prefer running-specific prescriptions, effort cues, terrain notes, and recovery instructions.",
+      courseSimLine,
       `For every workout also fill the structured fields: type, planned_distance_km, planned_duration_min, per-segment effort + rpe, target pace (where useful), target HR zone, ${windowElevationField}, a segment breakdown, and a one-sentence coach_rationale.`,
       windowEffortLine,
+      windowFuelingLine,
       "Prescribe intensity by EFFORT and duration by TIME. planned_duration_min and each segment's duration (duration_min or duration_sec) are the primary prescription; planned_distance_km is an informational estimate. Never make the runner chase a number on easy days.",
       "Break every running workout into a precise segment-by-segment structure (warm-up, work reps, recoveries, cool-down). Each segment MUST carry a duration and an effort + rpe. Where a pace target helps (runnable/flat ground, road quality work), express it as a TIGHT band with a 'no faster than' fast cap: put the FASTER bound (smaller m:ss) in target_pace_min_per_km and the slower bound in target_pace_max_per_km — e.g. min \"4:25\" max \"4:30\" — never a wide symmetric range the runner reads as 'aim for the middle' (that causes over-pacing). For easy/recovery/warm-up/cool-down segments the cap is the point: keep them genuinely easy.",
       "Durations: set duration_sec (integer seconds) whenever seconds matter — strides, short reps, and the recoveries between them (a 20-second stride is duration_sec 20, a 60-second jog is duration_sec 60); use duration_min for longer steps and set duration_sec to null there. Each segment needs at least one of the two.",
@@ -719,6 +777,9 @@ export async function generateWindowWorkouts(values: {
           bcRaceNote ?? "",
           timeTrialNote ?? "",
           raceBlock,
+          fuelingActive && fuelingTarget
+            ? `\nFuelling target this block: ${fuelingTarget.carbsPerHourMin}–${fuelingTarget.carbsPerHourMax} g carbs/h on long runs (gut training toward race day).`
+            : "",
           values.macroContext
             ? `\nThis window's weekly plan (from the overall periodization):\n${values.macroContext}`
             : "",
@@ -776,7 +837,12 @@ export async function generateWindowWorkouts(values: {
   // Terrain guardrail: a flat goal can't keep any fabricated climbing the model
   // slipped in. Runs after race injection so a genuinely hilly B/C race (exempt
   // by type) keeps its real elevation.
-  const sanitized = sanitizeWindowWorkouts(withRaces, { isVert });
+  const sanitized = sanitizeWindowWorkouts(withRaces, {
+    isVert,
+    weeksToRace,
+    raceGainPerKm: raceVertM != null && raceKm ? raceVertM / raceKm : null,
+    macroWeekVertM: weekVertM,
+  });
   // Non-run field clamp LAST: a strength/mobility/cross day can never carry a
   // pace, HR, distance, or elevation — effort + duration only.
   const clamped = clampNonRunFields(sanitized);

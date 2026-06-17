@@ -76,9 +76,31 @@ const RACE_TYPE = "race";
  */
 export function sanitizeWindowWorkouts(
   workouts: GeneratedWorkout[],
-  opts: { isVert: boolean },
+  opts: {
+    isVert: boolean;
+    // Phase 7 — late-block course simulation: clamp the long run's climbing UP
+    // to a race-specific floor (gpk × km × 0.8), capped at the macro week's vert
+    // budget so it never exceeds the ramp. Only the long run; race exempt.
+    weeksToRace?: number | null;
+    raceGainPerKm?: number | null;
+    macroWeekVertM?: number | null;
+  },
 ): GeneratedWorkout[] {
-  if (opts.isVert) return workouts;
+  if (opts.isVert) {
+    const wtr = opts.weeksToRace;
+    const gpk = opts.raceGainPerKm;
+    if (wtr != null && wtr <= 4 && gpk != null && gpk > 0) {
+      return workouts.map((w) => {
+        if (w.workoutType !== "long" || w.plannedDistanceKm == null) return w;
+        const floor = Math.round(gpk * w.plannedDistanceKm * 0.8);
+        const target =
+          opts.macroWeekVertM != null ? Math.min(floor, opts.macroWeekVertM) : floor;
+        const current = w.targetElevationGainM ?? 0;
+        return target > current ? { ...w, targetElevationGainM: target } : w;
+      });
+    }
+    return workouts;
+  }
   // Nulling a leaked elevation NUMBER is the guardrail's routine job (the window
   // LLM can still emit one). Leaked PROSE is the louder signal that prevention
   // regressed, so it's the only thing we warn on.

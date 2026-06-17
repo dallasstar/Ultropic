@@ -3,6 +3,7 @@ import { after } from "next/server";
 
 import { sendWelcomeIfNeeded } from "@/lib/billing/emails";
 import { getEntitlement } from "@/lib/billing/entitlement";
+import { maybeOfferDeload } from "@/lib/coach/deload-offer";
 import { maybeOfferFlexibleMode } from "@/lib/coach/flexible-offer";
 import { maybePostWeeklyCheckIn } from "@/lib/coach/weekly-checkin";
 import { getCoachMessages } from "@/lib/coach/store";
@@ -63,6 +64,11 @@ export default async function AppLayout({
     // Finally, the human-coach move: if the plan's being missed AND the runner
     // has told us life is heavy, gently offer the flexible off-ramp (cooldowned).
     await maybeOfferFlexibleMode(session.user.id);
+    // State-driven recovery: if chronic fatigue is building, OFFER a deload week
+    // (propose-and-accept, never autonomous). Runs after flexible (the broader
+    // misses+stress signal) and yields to it — maybeOfferDeload bails if any
+    // coach message already posted today, so the two never stack.
+    await maybeOfferDeload(session.user.id);
     // LAST: a ≥weekly check-in, but ONLY if nothing above already spoke today
     // (its "no coach message today" gate sees feedback / offer / milestone).
     await maybePostWeeklyCheckIn(session.user.id);

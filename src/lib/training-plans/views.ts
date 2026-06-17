@@ -245,16 +245,28 @@ function buildWorkoutView(
   };
 }
 
+/**
+ * Whole weeks from `today` to the race (0 on/after race day, null if no race).
+ * The single source of this computation — imported by the plan generator + the
+ * deload offer so their race-countdown gating never drifts from this UI value.
+ */
+export function weeksToRace(
+  raceDate: string | null | undefined,
+  today: string,
+): number | null {
+  if (!raceDate) return null;
+  const days = Math.round(
+    (parseUTC(raceDate).getTime() - parseUTC(today).getTime()) / 86_400_000,
+  );
+  return Math.max(0, Math.ceil(days / 7));
+}
+
 async function buildRaceInfo(userId: string, today: string): Promise<RaceInfo> {
   const config = await getTrainingConfigurationByUserId(userId);
   if (!config?.raceDate) {
     return { label: null, raceDate: null, weeksToRace: null, progressPct: 0 };
   }
-  const days = Math.round(
-    (parseUTC(config.raceDate).getTime() - parseUTC(today).getTime()) /
-      86_400_000,
-  );
-  const weeksToRace = Math.max(0, Math.ceil(days / 7));
+  const weeks = weeksToRace(config.raceDate, today) ?? 0;
   const label =
     config.targetDistance != null
       ? `${config.targetDistance} ${config.targetDistanceUnit ?? "km"} race`
@@ -262,9 +274,9 @@ async function buildRaceInfo(userId: string, today: string): Promise<RaceInfo> {
   // Visual progress assuming a nominal 16-week block; label carries the truth.
   const progressPct = Math.min(
     100,
-    Math.max(6, Math.round((1 - Math.min(weeksToRace, 16) / 16) * 100)),
+    Math.max(6, Math.round((1 - Math.min(weeks, 16) / 16) * 100)),
   );
-  return { label, raceDate: config.raceDate, weeksToRace, progressPct };
+  return { label, raceDate: config.raceDate, weeksToRace: weeks, progressPct };
 }
 
 export async function getRaceInfo(userId: string) {

@@ -27,6 +27,7 @@ import {
   unpublishWorkouts,
 } from "@/lib/training-plans/store";
 import { isRunningType } from "@/lib/training-plans/workout-types";
+import { weeksToRace } from "@/lib/training-plans/views";
 import { getActiveNoRunWindows } from "@/lib/dashboard/no-run-windows";
 
 export const WINDOW_DAYS = 14;
@@ -113,6 +114,17 @@ export async function detailWindow(userId: string, planId: string) {
     historySummary: history,
     phaseHint: currentWeek?.phase ?? null,
     races,
+    // Phase 7: race countdown + this week's macro targets, for course-simulation
+    // framing + the long-run vert floor (the vert ramp still owns the numbers).
+    weeksToRace: weeksToRace(training.raceDate, start),
+    macroWeek: currentWeek
+      ? {
+          targetElevationGainM: currentWeek.targetElevationGainM,
+          targetKm: currentWeek.targetKm,
+          longRunKm: currentWeek.longRunKm,
+          phase: currentWeek.phase,
+        }
+      : null,
   });
 
   const dates = Array.from({ length: WINDOW_DAYS }, (_, i) => addDays(start, i));

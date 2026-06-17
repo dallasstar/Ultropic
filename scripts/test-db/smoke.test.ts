@@ -2000,6 +2000,253 @@ test("weekly check-in — fires when quiet, then suppressed same-day; respects '
   await pool.query(`DELETE FROM "user" WHERE id = $1`, [OFF]);
 });
 
+// ── Phase 7 — course simulation + in-run fuelling + state-driven deload ───────
+
+test("weeksToRace — null without a race, ceil weeks otherwise", async () => {
+  const { weeksToRace } = await import("@/lib/training-plans/views");
+  assert.equal(weeksToRace(null, "2026-06-17"), null);
+  assert.equal(weeksToRace("2026-07-01", "2026-06-17"), 2);
+  assert.equal(weeksToRace("2026-06-17", "2026-06-17"), 0, "race day → 0");
+});
+
+test("computeFuelingTarget — duration band × progression × tolerance, clamped", async () => {
+  const { computeFuelingTarget } = await import(
+    "@/lib/training-plans/fueling-targets"
+  );
+  const base = {
+    raceDistanceKm: null,
+    targetRaceTimeMinutes: null,
+    weeksToRace: null,
+    methodologyIsUltra: false,
+    recentFuelingProse: [] as string[],
+    gutToleranceMemoryCarbsPerHour: null,
+  };
+  assert.equal(computeFuelingTarget(base), null, "no race/duration/ultra → null");
+
+  // Road marathon (sub-2.5h), race week → full high band.
+  const road = computeFuelingTarget({
+    ...base,
+    raceDistanceKm: 42,
+    targetRaceTimeMinutes: 140,
+    weeksToRace: 2,
+  });
+  assert.equal(road?.carbsPerHourMin, 60);
+  assert.equal(road?.carbsPerHourMax, 90);
+
+  // Long ultra (>6h) → lower ceiling + real-food note.
+  const ultra = computeFuelingTarget({
+    ...base,
+    raceDistanceKm: 100,
+    targetRaceTimeMinutes: 600,
+    weeksToRace: 2,
+  });
+  assert.equal(ultra?.carbsPerHourMax, 80);
+  assert.match(ultra?.note ?? "", /real food/i);
+
+  // Far out → introduce/build band.
+  const early = computeFuelingTarget({
+    ...base,
+    raceDistanceKm: 42,
+    targetRaceTimeMinutes: 140,
+    weeksToRace: 14,
+  });
+  assert.equal(early?.carbsPerHourMax, 45, ">10wk out → build band");
+
+  // Personal tolerance from prose caps the max (~tolerance+10).
+  const tol = computeFuelingTarget({
+    ...base,
+    raceDistanceKm: 100,
+    targetRaceTimeMinutes: 600,
+    weeksToRace: 2,
+    recentFuelingProse: ["managed about 40g/h, gut was ok"],
+  });
+  assert.ok((tol?.carbsPerHourMax ?? 99) <= 50, "tolerance caps the ceiling");
+
+  // GI trouble → held low + gentle note.
+  const gi = computeFuelingTarget({
+    ...base,
+    raceDistanceKm: 100,
+    targetRaceTimeMinutes: 600,
+    weeksToRace: 2,
+    recentFuelingProse: ["felt nauseous, couldn't keep the gels down"],
+  });
+  assert.ok((gi?.carbsPerHourMax ?? 99) <= 50);
+  assert.match(gi?.note ?? "", /gently|unsettled/i);
+
+  // Memory override wins; absolute floor respected.
+  const mem = computeFuelingTarget({
+    ...base,
+    raceDistanceKm: 42,
+    targetRaceTimeMinutes: 140,
+    weeksToRace: 2,
+    gutToleranceMemoryCarbsPerHour: 35,
+  });
+  assert.ok((mem?.carbsPerHourMax ?? 99) <= 45);
+  assert.ok((mem?.carbsPerHourMin ?? 0) >= 30, "never below the 30 g/h floor");
+});
+
+test("sanitize — late-block long-run vert floor (vert goal only), capped at the ramp", async () => {
+  const { sanitizeWindowWorkouts } = await import("@/lib/training-plans/sanitize");
+  const longWO = genWO({ workoutType: "long", plannedDistanceKm: 20, targetElevationGainM: 100 });
+  // 3 weeks out: floor = round(30 × 20 × 0.8) = 480, capped at the macro 600.
+  const near = sanitizeWindowWorkouts([longWO], {
+    isVert: true,
+    weeksToRace: 3,
+    raceGainPerKm: 30,
+    macroWeekVertM: 600,
+  });
+  assert.equal(near[0].targetElevationGainM, 480, "long run clamped up to the race floor");
+  // Same, but the macro budget caps it lower.
+  const capped = sanitizeWindowWorkouts([longWO], {
+    isVert: true,
+    weeksToRace: 3,
+    raceGainPerKm: 30,
+    macroWeekVertM: 300,
+  });
+  assert.equal(capped[0].targetElevationGainM, 300, "never exceeds the macro week's budget");
+  // 8 weeks out: outside the specificity window → untouched.
+  const far = sanitizeWindowWorkouts([longWO], {
+    isVert: true,
+    weeksToRace: 8,
+    raceGainPerKm: 30,
+    macroWeekVertM: 600,
+  });
+  assert.equal(far[0].targetElevationGainM, 100, "no clamp outside 4 weeks");
+  // Flat goal: existing behaviour — elevation nulled.
+  const flat = sanitizeWindowWorkouts([longWO], { isVert: false });
+  assert.equal(flat[0].targetElevationGainM, null, "flat goal still strips elevation");
+});
+
+async function seedDeloadState(U: string) {
+  const { pool } = await import("@/lib/db");
+  // 3 recent days of worsening + high fatigue, with poor sleep (a second signal).
+  await pool.query(
+    `INSERT INTO athlete_daily_state
+       (user_id, date, fatigue_level, fatigue_trajectory, sleep_quality, source, raw, updated_at)
+     VALUES
+       ($1, CURRENT_DATE - 1, 'high', 'worsening', 'poor', 'chat', 'wrecked', NOW()),
+       ($1, CURRENT_DATE - 2, 'high', 'worsening', 'poor', 'chat', 'shattered', NOW()),
+       ($1, CURRENT_DATE - 3, 'high', 'worsening', 'poor', 'chat', 'so tired', NOW())`,
+    [U],
+  );
+}
+
+test("classifyDeloadNeed — chronic worsening fatigue fires; one bad day doesn't", async () => {
+  const { pool } = await import("@/lib/db");
+  const { classifyDeloadNeed } = await import("@/lib/coach/deload-detector");
+  const today = await p4Today();
+
+  const U = "p7-deload-need";
+  await seedP4User(U, []);
+  await seedDeloadState(U);
+  const d = await classifyDeloadNeed(U, today);
+  assert.equal(d.need, true, "3 days worsening+high → deload need");
+  assert.ok(d.confidence >= 0.5, "two signals → confident enough to offer");
+
+  const ONE = "p7-deload-oneday";
+  await seedP4User(ONE, []);
+  await pool.query(
+    `INSERT INTO athlete_daily_state (user_id, date, fatigue_level, fatigue_trajectory, source, raw, updated_at)
+     VALUES ($1, CURRENT_DATE - 1, 'high', 'worsening', 'chat', 'rough day', NOW())`,
+    [ONE],
+  );
+  assert.equal((await classifyDeloadNeed(ONE, today)).need, false, "one bad day → no deload");
+
+  for (const u of [U, ONE]) await pool.query(`DELETE FROM "user" WHERE id = $1`, [u]);
+});
+
+test("shouldOfferDeload — gates on structured mode + no pending offer", async () => {
+  const { pool } = await import("@/lib/db");
+  const { shouldOfferDeload } = await import("@/lib/coach/deload-offer");
+  const today = await p4Today();
+  const U = "p7-deload-offer";
+  await seedP4User(U, []);
+  await seedDeloadState(U);
+
+  assert.equal((await shouldOfferDeload(U, today)).offer, true, "structured + signal → offer");
+
+  // A pending ease/deload action suppresses it.
+  const { recordCoachAction } = await import("@/lib/coach/agent");
+  const pendingId = await recordCoachAction(U, {
+    tool: "ease_or_pause_plan",
+    tier: 2,
+    status: "proposed",
+    reason: "x",
+  });
+  assert.equal((await shouldOfferDeload(U, today)).offer, false, "pending ease → no deload offer");
+  await pool.query(`UPDATE coach_actions SET status = 'rejected' WHERE id = $1`, [pendingId]);
+
+  // Flexible mode is already the off-ramp → never deload.
+  await pool.query(
+    `INSERT INTO training_configurations (user_id, plan_mode) VALUES ($1, 'flexible')`,
+    [U],
+  );
+  assert.equal((await shouldOfferDeload(U, today)).offer, false, "flexible mode → no deload offer");
+
+  await pool.query(`DELETE FROM "user" WHERE id = $1`, [U]);
+});
+
+test("deload mutation — accept strips intensity + cuts volume; undo restores", async () => {
+  const { pool } = await import("@/lib/db");
+  const { recordCoachAction } = await import("@/lib/coach/agent");
+  const { resolveAction } = await import("@/lib/coach/action-resolve");
+  const { getWorkoutByDate } = await import("@/lib/training-plans/store");
+  const { getNoRunWindowsByUserId } = await import("@/lib/dashboard/no-run-windows");
+  const today = await p4Today();
+  const U = "p7-deload-apply";
+  await seedP4User(U, [
+    { id: "dl-t", days: 1, type: "tempo", status: "planned", km: 10, dur: 60,
+      structure: [{ label: "Rep", detail: "hard", durationMin: 5, durationSec: null }] },
+    { id: "dl-l", days: 3, type: "long", status: "planned", km: 20, dur: 120 },
+  ]);
+  const id = await recordCoachAction(U, {
+    tool: "offer_deload",
+    tier: 1,
+    status: "proposed",
+    reason: "chronic fatigue",
+    params: { startDate: today, endDate: addUTC(today, 6) },
+  });
+
+  const res = await resolveAction(U, id, "accept");
+  assert.equal(res.status, "applied");
+  const t = await getWorkoutByDate(U, addUTC(today, 1));
+  assert.equal(t?.workoutType, "easy", "tempo → easy");
+  assert.equal(t?.plannedDistanceKm, 5, "volume halved");
+  assert.equal(t?.targetPaceMinSPerKm, null, "pace stripped");
+  assert.equal((t?.structure ?? []).length, 0, "reps stripped");
+  const l = await getWorkoutByDate(U, addUTC(today, 3));
+  assert.equal(l?.plannedDistanceKm, 12, "long cut to 60%");
+  assert.equal((await getNoRunWindowsByUserId(U)).length, 0, "deload creates no no-run window");
+
+  await resolveAction(U, id, "undo");
+  const tBack = await getWorkoutByDate(U, addUTC(today, 1));
+  assert.equal(tBack?.workoutType, "tempo", "undo restored the tempo");
+  assert.equal(tBack?.plannedDistanceKm, 10);
+  assert.equal((tBack?.structure ?? []).length, 1, "undo restored the reps");
+
+  await pool.query(`DELETE FROM "user" WHERE id = $1`, [U]);
+});
+
+test("maybeOfferDeload — posts once, then yields to any coach message that day", async () => {
+  const { pool } = await import("@/lib/db");
+  const { maybeOfferDeload } = await import("@/lib/coach/deload-offer");
+  const U = "p7-deload-guard";
+  await seedP4User(U, []);
+  await seedDeloadState(U);
+
+  assert.equal(await maybeOfferDeload(U), true, "fires when quiet + state warrants it");
+  const msgs = await pool.query(
+    `SELECT 1 FROM coach_messages WHERE user_id = $1 AND role = 'coach'`,
+    [U],
+  );
+  assert.equal(msgs.rowCount, 1, "one offer message posted");
+  // It just posted a coach message today → the same-day guard suppresses a re-run
+  // (and would suppress stacking on a flexible offer / feedback that spoke today).
+  assert.equal(await maybeOfferDeload(U), false, "does not stack a second message today");
+
+  await pool.query(`DELETE FROM "user" WHERE id = $1`, [U]);
+});
+
 test("normalizeStructure — numbered labels + drifting recovery fold into one N×", async () => {
   const { normalizeStructure } = await import("@/lib/training-plans/sanitize");
   const { groupSegments } = await import("@/lib/coach/session-format");

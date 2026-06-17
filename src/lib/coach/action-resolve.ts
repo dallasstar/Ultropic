@@ -91,6 +91,12 @@ async function runMutation(
     await createNoRunWindow(userId, { id: noRunWindowId, startDate, endDate, reason });
     return r.adaptations;
   }
+  if (tool === "offer_deload") {
+    // A state-driven recovery week: strip intensity + cut volume. No no-run
+    // window (it's scaled-down running, not a pause). Undo reuses the snapshot.
+    const r = await easePlanInRange(userId, startDate, endDate, "deload", reason);
+    return r.adaptations;
+  }
   const mode: EaseMode =
     params.mode === "half_volume" ? "half_volume" : "quality_to_easy";
   const r = await easePlanInRange(userId, startDate, endDate, mode, reason);

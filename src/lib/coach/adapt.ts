@@ -251,12 +251,39 @@ export async function delayByRewrite(
   return result ?? EMPTY;
 }
 
-export type EaseMode = "quality_to_easy" | "half_volume";
+export type EaseMode = "quality_to_easy" | "half_volume" | "deload";
 
 function easedPrescription(
   w: StoredTrainingPlanWorkout,
   mode: EaseMode,
 ): WorkoutPrescriptionFields | null {
+  if (mode === "deload") {
+    // A recovery week: strip ALL intensity (every running day → easy, no vert
+    // even on a hilly goal), cut volume hard. Deeper than half_volume, which
+    // keeps the type + pace + climbing.
+    if (isRest(w.workoutType)) return null;
+    const isLong = (w.workoutType ?? "").toLowerCase() === "long";
+    const km =
+      w.plannedDistanceKm != null
+        ? round1(w.plannedDistanceKm * (isLong ? 0.6 : 0.5))
+        : null;
+    const dur =
+      w.plannedDurationMin != null ? Math.round(w.plannedDurationMin * 0.55) : null;
+    return {
+      workoutType: "easy",
+      description: km
+        ? `Easy recovery ${km}km — deload week, keep it genuinely relaxed and let the body absorb the work.`
+        : "Easy recovery run — deload week, keep it genuinely relaxed.",
+      plannedDistanceKm: km,
+      plannedDurationMin: dur,
+      targetPaceMinSPerKm: null,
+      targetPaceMaxSPerKm: null,
+      targetHrZone: 2,
+      targetElevationGainM: null,
+      structure: [],
+      coachRationale: "Deload: volume + intensity cut for recovery.",
+    };
+  }
   if (mode === "quality_to_easy") {
     if (!isQualityType(w.workoutType)) return null; // leave easy/recovery days be
     const km = w.plannedDistanceKm != null ? round1(w.plannedDistanceKm * 0.8) : null;
