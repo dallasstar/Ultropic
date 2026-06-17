@@ -335,13 +335,32 @@ export type RaceInput = {
  * race user whose race isn't seeded into `races` yet (e.g. before onboarding
  * seeding ships) is never clobbered into general.
  */
-export async function recomputeAnchor(userId: string): Promise<void> {
-  const cfg = await pool.query<{ anchor_race_id: string | null }>(
-    `SELECT anchor_race_id FROM training_configurations WHERE user_id = $1`,
+export async function recomputeAnchor(userId: string): Promise<boolean> {
+  const cfg = await pool.query<{
+    anchor_race_id: string | null;
+    goal_type: string | null;
+    race_date: string | Date | null;
+    target_distance: string | null;
+    target_distance_unit: string | null;
+    target_elevation_gain: string | null;
+    target_elevation_unit: string | null;
+    target_surface: string | null;
+    target_race_time_minutes: number | null;
+    race_ambition: string | null;
+  }>(
+    `SELECT anchor_race_id, goal_type, race_date, target_distance,
+            target_distance_unit, target_elevation_gain, target_elevation_unit,
+            target_surface, target_race_time_minutes, race_ambition
+     FROM training_configurations WHERE user_id = $1`,
     [userId],
   );
-  if (!cfg.rows[0]) return; // no config yet → nothing to anchor
-  const currentAnchor = cfg.rows[0].anchor_race_id;
+  if (!cfg.rows[0]) return false; // no config yet → nothing to anchor
+  const cur = cfg.rows[0];
+  const currentAnchor = cur.anchor_race_id;
+  const curDate =
+    cur.race_date instanceof Date
+      ? cur.race_date.toISOString().slice(0, 10)
+      : cur.race_date;
 
   const today = todayInTimeZone(await getUserTimezone(userId));
   const found = await pool.query<RaceRow>(
@@ -353,34 +372,51 @@ export async function recomputeAnchor(userId: string): Promise<void> {
   const anchor = found.rows[0] ? mapRace(found.rows[0]) : null;
 
   if (anchor) {
-    await pool.query(
-      `UPDATE training_configurations SET
-         anchor_race_id = $2,
-         goal_type = 'race',
-         race_date = $3,
-         target_distance = $4,
-         target_distance_unit = $5,
-         target_elevation_gain = $6,
-         target_elevation_unit = $7,
-         target_surface = $8,
-         target_race_time_minutes = $9,
-         race_ambition = $10,
-         updated_at = NOW()
-       WHERE user_id = $1`,
-      [
-        userId,
-        anchor.raceId,
-        anchor.raceDate,
-        anchor.distance,
-        anchor.distanceUnit,
-        anchor.elevationGain,
-        anchor.elevationUnit,
-        anchor.targetSurface,
-        anchor.targetTimeMinutes,
-        anchor.ambition,
-      ],
-    );
-    return;
+    // Did any race-defining field actually move? (distance / date / ambition /
+    // elevation / surface / time / the anchor itself.) Only then is a re-
+    // periodization warranted — adding a B/C race that doesn't touch the anchor
+    // leaves every field identical and reports no change.
+    const changed =
+      currentAnchor !== anchor.raceId ||
+      cur.goal_type !== "race" ||
+      curDate !== anchor.raceDate ||
+      numOrNull(cur.target_distance) !== anchor.distance ||
+      cur.target_distance_unit !== anchor.distanceUnit ||
+      numOrNull(cur.target_elevation_gain) !== anchor.elevationGain ||
+      cur.target_elevation_unit !== anchor.elevationUnit ||
+      cur.target_surface !== anchor.targetSurface ||
+      cur.target_race_time_minutes !== anchor.targetTimeMinutes ||
+      cur.race_ambition !== anchor.ambition;
+    if (changed) {
+      await pool.query(
+        `UPDATE training_configurations SET
+           anchor_race_id = $2,
+           goal_type = 'race',
+           race_date = $3,
+           target_distance = $4,
+           target_distance_unit = $5,
+           target_elevation_gain = $6,
+           target_elevation_unit = $7,
+           target_surface = $8,
+           target_race_time_minutes = $9,
+           race_ambition = $10,
+           updated_at = NOW()
+         WHERE user_id = $1`,
+        [
+          userId,
+          anchor.raceId,
+          anchor.raceDate,
+          anchor.distance,
+          anchor.distanceUnit,
+          anchor.elevationGain,
+          anchor.elevationUnit,
+          anchor.targetSurface,
+          anchor.targetTimeMinutes,
+          anchor.ambition,
+        ],
+      );
+    }
+    return changed;
   }
 
   // No future A. Only flip to general for users on the races system (managed
@@ -389,22 +425,38 @@ export async function recomputeAnchor(userId: string): Promise<void> {
     const any = await pool.query(`SELECT 1 FROM races WHERE user_id = $1 LIMIT 1`, [
       userId,
     ]);
-    if (any.rowCount === 0) return;
+    if (any.rowCount === 0) return false;
   }
-  await pool.query(
-    `UPDATE training_configurations SET
-       anchor_race_id = NULL,
-       goal_type = 'general',
-       race_date = NULL,
-       target_race_time_minutes = NULL,
-       updated_at = NOW()
-     WHERE user_id = $1`,
-    [userId],
-  );
+  const changed =
+    currentAnchor !== null ||
+    cur.goal_type !== "general" ||
+    curDate !== null ||
+    cur.target_race_time_minutes !== null;
+  if (changed) {
+    await pool.query(
+      `UPDATE training_configurations SET
+         anchor_race_id = NULL,
+         goal_type = 'general',
+         race_date = NULL,
+         target_race_time_minutes = NULL,
+         updated_at = NOW()
+       WHERE user_id = $1`,
+      [userId],
+    );
+  }
+  return changed;
 }
 
-/** Create a race, then re-promote the anchor. */
-export async function createRace(userId: string, input: RaceInput): Promise<Race> {
+/**
+ * Create a race, then re-promote the anchor. Returns whether the anchor moved
+ * (so the caller can regenerate the plan — adding/changing the goal race must
+ * re-periodize, like the onboarding race path does; a B/C race that doesn't
+ * touch the anchor reports false and triggers nothing).
+ */
+export async function createRace(
+  userId: string,
+  input: RaceInput,
+): Promise<{ race: Race; anchorChanged: boolean }> {
   const result = await pool.query<RaceRow>(
     `INSERT INTO races (race_id, user_id, name, race_date, priority, distance,
        distance_unit, elevation_gain, elevation_unit, target_surface,
@@ -427,8 +479,8 @@ export async function createRace(userId: string, input: RaceInput): Promise<Race
       input.notes ?? null,
     ],
   );
-  await recomputeAnchor(userId);
-  return mapRace(result.rows[0]);
+  const anchorChanged = await recomputeAnchor(userId);
+  return { race: mapRace(result.rows[0]), anchorChanged };
 }
 
 /** Replace a race's editable fields, then re-promote the anchor. */
@@ -436,7 +488,7 @@ export async function updateRace(
   raceId: string,
   userId: string,
   input: RaceInput,
-): Promise<Race | null> {
+): Promise<{ race: Race | null; anchorChanged: boolean }> {
   const result = await pool.query<RaceRow>(
     `UPDATE races SET
        name = $3, race_date = $4, priority = $5, distance = $6,
@@ -461,17 +513,21 @@ export async function updateRace(
       input.notes ?? null,
     ],
   );
-  if (!result.rows[0]) return null;
-  await recomputeAnchor(userId);
-  return mapRace(result.rows[0]);
+  if (!result.rows[0]) return { race: null, anchorChanged: false };
+  const anchorChanged = await recomputeAnchor(userId);
+  return { race: mapRace(result.rows[0]), anchorChanged };
 }
 
-export async function deleteRace(raceId: string, userId: string): Promise<void> {
+/** Delete a race, re-promote the anchor; returns whether the anchor moved. */
+export async function deleteRace(
+  raceId: string,
+  userId: string,
+): Promise<boolean> {
   await pool.query(`DELETE FROM races WHERE race_id = $1 AND user_id = $2`, [
     raceId,
     userId,
   ]);
-  await recomputeAnchor(userId);
+  return recomputeAnchor(userId);
 }
 
 /** Mark a race completed/skipped with optional result, then re-promote the anchor. */
@@ -483,7 +539,7 @@ export async function completeRace(
     resultTimeMinutes?: number | null;
     resultDistance?: number | null;
   } = {},
-): Promise<Race | null> {
+): Promise<{ race: Race | null; anchorChanged: boolean }> {
   const r = await pool.query<RaceRow>(
     `UPDATE races SET
        status = $3, completed_at = COALESCE(completed_at, NOW()),
@@ -498,9 +554,9 @@ export async function completeRace(
       result.resultDistance ?? null,
     ],
   );
-  if (!r.rows[0]) return null;
-  await recomputeAnchor(userId);
-  return mapRace(r.rows[0]);
+  if (!r.rows[0]) return { race: null, anchorChanged: false };
+  const anchorChanged = await recomputeAnchor(userId);
+  return { race: mapRace(r.rows[0]), anchorChanged };
 }
 
 /** Internal: flip a single planned race to completed (no anchor recompute). */

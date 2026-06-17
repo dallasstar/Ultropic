@@ -7,6 +7,7 @@ import {
 } from "@/lib/dashboard/user-settings";
 import { parseRaceInput } from "@/lib/dashboard/race-validation";
 import { requireSession } from "@/lib/session";
+import { regeneratePlanInBackground } from "@/lib/training-plans/regen";
 
 export async function GET() {
   const session = await requireSession();
@@ -27,6 +28,11 @@ export async function POST(request: Request) {
   if (!parsed.ok) {
     return NextResponse.json({ error: parsed.error }, { status: 400 });
   }
-  const race = await createRace(session.user.id, parsed.value);
+  const { race, anchorChanged } = await createRace(session.user.id, parsed.value);
+  // A new (or newly-nearest) A race re-periodizes the plan; a B/C race that
+  // doesn't move the anchor changes nothing and regenerates nothing.
+  if (anchorChanged) {
+    await regeneratePlanInBackground(session.user.id);
+  }
   return NextResponse.json({ race });
 }

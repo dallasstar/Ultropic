@@ -441,13 +441,13 @@ test("recomputeAnchor — nearest planned A anchors; re-anchor + general fallbac
   await pool.query(`DELETE FROM races WHERE user_id = $1`, [uid]);
   const today = todayInTimeZone(await getUserTimezone(uid));
 
-  const aFar = await createRace(uid, {
+  const { race: aFar } = await createRace(uid, {
     raceDate: addUTC(today, 120),
     priority: "A",
     distance: 42.2,
     distanceUnit: "km",
   });
-  const aNear = await createRace(uid, {
+  const { race: aNear } = await createRace(uid, {
     raceDate: addUTC(today, 60),
     priority: "A",
     distance: 21.1,
@@ -2257,6 +2257,57 @@ test("maybeOfferDeload — posts once, then yields to any coach message that day
   // It just posted a coach message today → the same-day guard suppresses a re-run
   // (and would suppress stacking on a flexible offer / feedback that spoke today).
   assert.equal(await maybeOfferDeload(U), false, "does not stack a second message today");
+
+  await pool.query(`DELETE FROM "user" WHERE id = $1`, [U]);
+});
+
+test("race mutations — regen signal: anchor change → true, B/C race → false", async () => {
+  const { pool } = await import("@/lib/db");
+  const { createRace, deleteRace, getTrainingConfigurationByUserId } = await import(
+    "@/lib/dashboard/user-settings"
+  );
+  const today = await p4Today();
+  const U = "p7-anchor-signal";
+  await seedP4User(U, []);
+  await pool.query(
+    `INSERT INTO training_configurations (user_id, goal_type) VALUES ($1, 'general')`,
+    [U],
+  );
+
+  // Adding an A race moves the anchor → the route should regenerate the plan.
+  const a = await createRace(U, {
+    raceDate: addUTC(today, 80),
+    priority: "A",
+    distance: 50,
+    distanceUnit: "km",
+  });
+  assert.equal(a.anchorChanged, true, "new A race → anchor changed");
+  assert.equal(
+    (await getTrainingConfigurationByUserId(U))?.goalType,
+    "race",
+    "config flips to a race goal",
+  );
+
+  // A B race that doesn't touch the anchor → no change, no regen.
+  const b = await createRace(U, {
+    raceDate: addUTC(today, 20),
+    priority: "B",
+    distance: 10,
+    distanceUnit: "km",
+  });
+  assert.equal(b.anchorChanged, false, "B race leaves the anchor untouched");
+
+  // Removing the anchor re-anchors (to general here) → regenerate.
+  assert.equal(
+    await deleteRace(a.race.raceId, U),
+    true,
+    "deleting the anchor race → changed",
+  );
+  assert.equal(
+    (await getTrainingConfigurationByUserId(U))?.goalType,
+    "general",
+    "falls back to general with no future A",
+  );
 
   await pool.query(`DELETE FROM "user" WHERE id = $1`, [U]);
 });
