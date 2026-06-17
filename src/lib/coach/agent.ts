@@ -28,6 +28,19 @@ export type CoachAction = {
   resolvedAt: Date | null;
 };
 
+/**
+ * The slim, client-safe projection of a coach_action surfaced as a thread card
+ * (Accept / Dismiss / Undo). Structurally mirrored on the client in
+ * coach-panel-context.tsx — keep the two in sync.
+ */
+export type CoachActionView = {
+  id: string;
+  tool: string;
+  tier: CoachActionTier;
+  status: CoachActionStatus;
+  reason: string | null;
+};
+
 type CoachActionRow = {
   id: string;
   tool: string;
@@ -112,6 +125,36 @@ export async function listCoachActions(
   return r.rows.map(mapAction);
 }
 
+/** Load one action (scoped to the user) — used by the accept/dismiss/undo routes. */
+export async function getCoachAction(
+  userId: string,
+  id: string,
+): Promise<CoachAction | null> {
+  const r = await pool.query<CoachActionRow>(
+    `SELECT id, tool, tier, status, reason, params, before_snapshot, created_at, resolved_at
+     FROM coach_actions WHERE id = $1 AND user_id = $2`,
+    [id, userId],
+  );
+  return r.rowCount ? mapAction(r.rows[0]) : null;
+}
+
+/**
+ * Persist the before-snapshot for an action at the moment it is applied. For a
+ * propose-and-accept action the live state is captured at ACCEPT time (not
+ * propose time), so a plan that rolled forward in between is restored faithfully.
+ */
+export async function setActionBeforeSnapshot(
+  userId: string,
+  id: string,
+  beforeSnapshot: unknown,
+): Promise<void> {
+  await pool.query(
+    `UPDATE coach_actions SET before_snapshot = $3::jsonb
+     WHERE id = $1 AND user_id = $2`,
+    [id, userId, beforeSnapshot == null ? null : JSON.stringify(beforeSnapshot)],
+  );
+}
+
 // ── Athlete memory ────────────────────────────────────────────────────────────
 
 export type MemoryKind =
@@ -177,6 +220,7 @@ export type DailyState = {
   motivation: string | null;
   rpe: string | null;
   fueling: unknown;
+  injurySeverity: string | null;
 };
 
 export type DailyStateInput = Partial<Omit<DailyState, "date">>;
@@ -197,8 +241,8 @@ export async function upsertDailyState(
     `INSERT INTO athlete_daily_state
        (user_id, date, sleep_hours, sleep_quality, soreness, fatigue_level,
         fatigue_trajectory, fatigue_type, work_stress, motivation, rpe, fueling,
-        source, raw, updated_at)
-     VALUES ($1,$2,$3,$4,$5::jsonb,$6,$7,$8,$9,$10,$11,$12::jsonb,$13,$14,NOW())
+        injury_severity, source, raw, updated_at)
+     VALUES ($1,$2,$3,$4,$5::jsonb,$6,$7,$8,$9,$10,$11,$12::jsonb,$13,$14,$15,NOW())
      ON CONFLICT (user_id, date) DO UPDATE SET
        sleep_hours = COALESCE(EXCLUDED.sleep_hours, athlete_daily_state.sleep_hours),
        sleep_quality = COALESCE(EXCLUDED.sleep_quality, athlete_daily_state.sleep_quality),
@@ -210,6 +254,7 @@ export async function upsertDailyState(
        motivation = COALESCE(EXCLUDED.motivation, athlete_daily_state.motivation),
        rpe = COALESCE(EXCLUDED.rpe, athlete_daily_state.rpe),
        fueling = COALESCE(EXCLUDED.fueling, athlete_daily_state.fueling),
+       injury_severity = COALESCE(EXCLUDED.injury_severity, athlete_daily_state.injury_severity),
        raw = EXCLUDED.raw,
        updated_at = NOW()`,
     [
@@ -225,6 +270,7 @@ export async function upsertDailyState(
       s.motivation ?? null,
       s.rpe ?? null,
       s.fueling == null ? null : JSON.stringify(s.fueling),
+      s.injurySeverity ?? null,
       source,
       raw,
     ],
@@ -243,6 +289,7 @@ type DailyStateRow = {
   motivation: string | null;
   rpe: string | null;
   fueling: unknown;
+  injury_severity: string | null;
 };
 
 export async function getRecentDailyState(
@@ -251,7 +298,8 @@ export async function getRecentDailyState(
 ): Promise<DailyState[]> {
   const r = await pool.query<DailyStateRow>(
     `SELECT date, sleep_hours, sleep_quality, soreness, fatigue_level,
-            fatigue_trajectory, fatigue_type, work_stress, motivation, rpe, fueling
+            fatigue_trajectory, fatigue_type, work_stress, motivation, rpe, fueling,
+            injury_severity
      FROM athlete_daily_state
      WHERE user_id = $1 AND date >= CURRENT_DATE - ($2::int)
      ORDER BY date DESC`,
@@ -270,5 +318,6 @@ export async function getRecentDailyState(
     motivation: x.motivation,
     rpe: x.rpe,
     fueling: x.fueling,
+    injurySeverity: x.injury_severity,
   }));
 }

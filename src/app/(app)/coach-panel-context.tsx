@@ -14,15 +14,43 @@ import {
 import { stripCitations } from "@/lib/coach/strip-citations";
 
 export type Adaptation = { date: string; summary: string };
+export type CoachActionStatus =
+  | "proposed"
+  | "accepted"
+  | "applied"
+  | "undone"
+  | "rejected";
+// Mirror of the server CoachActionView (lib/coach/agent.ts) — keep in sync.
+export type CoachAction = {
+  id: string;
+  tool: string;
+  tier: number;
+  status: CoachActionStatus;
+  reason: string | null;
+};
+export type ActionVerb = "accept" | "dismiss" | "undo";
 export type Msg = {
   id: string;
   role: "user" | "coach";
   content: string;
   adaptations?: Adaptation[] | null;
+  action?: CoachAction | null;
 };
 
 const ADAPT_SENTINEL = "␞__ULTROPIC_ADAPT__␞";
+const ACTION_SENTINEL = "␞__ULTROPIC_ACTION__␞";
 const POLL_MS = 15000;
+
+// Visible text is everything before the EARLIEST control sentinel, so neither
+// the adaptation summary nor the action payload ever renders as chat.
+function visibleText(acc: string): string {
+  let cut = acc.length;
+  const a = acc.indexOf(ADAPT_SENTINEL);
+  if (a >= 0) cut = Math.min(cut, a);
+  const b = acc.indexOf(ACTION_SENTINEL);
+  if (b >= 0) cut = Math.min(cut, b);
+  return stripCitations(acc.slice(0, cut));
+}
 
 function coachCount(msgs: Msg[]): number {
   return msgs.filter((m) => m.role === "coach").length;
@@ -54,6 +82,7 @@ type ThreadValue = {
   sending: boolean;
   error: string;
   send: (text: string, focus?: CoachFocus) => Promise<void>;
+  resolveCard: (actionId: string, verb: ActionVerb) => Promise<void>;
 };
 
 const PanelContext = createContext<PanelValue | null>(null);
@@ -83,6 +112,7 @@ export function CoachPanelProvider({
     messagesRef.current = messages;
   }, [messages]);
   const sendingRef = useRef(false);
+  const resolvingRef = useRef<Set<string>>(new Set());
 
   const openCoachPanel = useCallback(
     (target?: { workoutId?: string; activityId?: string; label?: string }) => {
@@ -138,27 +168,42 @@ export function CoachPanelProvider({
           const { done, value } = await reader.read();
           if (done) break;
           acc += decoder.decode(value, { stream: true });
-          const visible = stripCitations(acc.split(ADAPT_SENTINEL)[0]);
+          const visible = visibleText(acc);
           setMessages((prev) =>
             prev.map((m) => (m.id === streamId ? { ...m, content: visible } : m)),
           );
         }
-        const [textPart, jsonPart] = acc.split(ADAPT_SENTINEL);
+        const cleaned = visibleText(acc);
+
+        // Peel the two control sentinels (emitted in order: text, ADAPT, ACTION).
         let adaptations: Adaptation[] | null = null;
-        if (jsonPart) {
+        const ai = acc.indexOf(ADAPT_SENTINEL);
+        const ci = acc.indexOf(ACTION_SENTINEL);
+        if (ai >= 0) {
+          const end = ci > ai ? ci : acc.length;
           try {
-            adaptations = JSON.parse(jsonPart) as Adaptation[];
+            adaptations = JSON.parse(
+              acc.slice(ai + ADAPT_SENTINEL.length, end),
+            ) as Adaptation[];
           } catch {
             adaptations = null;
           }
         }
-        const cleaned = stripCitations(textPart);
-        if (!cleaned && !adaptations?.length) {
+        let action: CoachAction | null = null;
+        if (ci >= 0) {
+          try {
+            action = JSON.parse(acc.slice(ci + ACTION_SENTINEL.length)) as CoachAction;
+          } catch {
+            action = null;
+          }
+        }
+
+        if (!cleaned && !adaptations?.length && !action) {
           throw new Error("The coach did not respond. Try again.");
         }
         setMessages((prev) =>
           prev.map((m) =>
-            m.id === streamId ? { ...m, content: cleaned, adaptations } : m,
+            m.id === streamId ? { ...m, content: cleaned, adaptations, action } : m,
           ),
         );
       } catch (e) {
@@ -167,6 +212,52 @@ export function CoachPanelProvider({
       } finally {
         sendingRef.current = false;
         setSending(false);
+      }
+    },
+    [],
+  );
+
+  // Accept / Dismiss / Undo a coach action card. Optimistic: flip the card's
+  // status immediately, POST, reconcile with the server's verdict, revert on
+  // failure. The plan edit itself runs server-side under the per-user lock.
+  const resolveCard = useCallback(
+    async (actionId: string, verb: ActionVerb) => {
+      // Guard against a second verb firing while the first is still in flight
+      // (e.g. tapping Accept then Undo before the accept's mutation commits).
+      if (resolvingRef.current.has(actionId)) return;
+      resolvingRef.current.add(actionId);
+      const optimistic: CoachActionStatus =
+        verb === "accept" ? "applied" : verb === "dismiss" ? "rejected" : "undone";
+      const prior =
+        messagesRef.current.find((m) => m.action?.id === actionId)?.action?.status ??
+        "proposed";
+      const patch = (status: CoachActionStatus, adaptations?: Adaptation[]) =>
+        setMessages((prev) =>
+          prev.map((m) =>
+            m.action?.id === actionId
+              ? {
+                  ...m,
+                  action: { ...m.action, status },
+                  ...(adaptations?.length ? { adaptations } : {}),
+                }
+              : m,
+          ),
+        );
+      patch(optimistic);
+      try {
+        const res = await fetch(`/api/coach/actions/${actionId}/${verb}`, {
+          method: "POST",
+        });
+        if (!res.ok) throw new Error();
+        const data = (await res.json()) as {
+          status?: CoachActionStatus;
+          adaptations?: Adaptation[];
+        };
+        patch(data.status ?? optimistic, verb === "accept" ? data.adaptations : undefined);
+      } catch {
+        patch(prior);
+      } finally {
+        resolvingRef.current.delete(actionId);
       }
     },
     [],
@@ -189,6 +280,30 @@ export function CoachPanelProvider({
         if (coachCount(server) > coachCount(messagesRef.current)) {
           setMessages(server);
           if (!openRef.current) openCoachPanel();
+        }
+        // Reconcile card status for actions resolved on another device. Only
+        // advance a still-'proposed' card to a terminal status — never the
+        // reverse — so this never fights an in-flight optimistic update.
+        const ares = await fetch("/api/coach/actions");
+        if (ares.ok) {
+          const adata = (await ares.json()) as { actions?: CoachAction[] };
+          const byId = new Map(
+            (adata.actions ?? []).map((a) => [a.id, a.status] as const),
+          );
+          setMessages((prev) => {
+            let changed = false;
+            const next = prev.map((m) => {
+              if (m.action?.status === "proposed") {
+                const s = byId.get(m.action.id);
+                if (s && s !== "proposed") {
+                  changed = true;
+                  return { ...m, action: { ...m.action, status: s } };
+                }
+              }
+              return m;
+            });
+            return changed ? next : prev;
+          });
         }
       } catch {
         // ignore transient poll failures
@@ -219,8 +334,8 @@ export function CoachPanelProvider({
     ],
   );
   const threadValue = useMemo(
-    () => ({ messages, sending, error, send }),
-    [messages, sending, error, send],
+    () => ({ messages, sending, error, send, resolveCard }),
+    [messages, sending, error, send, resolveCard],
   );
 
   return (

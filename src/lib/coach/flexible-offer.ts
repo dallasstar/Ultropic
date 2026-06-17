@@ -39,17 +39,24 @@ export async function shouldOfferFlexible(
   today: string,
 ): Promise<FlexibleOfferDecision> {
   // Missed = a past, non-rest planned day with nothing logged (or already
-  // flipped to 'missed' by the matcher), inside the window.
+  // flipped to 'missed' by the matcher), inside the window. Days inside a
+  // no_run_window (travel/illness/injury) are intentional pauses, not misses —
+  // exclude them so a paused week never trips the off-ramp offer.
   const missed = await pool.query<{ n: number }>(
     `SELECT COUNT(*)::int AS n
-     FROM training_plan_workouts
-     WHERE user_id = $1
-       AND COALESCE(workout_type, '') <> 'rest'
-       AND workout_date >= ($2::date - ($3::int))
+     FROM training_plan_workouts w
+     WHERE w.user_id = $1
+       AND COALESCE(w.workout_type, '') <> 'rest'
+       AND w.workout_date >= ($2::date - ($3::int))
        AND (
-         status = 'missed'
-         OR (status = 'planned' AND workout_date < $2::date
-             AND completed_activity_id IS NULL)
+         w.status = 'missed'
+         OR (w.status = 'planned' AND w.workout_date < $2::date
+             AND w.completed_activity_id IS NULL)
+       )
+       AND NOT EXISTS (
+         SELECT 1 FROM no_run_windows nrw
+         WHERE nrw.user_id = w.user_id
+           AND w.workout_date BETWEEN nrw.start_date AND nrw.end_date
        )`,
     [userId, today, MISSED_WINDOW_DAYS],
   );

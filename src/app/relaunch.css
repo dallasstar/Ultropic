@@ -1800,6 +1800,50 @@
   padding: 2px 0;
 }
 
+/* Propose-and-accept action cards (Accept / Dismiss / Undo) */
+.coach-thread .action {
+  margin-top: 6px;
+}
+.coach-thread .action.proposed {
+  background: var(--u-teal-bg);
+  border: 1px solid var(--u-teal-border);
+  border-radius: 11px;
+  padding: 10px 12px;
+}
+.coach-thread .action-reason {
+  color: var(--u-t1);
+  font-size: 13px;
+  margin-bottom: 8px;
+}
+.coach-thread .action-btns {
+  display: flex;
+  gap: 8px;
+}
+.coach-thread .action-btn {
+  background: transparent;
+  border: 1px solid var(--u-teal-border);
+  border-radius: 999px;
+  color: var(--u-teal);
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 500;
+  padding: 5px 12px;
+}
+.coach-thread .action-btn.primary {
+  background: var(--u-teal);
+  border-color: var(--u-teal);
+  color: #fff;
+}
+.coach-thread .action-btn:hover {
+  filter: brightness(0.97);
+}
+.coach-thread .action.done {
+  color: var(--u-t3);
+  font-size: 12px;
+  font-style: italic;
+  padding: 2px 0;
+}
+
 /* "Ask about this run" affordances */
 .today-view .coach-ask {
   align-items: center;

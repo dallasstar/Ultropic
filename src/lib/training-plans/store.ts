@@ -751,6 +751,61 @@ export async function updateWorkoutFields(
   );
 }
 
+export type WorkoutPrescriptionFields = {
+  workoutType: string | null;
+  description: string;
+  plannedDistanceKm: number | null;
+  plannedDurationMin: number | null;
+  targetPaceMinSPerKm: number | null;
+  targetPaceMaxSPerKm: number | null;
+  targetHrZone: number | null;
+  targetElevationGainM: number | null;
+  structure: WorkoutSegment[];
+  coachRationale: string | null;
+};
+
+/**
+ * Overwrite a workout's ENTIRE prescription EXACTLY (unlike updateWorkoutFields,
+ * which COALESCEs a null to "leave unchanged"). Carries the structured segment
+ * breakdown + paces too, so a session can be MOVED wholesale (delay) or restored
+ * faithfully from a before-snapshot (Undo) without leaving a stale breakdown.
+ * Marks coach_modified so a roll-forward re-detail won't clobber the edit.
+ */
+export async function overwriteWorkoutPrescription(
+  id: string,
+  p: WorkoutPrescriptionFields,
+) {
+  await pool.query(
+    `UPDATE training_plan_workouts
+     SET workout_type = $2,
+         description = $3,
+         planned_distance_km = $4,
+         planned_duration_min = $5,
+         target_pace_min_s_per_km = $6,
+         target_pace_max_s_per_km = $7,
+         target_hr_zone = $8,
+         target_elevation_gain_m = $9,
+         structure = $10::jsonb,
+         coach_rationale = $11,
+         coach_modified = TRUE,
+         updated_at = NOW()
+     WHERE id = $1`,
+    [
+      id,
+      p.workoutType,
+      p.description,
+      p.plannedDistanceKm,
+      p.plannedDurationMin,
+      p.targetPaceMinSPerKm,
+      p.targetPaceMaxSPerKm,
+      p.targetHrZone,
+      p.targetElevationGainM,
+      JSON.stringify(p.structure ?? []),
+      p.coachRationale,
+    ],
+  );
+}
+
 export async function unpublishWorkouts(ids: string[]) {
   if (ids.length === 0) {
     return;

@@ -12,6 +12,8 @@ import {
   getUserProfileByUserId,
 } from "@/lib/dashboard/user-settings";
 import type { ActivityIntervals } from "@/lib/intervals/activity-detail";
+import { getActiveNoRunWindows } from "@/lib/dashboard/no-run-windows";
+import { classifyMissedRunDisposition } from "@/lib/coach/missed-run";
 import { todayInTimeZone } from "@/lib/time";
 import { getPlanWeeks } from "@/lib/training-plans/macro-store";
 import { buildAthleteHistorySummary } from "@/lib/training-plans/history-summary";
@@ -62,6 +64,9 @@ function summarizeDailyState(states: DailyState[]): string[] {
     if (s.workStress) bits.push(`work stress ${s.workStress}`);
     if (s.motivation) bits.push(`motivation ${s.motivation}`);
     if (s.fueling) bits.push(`fuelling: ${String(s.fueling)}`);
+    if (s.injurySeverity === "moderate" || s.injurySeverity === "severe") {
+      bits.push(`INJURY signal (${s.injurySeverity}) — offer to ease/pause and recommend a physio`);
+    }
     if (bits.length) out.push(`- ${s.date}: ${bits.join("; ")}.`);
   }
   return out;
@@ -281,6 +286,90 @@ export async function buildCoachContext(userId: string): Promise<string> {
     lines.push(
       "How the athlete has been feeling lately (from their own words — reference it, it makes them feel heard):",
       ...stateLines,
+    );
+  }
+
+  // No-run windows the athlete is in or heading into (travel / illness / injury).
+  const noRun = await getActiveNoRunWindows(userId, today).catch(() => []);
+  if (noRun.length) {
+    lines.push(
+      "No-run windows (plan around these; don't read these days as missed):",
+      ...noRun.map(
+        (n) => `- ${n.startDate} → ${n.endDate}${n.reason ? ` (${n.reason})` : ""}`,
+      ),
+    );
+  }
+
+  // Persona hints that shape tone + the missed-run read.
+  const persona: string[] = [];
+  if (config?.raceAmbition) persona.push(`ambition ${config.raceAmbition}`);
+  if (config?.funVsCompetition) persona.push(`${config.funVsCompetition} mindset`);
+  if (config?.allOrNothingRisk === true) {
+    persona.push("all-or-nothing risk (easing beats pushing — pressure makes them quit)");
+  }
+  if (persona.length) lines.push(`Athlete disposition: ${persona.join(", ")}.`);
+
+  // A fresh missed run? Pre-resolve the disposition deterministically and hand
+  // the coach a FLAT instruction (never the scoring rules) so it acts right.
+  const lastMiss = await pool.query<{ d: string; t: string | null }>(
+    `SELECT workout_date::text AS d, workout_type AS t
+     FROM training_plan_workouts
+     WHERE user_id = $1 AND status = 'missed'
+       AND COALESCE(workout_type, '') <> 'rest'
+       AND workout_date >= ($2::date - 7)
+     ORDER BY workout_date DESC LIMIT 1`,
+    [userId, today],
+  );
+  const miss = lastMiss.rows[0];
+  // Suppress the nudge if a missed-run action was already taken recently, so the
+  // coach doesn't keep re-raising the same miss every turn.
+  const handledRecently = miss
+    ? (
+        await pool.query(
+          `SELECT 1 FROM coach_actions
+           WHERE user_id = $1 AND tool = 'handle_missed_run'
+             AND created_at >= NOW() - INTERVAL '3 days'
+           LIMIT 1`,
+          [userId],
+        )
+      ).rowCount ?? 0
+    : 0;
+  if (miss && handledRecently === 0) {
+    const d = await classifyMissedRunDisposition(userId, miss.d);
+    if (d.confidence > 0) {
+      const verb =
+        d.recommendation === "delay_1_day"
+          ? "they look ambitious — call handle_missed_run with disposition 'delay_1_day' to keep them on track"
+          : d.recommendation === "ease_plan"
+            ? "they look like they need a break — call handle_missed_run with disposition 'ease_plan' to offer easing"
+            : "it's unclear — ask them warmly whether they'd rather make it up or ease off, and change nothing until they answer";
+      lines.push(
+        `MISSED RUN: ${miss.d} (${miss.t ?? "run"}) was missed. Read: ${verb}. Never guilt-trip.`,
+      );
+    }
+  }
+
+  // Injury guardrail reminder when there's a recent acute signal — unless an
+  // ease/pause was already offered in the last 3 days (don't keep re-raising it).
+  const recentInjury = recentState.some(
+    (s) =>
+      (s.injurySeverity === "moderate" || s.injurySeverity === "severe") &&
+      addDaysUTC(s.date, 7) >= today,
+  );
+  const injuryHandledRecently = recentInjury
+    ? (
+        await pool.query(
+          `SELECT 1 FROM coach_actions
+           WHERE user_id = $1 AND tool = 'ease_or_pause_plan'
+             AND created_at >= NOW() - INTERVAL '3 days'
+           LIMIT 1`,
+          [userId],
+        )
+      ).rowCount ?? 0
+    : 0;
+  if (recentInjury && injuryHandledRecently === 0) {
+    lines.push(
+      "INJURY GUARDRAIL: the athlete flagged acute pain recently. If they raise it, offer to ease or pause (ease_or_pause_plan) and recommend a physiotherapist — never diagnose or prescribe rehab.",
     );
   }
 

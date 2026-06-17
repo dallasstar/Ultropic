@@ -1,7 +1,6 @@
 import { NextResponse } from "next/server";
 
 import { apiEntitlementGate } from "@/lib/billing/entitlement";
-import { applyPlanAdjustments, type ProposedChange } from "@/lib/coach/adapt";
 import {
   addCoachMessage,
   getCoachMessages,
@@ -9,6 +8,7 @@ import {
 } from "@/lib/coach/store";
 import { buildCoachContext } from "@/lib/coach/context";
 import { parseAthleteState } from "@/lib/coach/state-parser";
+import { TOOL_HANDLERS, type StreamedAction } from "@/lib/coach/tool-handlers";
 import { stripCitations } from "@/lib/coach/strip-citations";
 import {
   buildActivityContext,
@@ -30,9 +30,14 @@ const COACH_INSTRUCTIONS = [
   "If a run's aerobic decoupling is shown, read it as durability — under ~5% is solid; a high value on an easy/long run hints at fatigue, under-fuelling, or heat.",
   "When a session has a target elevation gain, treat the vert as part of its purpose for hilly/ultra goals — note whether the athlete hit the climbing, not just the distance.",
   "React to natural language about how they feel (soreness, fatigue, travel) and factor it in.",
-  "When the athlete's situation clearly calls for changing upcoming training (soreness, illness, fatigue, travel, a missed session), use the adjust_plan tool to modify the next two weeks — only future, not-yet-completed days can change. Use it sparingly; for general questions just advise.",
+  "When the athlete's situation clearly calls for changing upcoming training (soreness, illness, fatigue, travel), use the adjust_plan tool to modify the next two weeks — only future, not-yet-completed days can change. Use it sparingly; for general questions just advise.",
   "After adjusting, explain in 2-3 sentences what you changed and why, looking forward to what is next.",
-  "Never guilt-trip about missed sessions. Never open with generic praise like 'Great job'. Plain text only — no markdown.",
+  "When a run was MISSED, never guilt-trip. Follow the missed-run read in the athlete context: if it says ambitious, call handle_missed_run with disposition 'delay_1_day' to keep them on track; if it says demotivated, use 'ease_plan' to offer easing; if it says unclear, call it with 'ask_runner' (or simply ask) — and change nothing until they answer which they'd prefer.",
+  "Mild, diffuse soreness a day or two after a hard or long run is normal training (DOMS) and needs no action beyond acknowledging it.",
+  "But if the runner reports sharp or localised pain, swelling, a joint giving way, or that they cannot run, do NOT push training and do NOT diagnose, name a condition, or prescribe rehab. Call ease_or_pause_plan to OFFER easing (easy/recovery only) or pausing, and ALWAYS recommend they see a physiotherapist for a personalised assessment and return-to-run timeline.",
+  "If you are unsure whether it is soreness or injury, ask one clarifying question (sharp or dull? any swelling? can you run at all?) before offering anything.",
+  "adjust_plan applies immediately (the runner can undo it); handle_missed_run's ease offer and ease_or_pause_plan are PROPOSALS the runner accepts — never tell them it's done, tell them what you can do and let them choose.",
+  "Never open with generic praise like 'Great job'. Plain text only — no markdown.",
 ].join("\n");
 
 const ADJUST_TOOL = {
@@ -75,7 +80,49 @@ const ADJUST_TOOL = {
   },
 };
 
+const MISSED_RUN_TOOL = {
+  type: "function" as const,
+  name: "handle_missed_run",
+  description:
+    "Respond to a MISSED run. Pass your read of the runner's disposition; the backend re-checks it deterministically and clamps to asking the runner when unsure. 'delay_1_day' shifts the plan forward a day (ambitious runner, applies immediately, undo-able); 'ease_plan' offers to ease the coming week (demotivated runner, the runner accepts); 'ask_runner' just asks which they'd prefer.",
+  strict: true,
+  parameters: {
+    type: "object",
+    additionalProperties: false,
+    properties: {
+      missed_date: { type: "string", description: "YYYY-MM-DD of the missed session" },
+      disposition: {
+        type: "string",
+        description: "delay_1_day | ease_plan | ask_runner",
+      },
+      reason: { type: "string" },
+    },
+    required: ["missed_date", "disposition", "reason"],
+  },
+};
+
+const EASE_OR_PAUSE_TOOL = {
+  type: "function" as const,
+  name: "ease_or_pause_plan",
+  description:
+    "When the runner reports an INJURY (sharp/localised pain, swelling, or being unable to run), OFFER to ease the upcoming sessions to easy/recovery only ('ease') or pause running entirely ('pause') over a date range. This is a proposal the runner accepts. Never diagnose or prescribe rehab — always recommend a physiotherapist.",
+  strict: true,
+  parameters: {
+    type: "object",
+    additionalProperties: false,
+    properties: {
+      reason: { type: "string" },
+      action: { type: "string", description: "ease | pause" },
+      start_date: { type: "string", description: "YYYY-MM-DD" },
+      end_date: { type: "string", description: "YYYY-MM-DD (clamped to the 2-week window)" },
+      notes: { type: ["string", "null"] },
+    },
+    required: ["reason", "action", "start_date", "end_date", "notes"],
+  },
+};
+
 const ADAPT_SENTINEL = "␞__ULTROPIC_ADAPT__␞";
+const ACTION_SENTINEL = "␞__ULTROPIC_ACTION__␞";
 
 type FnItem = {
   type?: string;
@@ -164,7 +211,7 @@ export async function POST(request: Request) {
         },
       ]
     : [];
-  const tools = [...fileSearch, ADJUST_TOOL];
+  const tools = [...fileSearch, ADJUST_TOOL, MISSED_RUN_TOOL, EASE_OR_PAUSE_TOOL];
   const instructions = workoutContext
     ? `${COACH_INSTRUCTIONS}\n\nAthlete context:\n${context}\n\n${workoutContext}`
     : `${COACH_INSTRUCTIONS}\n\nAthlete context:\n${context}`;
@@ -176,6 +223,7 @@ export async function POST(request: Request) {
       const send = (t: string) => controller.enqueue(encoder.encode(t));
       let full = "";
       let adaptations: CoachAdaptation[] = [];
+      let streamedAction: StreamedAction | null = null;
 
       try {
         const stream1 = await openai.responses.create({
@@ -213,23 +261,24 @@ export async function POST(request: Request) {
           }
         }
 
-        if (fnName === "adjust_plan" && fnCallId) {
-          let changes: ProposedChange[] = [];
+        const handler = fnName && fnCallId ? TOOL_HANDLERS[fnName] : undefined;
+        if (handler && fnCallId) {
+          let parsedArgs: unknown = {};
           try {
-            changes = (JSON.parse(fnArgs).changes ?? []) as ProposedChange[];
+            parsedArgs = JSON.parse(fnArgs || "{}");
           } catch {
-            changes = [];
+            parsedArgs = {};
           }
-          adaptations = await applyPlanAdjustments(userId, changes);
-          const out = adaptations.length
-            ? `Applied: ${adaptations.map((a) => a.summary).join("; ")}.`
-            : "No changes were applicable (only future, not-yet-completed days in the next two weeks can be changed).";
+          // Handlers swallow their own errors into `output`, so this never throws.
+          const r = await handler(userId, parsedArgs);
+          adaptations = r.adaptations ?? [];
+          streamedAction = r.action ?? null;
 
           const stream2 = await openai.responses.create({
             model,
             previous_response_id: responseId,
             input: [
-              { type: "function_call_output", call_id: fnCallId, output: out },
+              { type: "function_call_output", call_id: fnCallId, output: r.output },
             ],
             tools,
             max_output_tokens: 600,
@@ -253,8 +302,11 @@ export async function POST(request: Request) {
       if (adaptations.length) {
         send(`${ADAPT_SENTINEL}${JSON.stringify(adaptations)}`);
       }
+      if (streamedAction) {
+        send(`${ACTION_SENTINEL}${JSON.stringify(streamedAction)}`);
+      }
       const text = stripCitations(full);
-      if (text || adaptations.length) {
+      if (text || adaptations.length || streamedAction) {
         // Persist the user turn + the coach reply together, only on success.
         await addCoachMessage(userId, "user", message, null, workoutId);
         // Background: mine the runner's prose for subjective state + durable
@@ -267,6 +319,7 @@ export async function POST(request: Request) {
           text || "Updated your plan.",
           adaptations.length ? adaptations : null,
           workoutId,
+          streamedAction?.id ?? null,
         );
       }
       controller.close();

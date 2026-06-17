@@ -1175,7 +1175,425 @@ test("shouldOfferFlexible — needs ≥2 missed runs AND a stress/sleep signal",
   d = await shouldOfferFlexible(U, today);
   assert.equal(d.missedCount, 2, "a past planned rest day is not a missed run");
 
+  // A missed day inside a no_run_window (travel/illness pause) is an intentional
+  // skip, not a miss — it must not be counted, so a paused week never trips the
+  // off-ramp offer. Cover flex-m1 (6 days ago) with a window.
+  await pool.query(
+    `INSERT INTO no_run_windows (id, user_id, start_date, end_date, reason)
+     VALUES ('flex-nrw', $1, CURRENT_DATE - 7, CURRENT_DATE - 5, 'travel')`,
+    [U],
+  );
+  d = await shouldOfferFlexible(U, today);
+  assert.equal(
+    d.missedCount,
+    1,
+    "a missed day inside a no_run_window is not counted",
+  );
+  assert.equal(
+    d.offer,
+    false,
+    "paused week drops below threshold → no off-ramp offer",
+  );
+
   await pool.query(`DELETE FROM "user" WHERE id = $1`, [U]); // cascade cleanup
+});
+
+// ── Phase 4 — agent tools + missed-run nuance ────────────────────────────────
+
+type P4Workout = {
+  id: string;
+  days: number; // offset from CURRENT_DATE
+  type: string | null;
+  status: string;
+  km?: number | null;
+  dur?: number | null;
+  structure?: unknown[];
+};
+
+async function seedP4User(U: string, workouts: P4Workout[]) {
+  const { pool } = await import("@/lib/db");
+  await pool.query(`DELETE FROM "user" WHERE id = $1`, [U]);
+  await pool.query(
+    `INSERT INTO "user" (id, name, email, "emailVerified", "createdAt", "updatedAt")
+     VALUES ($1, $1, $1 || '@e.com', true, NOW(), NOW())`,
+    [U],
+  );
+  await pool.query(
+    `INSERT INTO training_plans (id, user_id, status, plan_start_date, total_weeks, published_through)
+     VALUES ($1 || '-plan', $1, 'generated', CURRENT_DATE - 21, 16, CURRENT_DATE + 30)`,
+    [U],
+  );
+  for (const w of workouts) {
+    await pool.query(
+      `INSERT INTO training_plan_workouts
+         (id, plan_id, user_id, workout_date, description, intervals_external_id,
+          workout_type, planned_distance_km, planned_duration_min, structure, status, week_number)
+       VALUES ($1, $2 || '-plan', $2, CURRENT_DATE + ($3::int), 'run', 'ext-' || $1,
+               $4, $5, $6, $7::jsonb, $8, 1)`,
+      [
+        w.id,
+        U,
+        w.days,
+        w.type,
+        w.km ?? null,
+        w.dur ?? null,
+        JSON.stringify(w.structure ?? []),
+        w.status,
+      ],
+    );
+  }
+}
+
+async function p4Today(): Promise<string> {
+  const { pool } = await import("@/lib/db");
+  const { rows } = await pool.query<{ d: string }>("SELECT CURRENT_DATE::text AS d");
+  return rows[0].d;
+}
+
+test("classifyMissedRunDisposition — ambitious delays, demotivated eases, sparse asks", async () => {
+  const { pool } = await import("@/lib/db");
+  const { classifyMissedRunDisposition } = await import("@/lib/coach/missed-run");
+  const today = await p4Today();
+
+  // (a) Ambitious: PB-chasing, competitive, consistent, near a race, upbeat state.
+  const A = "p4-ambitious";
+  await seedP4User(A, [
+    { id: "a-c1", days: -2, type: "easy", status: "completed", km: 8 },
+    { id: "a-c2", days: -4, type: "easy", status: "completed", km: 8 },
+    { id: "a-c3", days: -6, type: "long", status: "completed", km: 16 },
+    { id: "a-c4", days: -8, type: "tempo", status: "completed", km: 10 },
+  ]);
+  await pool.query(
+    `INSERT INTO training_configurations
+       (user_id, race_ambition, fun_vs_competition, all_or_nothing_risk, race_date)
+     VALUES ($1, 'personal_best', 'competitive', false, CURRENT_DATE + 30)`,
+    [A],
+  );
+  await pool.query(
+    `INSERT INTO athlete_daily_state (user_id, date, motivation, fatigue_trajectory, source, raw, updated_at)
+     VALUES ($1, CURRENT_DATE - 1, 'high', 'steady', 'chat', 'feeling great', NOW()),
+            ($1, CURRENT_DATE - 2, 'high', 'improving', 'chat', 'strong week', NOW())`,
+    [A],
+  );
+  let d = await classifyMissedRunDisposition(A, addUTC(today, -3));
+  assert.equal(d.recommendation, "delay_1_day", "ambitious athlete → delay 1 day");
+  assert.ok(d.confidence > 0.5, "confident read");
+
+  // (b) Demotivated: just finishing, runs for fun, all-or-nothing, slipping, rough state.
+  const B = "p4-demotivated";
+  await seedP4User(B, [
+    { id: "b-c1", days: -2, type: "easy", status: "completed", km: 6 },
+    { id: "b-m1", days: -4, type: "easy", status: "missed", km: 6 },
+    { id: "b-m2", days: -6, type: "tempo", status: "missed", km: 8 },
+    { id: "b-m3", days: -8, type: "long", status: "missed", km: 14 },
+  ]);
+  await pool.query(
+    `INSERT INTO training_configurations
+       (user_id, race_ambition, fun_vs_competition, all_or_nothing_risk)
+     VALUES ($1, 'finish', 'fun', true)`,
+    [B],
+  );
+  await pool.query(
+    `INSERT INTO athlete_daily_state (user_id, date, work_stress, motivation, source, raw, updated_at)
+     VALUES ($1, CURRENT_DATE - 1, 'high', 'low', 'chat', 'swamped at work', NOW()),
+            ($1, CURRENT_DATE - 2, 'high', 'low', 'chat', 'shattered', NOW())`,
+    [B],
+  );
+  d = await classifyMissedRunDisposition(B, addUTC(today, -3));
+  assert.equal(d.recommendation, "ease_plan", "demotivated athlete → ease the plan");
+
+  // (c) Sparse: no persona, no state → safe default is to ask.
+  const C = "p4-sparse";
+  await seedP4User(C, []);
+  d = await classifyMissedRunDisposition(C, addUTC(today, -3));
+  assert.equal(d.recommendation, "ask_runner", "thin signal → ask the runner");
+  assert.ok(d.confidence < 0.5, "low confidence on sparse data");
+
+  // (d) Missed inside a no-run window → not a real miss.
+  const E = "p4-window";
+  await seedP4User(E, []);
+  await pool.query(
+    `INSERT INTO no_run_windows (id, user_id, start_date, end_date, reason)
+     VALUES ('p4-nrw', $1, CURRENT_DATE - 5, CURRENT_DATE - 1, 'travel')`,
+    [E],
+  );
+  d = await classifyMissedRunDisposition(E, addUTC(today, -3));
+  assert.equal(d.recommendation, "ask_runner", "miss inside a no-run window isn't raised");
+  assert.equal(d.confidence, 0);
+
+  for (const u of [A, B, C, E]) {
+    await pool.query(`DELETE FROM "user" WHERE id = $1`, [u]);
+  }
+});
+
+test("delayByRewrite — rotates the prescription forward, skips rest/completed", async () => {
+  const { pool } = await import("@/lib/db");
+  const { delayByRewrite } = await import("@/lib/coach/adapt");
+  const { getWorkoutByDate } = await import("@/lib/training-plans/store");
+  const today = await p4Today();
+  const U = "p4-delay";
+  await seedP4User(U, [
+    { id: "dl-miss", days: -1, type: "intervals", status: "missed", km: 10,
+      structure: [{ label: "Rep", detail: "hard", durationMin: 3, durationSec: null }] },
+    { id: "dl-1", days: 1, type: "tempo", status: "planned", km: 8, dur: 50 },
+    { id: "dl-2", days: 2, type: "easy", status: "planned", km: 6, dur: 40 },
+    { id: "dl-3", days: 3, type: "rest", status: "planned" },
+    { id: "dl-4", days: 4, type: "long", status: "planned", km: 20, dur: 130 },
+    { id: "dl-5", days: 5, type: "easy", status: "completed", km: 5 },
+  ]);
+
+  const r = await delayByRewrite(U, addUTC(today, -1), "stay on track");
+  assert.equal(r.beforeSnapshot.workouts.length, 3, "snapshots the 3 shifted slots");
+
+  const w1 = await getWorkoutByDate(U, addUTC(today, 1));
+  assert.match(w1?.workoutType ?? "", /interval/, "missed intervals slides onto the next slot");
+  assert.equal(w1?.plannedDistanceKm, 10);
+  assert.equal((w1?.structure ?? []).length, 1, "structure moves with the prescription");
+  const w2 = await getWorkoutByDate(U, addUTC(today, 2));
+  assert.equal(w2?.plannedDistanceKm, 8, "tempo ripples to the following slot");
+  const w3 = await getWorkoutByDate(U, addUTC(today, 3));
+  assert.equal(w3?.workoutType, "rest", "rest day untouched");
+  const w4 = await getWorkoutByDate(U, addUTC(today, 4));
+  assert.equal(w4?.plannedDistanceKm, 6, "easy lands on the long-run slot (long rolls off)");
+  const w5 = await getWorkoutByDate(U, addUTC(today, 5));
+  assert.equal(w5?.status, "completed", "completed day untouched");
+  assert.equal(w5?.plannedDistanceKm, 5);
+
+  await pool.query(`DELETE FROM "user" WHERE id = $1`, [U]);
+});
+
+test("easePlanInRange — quality turns to easy, easy/rest/completed left alone", async () => {
+  const { pool } = await import("@/lib/db");
+  const { easePlanInRange } = await import("@/lib/coach/adapt");
+  const { getWorkoutByDate } = await import("@/lib/training-plans/store");
+  const today = await p4Today();
+  const U = "p4-ease";
+  await seedP4User(U, [
+    { id: "ez-1", days: 1, type: "tempo", status: "planned", km: 10, dur: 60,
+      structure: [{ label: "Rep", detail: "hard", durationMin: 5, durationSec: null }] },
+    { id: "ez-2", days: 2, type: "easy", status: "planned", km: 6, dur: 40 },
+    { id: "ez-3", days: 3, type: "rest", status: "planned" },
+  ]);
+
+  const r = await easePlanInRange(U, today, addUTC(today, 6), "quality_to_easy", "ease back");
+  assert.equal(r.beforeSnapshot.workouts.length, 1, "only the quality day is touched");
+
+  const w1 = await getWorkoutByDate(U, addUTC(today, 1));
+  assert.equal(w1?.workoutType, "easy", "tempo → easy");
+  assert.equal(w1?.plannedDistanceKm, 8, "km scaled 0.8");
+  assert.equal(w1?.plannedDurationMin, 42, "dur scaled 0.7");
+  assert.equal((w1?.structure ?? []).length, 0, "stale rep breakdown cleared");
+  const w2 = await getWorkoutByDate(U, addUTC(today, 2));
+  assert.equal(w2?.plannedDistanceKm, 6, "already-easy day left alone");
+
+  await pool.query(`DELETE FROM "user" WHERE id = $1`, [U]);
+});
+
+test("resolveAction — accept applies + snapshots, undo restores, dismiss is inert", async () => {
+  const { pool } = await import("@/lib/db");
+  const { recordCoachAction, getCoachAction } = await import("@/lib/coach/agent");
+  const { resolveAction } = await import("@/lib/coach/action-resolve");
+  const { getWorkoutByDate } = await import("@/lib/training-plans/store");
+  const today = await p4Today();
+  const U = "p4-resolve";
+  await seedP4User(U, [
+    { id: "rv-1", days: 1, type: "tempo", status: "planned", km: 10, dur: 60,
+      structure: [{ label: "Rep", detail: "hard", durationMin: 5, durationSec: null }] },
+    { id: "rv-2", days: 2, type: "threshold", status: "planned", km: 9, dur: 55 },
+  ]);
+
+  // Propose an ease, then accept → applies + persists the accept-time snapshot.
+  const easeId = await recordCoachAction(U, {
+    tool: "handle_missed_run",
+    tier: 2,
+    status: "proposed",
+    reason: "ease back",
+    params: { startDate: today, endDate: addUTC(today, 6), mode: "quality_to_easy" },
+  });
+  let res = await resolveAction(U, easeId, "accept");
+  assert.equal(res.status, "applied");
+  let w1 = await getWorkoutByDate(U, addUTC(today, 1));
+  assert.equal(w1?.workoutType, "easy", "accept eased the quality day");
+  const acted = await getCoachAction(U, easeId);
+  const snap = acted?.beforeSnapshot as { workouts?: unknown[] };
+  assert.ok((snap.workouts?.length ?? 0) >= 1, "before-snapshot captured at accept time");
+
+  // Accept again → idempotent no-op (already applied).
+  res = await resolveAction(U, easeId, "accept");
+  assert.equal(res.noop, true, "second accept is a no-op");
+
+  // Undo → restores the original tempo prescription.
+  res = await resolveAction(U, easeId, "undo");
+  assert.equal(res.status, "undone");
+  w1 = await getWorkoutByDate(U, addUTC(today, 1));
+  assert.equal(w1?.workoutType, "tempo", "undo restored the workout type");
+  assert.equal(w1?.plannedDistanceKm, 10, "undo restored distance");
+  assert.equal((w1?.structure ?? []).length, 1, "undo restored the rep breakdown");
+
+  // Dismiss a fresh proposal → rejected, no mutation.
+  const dropId = await recordCoachAction(U, {
+    tool: "handle_missed_run",
+    tier: 2,
+    status: "proposed",
+    reason: "ease back",
+    params: { startDate: today, endDate: addUTC(today, 6), mode: "quality_to_easy" },
+  });
+  res = await resolveAction(U, dropId, "dismiss");
+  assert.equal(res.status, "rejected");
+  const w2 = await getWorkoutByDate(U, addUTC(today, 2));
+  assert.equal(w2?.workoutType, "threshold", "dismiss changed nothing");
+
+  await pool.query(`DELETE FROM "user" WHERE id = $1`, [U]);
+});
+
+test("resolveAction — injury pause creates a no-run window; undo deletes it", async () => {
+  const { pool } = await import("@/lib/db");
+  const { recordCoachAction } = await import("@/lib/coach/agent");
+  const { resolveAction } = await import("@/lib/coach/action-resolve");
+  const { getNoRunWindowsByUserId } = await import("@/lib/dashboard/no-run-windows");
+  const { getWorkoutByDate } = await import("@/lib/training-plans/store");
+  const today = await p4Today();
+  const U = "p4-pause";
+  await seedP4User(U, [
+    { id: "pa-1", days: 1, type: "tempo", status: "planned", km: 10, dur: 60 },
+    { id: "pa-2", days: 2, type: "easy", status: "planned", km: 6, dur: 40 },
+  ]);
+  const id = await recordCoachAction(U, {
+    tool: "ease_or_pause_plan",
+    tier: 2,
+    status: "proposed",
+    reason: "sharp knee pain",
+    params: { action: "pause", startDate: today, endDate: addUTC(today, 3), reason: "knee" },
+  });
+  const res = await resolveAction(U, id, "accept");
+  assert.equal(res.status, "applied");
+  assert.equal(
+    (await getWorkoutByDate(U, addUTC(today, 1)))?.workoutType,
+    "rest",
+    "pause set the day to rest",
+  );
+  assert.equal((await getNoRunWindowsByUserId(U)).length, 1, "a no-run window was created");
+
+  await resolveAction(U, id, "undo");
+  assert.equal(
+    (await getWorkoutByDate(U, addUTC(today, 1)))?.workoutType,
+    "tempo",
+    "undo restored the session",
+  );
+  assert.equal((await getNoRunWindowsByUserId(U)).length, 0, "undo deleted the no-run window");
+
+  await pool.query(`DELETE FROM "user" WHERE id = $1`, [U]);
+});
+
+test("no-run-windows — create / active filter / delete round-trip", async () => {
+  const { pool } = await import("@/lib/db");
+  const {
+    createNoRunWindow,
+    getNoRunWindowsByUserId,
+    getActiveNoRunWindows,
+    deleteNoRunWindow,
+  } = await import("@/lib/dashboard/no-run-windows");
+  const today = await p4Today();
+  const U = "p4-nrw";
+  await seedP4User(U, []);
+  const future = await createNoRunWindow(U, {
+    startDate: addUTC(today, 2),
+    endDate: addUTC(today, 5),
+    reason: "trip",
+  });
+  await createNoRunWindow(U, {
+    startDate: addUTC(today, -10),
+    endDate: addUTC(today, -7),
+    reason: "old",
+  });
+  assert.equal((await getNoRunWindowsByUserId(U)).length, 2);
+  const active = await getActiveNoRunWindows(U, today);
+  assert.equal(active.length, 1, "only the not-yet-ended window is active");
+  assert.equal(active[0].id, future);
+  await deleteNoRunWindow(U, future);
+  assert.equal((await getNoRunWindowsByUserId(U)).length, 1, "delete removed it");
+
+  await pool.query(`DELETE FROM "user" WHERE id = $1`, [U]);
+});
+
+test("coach messages — action_id links a message to its surfaced coach_action", async () => {
+  const { pool } = await import("@/lib/db");
+  const { recordCoachAction } = await import("@/lib/coach/agent");
+  const { addCoachMessage, getCoachMessages, setMessageAdaptations } = await import(
+    "@/lib/coach/store"
+  );
+  const U = "p4-msg";
+  await seedP4User(U, []);
+  const actionId = await recordCoachAction(U, {
+    tool: "ease_or_pause_plan",
+    tier: 2,
+    status: "proposed",
+    reason: "knee pain",
+  });
+  await addCoachMessage(U, "coach", "Want me to ease off?", null, null, actionId);
+  let msgs = await getCoachMessages(U);
+  const withAction = msgs.find((m) => m.action != null);
+  assert.ok(withAction, "a message carries the joined action");
+  assert.equal(withAction?.action?.id, actionId);
+  assert.equal(withAction?.action?.tool, "ease_or_pause_plan");
+  assert.equal(withAction?.action?.status, "proposed");
+
+  // Accept-time adaptations persist onto the linked message (survives reload).
+  await setMessageAdaptations(U, actionId, [{ date: "2026-01-01", summary: "eased Tue" }]);
+  msgs = await getCoachMessages(U);
+  const updated = msgs.find((m) => m.action?.id === actionId);
+  assert.equal(updated?.adaptations?.[0]?.summary, "eased Tue", "adaptations hydrate on reload");
+
+  await pool.query(`DELETE FROM "user" WHERE id = $1`, [U]);
+});
+
+test("delayByRewrite — excludes the missed day itself (no duplicate when missed is today)", async () => {
+  const { pool } = await import("@/lib/db");
+  const { delayByRewrite } = await import("@/lib/coach/adapt");
+  const { getWorkoutByDate } = await import("@/lib/training-plans/store");
+  const today = await p4Today();
+  const U = "p4-delay-today";
+  await seedP4User(U, [
+    { id: "dt-0", days: 0, type: "tempo", status: "planned", km: 9 },
+    { id: "dt-1", days: 1, type: "easy", status: "planned", km: 6 },
+    { id: "dt-2", days: 2, type: "long", status: "planned", km: 18 },
+  ]);
+
+  await delayByRewrite(U, today, "push today to tomorrow");
+  const w0 = await getWorkoutByDate(U, today);
+  assert.equal(w0?.plannedDistanceKm, 9, "the missed (today) row itself is untouched");
+  const w1 = await getWorkoutByDate(U, addUTC(today, 1));
+  assert.match(w1?.workoutType ?? "", /tempo/, "today's session slides onto tomorrow");
+  assert.equal(w1?.plannedDistanceKm, 9);
+  const w2 = await getWorkoutByDate(U, addUTC(today, 2));
+  assert.equal(w2?.plannedDistanceKm, 6, "the easy ripples forward (no duplicate tempo)");
+
+  await pool.query(`DELETE FROM "user" WHERE id = $1`, [U]);
+});
+
+test("daily state — injury_severity accumulates; buildCoachContext surfaces injury + miss", async () => {
+  const { pool } = await import("@/lib/db");
+  const { upsertDailyState, getRecentDailyState } = await import("@/lib/coach/agent");
+  const { buildCoachContext } = await import("@/lib/coach/context");
+  const today = await p4Today();
+  const U = "p4-injury";
+  await seedP4User(U, [
+    { id: "ij-miss", days: -2, type: "tempo", status: "missed", km: 8 },
+  ]);
+  await upsertDailyState(U, today, { soreness: "calves" }, "chat", "calves a bit tight");
+  await upsertDailyState(U, today, { injurySeverity: "severe" }, "chat", "sharp knee pain");
+  const states = await getRecentDailyState(U, 10);
+  const s = states.find((x) => x.date === today);
+  assert.equal(s?.injurySeverity, "severe", "injury severity stored");
+  assert.equal(String(s?.soreness), "calves", "earlier soreness still there (COALESCE merge)");
+
+  // The new SELECTs (injury column, no-run windows, missed-run classify) must
+  // all run without a SQL regression, and the prompt should mention both.
+  const ctx = await buildCoachContext(U);
+  assert.match(ctx, /INJURY GUARDRAIL/, "injury guardrail hint present");
+  assert.match(ctx, /MISSED RUN/, "missed-run read present");
+
+  await pool.query(`DELETE FROM "user" WHERE id = $1`, [U]);
 });
 
 test("normalizeStructure — numbered labels + drifting recovery fold into one N×", async () => {

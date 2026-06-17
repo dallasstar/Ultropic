@@ -5,7 +5,66 @@ import { type ReactNode, useEffect, useRef, useState } from "react";
 
 import { stripCitations } from "@/lib/coach/strip-citations";
 
-import { useCoachPanel, useCoachThread } from "../coach-panel-context";
+import {
+  useCoachPanel,
+  useCoachThread,
+  type ActionVerb,
+  type CoachAction,
+} from "../coach-panel-context";
+
+// Accept / Dismiss / Undo card for a coach action surfaced on a message. Tier-0
+// (silent state/memory) never renders. Optimistic status flips come from the
+// thread store, so once tapped the buttons swap to the resolved label.
+function ActionCard({
+  action,
+  onResolve,
+}: {
+  action: CoachAction;
+  onResolve: (id: string, verb: ActionVerb) => void;
+}) {
+  if (action.tier === 0) return null;
+  if (action.status === "rejected") {
+    return <div className="action done">Dismissed</div>;
+  }
+  if (action.status === "undone") {
+    return <div className="action done">Undone</div>;
+  }
+  if (action.status === "proposed") {
+    return (
+      <div className="action proposed">
+        {action.reason ? <div className="action-reason">{action.reason}</div> : null}
+        <div className="action-btns">
+          <button
+            className="action-btn primary"
+            onClick={() => onResolve(action.id, "accept")}
+            type="button"
+          >
+            Yes, do it
+          </button>
+          <button
+            className="action-btn"
+            onClick={() => onResolve(action.id, "dismiss")}
+            type="button"
+          >
+            Not now
+          </button>
+        </div>
+      </div>
+    );
+  }
+  // applied / accepted — offer a one-tap undo.
+  return (
+    <div className="action applied">
+      <button
+        className="action-btn"
+        onClick={() => onResolve(action.id, "undo")}
+        type="button"
+      >
+        Undo
+      </button>
+    </div>
+  );
+}
 
 // Render coach text with internal markdown links: [label](/path) → <Link>.
 // Only internal paths (a single leading "/") become links; everything else
@@ -59,7 +118,7 @@ export default function CoachThread({
   variant?: "page" | "panel";
   onNavigate?: () => void;
 }) {
-  const { messages, sending, error, send } = useCoachThread();
+  const { messages, sending, error, send, resolveCard } = useCoachThread();
   const { workoutId, activityId } = useCoachPanel();
   const [input, setInput] = useState("");
   const endRef = useRef<HTMLDivElement>(null);
@@ -112,6 +171,9 @@ export default function CoachThread({
                       </div>
                     ))}
                   </div>
+                ) : null}
+                {m.role === "coach" && m.action ? (
+                  <ActionCard action={m.action} onResolve={resolveCard} />
                 ) : null}
               </div>
             </div>

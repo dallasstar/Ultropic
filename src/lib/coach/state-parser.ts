@@ -36,6 +36,7 @@ const LEVELS = ["low", "normal", "high"] as const;
 const TRAJECTORIES = ["improving", "steady", "worsening"] as const;
 const FATIGUE_TYPES = ["muscular", "systemic", "mental"] as const;
 const SLEEP_QUALITIES = ["good", "ok", "poor"] as const;
+const INJURY_SEVERITIES = ["mild", "moderate", "severe"] as const;
 
 function clamp<T extends string>(
   value: unknown,
@@ -75,6 +76,11 @@ const STATE_SCHEMA = {
       type: ["string", "null"],
       description: "Anything about eating/drinking/gut, e.g. 'skipped breakfast'",
     },
+    injury_severity: {
+      type: ["string", "null"],
+      description:
+        "null UNLESS the runner reports SHARP/localised pain, swelling, a joint giving way, or being unable to run (e.g. 'sharp knee pain on descents', 'swollen ankle, can't run'). mild | moderate | severe. NOT for normal diffuse muscle soreness after a hard or long run — that is 'soreness', not an injury.",
+    },
     memory_facts: {
       type: "array",
       description:
@@ -109,6 +115,7 @@ const STATE_SCHEMA = {
     "motivation",
     "rpe",
     "fueling",
+    "injury_severity",
     "memory_facts",
   ],
 } as const;
@@ -124,6 +131,7 @@ type ParsedState = {
   motivation: string | null;
   rpe: string | null;
   fueling: string | null;
+  injury_severity: string | null;
   memory_facts: { key: string; value: string; kind: string }[];
 };
 
@@ -138,7 +146,8 @@ function hasStateSignal(s: DailyStateInput): boolean {
     s.workStress != null ||
     s.motivation != null ||
     s.rpe != null ||
-    s.fueling != null
+    s.fueling != null ||
+    s.injurySeverity != null
   );
 }
 
@@ -168,6 +177,7 @@ export async function parseAthleteState(
         "You extract a runner's subjective state and durable facts from their own words, for their running coach.",
         "Only record what the runner EXPLICITLY says or clearly implies about THEMSELVES. Never infer, never invent. If the message doesn't mention something, that field is null.",
         "Map sleep_quality/fatigue_level/work_stress/motivation to the buckets in each field's description. fatigue_trajectory is whether they're trending better or worse over recent days.",
+        "INJURY vs SORENESS: acute SHARP/localised pain, swelling, or being unable to run reported in TODAY's message → injury_severity (transient daily state). Diffuse muscle soreness a day or two after a hard/long run is normal training (DOMS) → soreness, NOT injury_severity. A recurring niggle or injury history → a memory_fact with kind='injury' (durable), not injury_severity.",
         "memory_facts are DURABLE facts that stay true across sessions — equipment ('has a treadmill'), constraints ('no long runs on work trips'), preferences ('prefers morning runs'), recurring niggles ('left knee cranky on downhills'), or a route they like. Do NOT put today's transient mood, soreness, or sleep in memory_facts. Empty array if none.",
         "Use a short stable snake-case key for each fact. Be conservative — at most a few facts, only clear ones.",
         "Return JSON matching the schema. Plain values only.",
@@ -217,6 +227,7 @@ export async function parseAthleteState(
         typeof parsed.fueling === "string" && parsed.fueling.trim()
           ? parsed.fueling.trim()
           : null,
+      injurySeverity: clamp(parsed.injury_severity, INJURY_SEVERITIES),
     };
 
     const tz = await getUserTimezone(userId);

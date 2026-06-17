@@ -5,7 +5,11 @@ import { todayInTimeZone } from "@/lib/time";
 import { getPlanRollState } from "@/lib/training-plans/macro-store";
 import {
   getWorkoutByDate,
+  getWorkoutsInRange,
+  overwriteWorkoutPrescription,
   updateWorkoutFields,
+  type StoredTrainingPlanWorkout,
+  type WorkoutPrescriptionFields,
 } from "@/lib/training-plans/store";
 import { publishWindow, WINDOW_DAYS } from "@/lib/training-plans/window";
 
@@ -16,6 +20,17 @@ export type ProposedChange = {
   planned_distance_km: number | null;
   planned_duration_min: number | null;
 };
+
+// A full-prescription before-image, captured before a mutation so the edit can
+// be restored exactly on Undo. Stored in coach_actions.before_snapshot.
+export type WorkoutSnapshot = { id: string; date: string } & WorkoutPrescriptionFields;
+
+export type AdaptResult = {
+  adaptations: CoachAdaptation[];
+  beforeSnapshot: { workouts: WorkoutSnapshot[] };
+};
+
+const EMPTY: AdaptResult = { adaptations: [], beforeSnapshot: { workouts: [] } };
 
 function addDays(date: string, days: number) {
   const d = new Date(`${date}T00:00:00.000Z`);
@@ -35,67 +50,373 @@ function label(type: string | null, km: number | null) {
   return km != null ? `${t} ${km}km` : t;
 }
 
+function presc(w: StoredTrainingPlanWorkout): WorkoutPrescriptionFields {
+  return {
+    workoutType: w.workoutType,
+    description: w.description,
+    plannedDistanceKm: w.plannedDistanceKm,
+    plannedDurationMin: w.plannedDurationMin,
+    targetPaceMinSPerKm: w.targetPaceMinSPerKm,
+    targetPaceMaxSPerKm: w.targetPaceMaxSPerKm,
+    targetHrZone: w.targetHrZone,
+    targetElevationGainM: w.targetElevationGainM,
+    structure: w.structure ?? [],
+    coachRationale: w.coachRationale,
+  };
+}
+
+function snapshot(w: StoredTrainingPlanWorkout): WorkoutSnapshot {
+  return { id: w.id, date: w.date, ...presc(w) };
+}
+
+/**
+ * Pure read of the before-image for a future date range — every not-yet-completed
+ * day in [start, end] (clamped to today..window). Captured BEFORE a propose→accept
+ * mutation and stored atomically with the status flip, so Undo always has a
+ * faithful snapshot even if the mutation is still in flight or fails. A superset
+ * of the rows the mutation touches is fine: restoring an unchanged row is a no-op.
+ */
+export async function snapshotRange(
+  userId: string,
+  start: string,
+  end: string,
+): Promise<WorkoutSnapshot[]> {
+  const today = todayInTimeZone(await getUserTimezone(userId));
+  const from = start < today ? today : start;
+  const windowEnd = addDays(today, WINDOW_DAYS - 1);
+  const to = end > windowEnd ? windowEnd : end;
+  if (to < from) return [];
+  const days = (await getWorkoutsInRange(userId, from, to)).filter(
+    (w) => w.status !== "completed",
+  );
+  return days.map(snapshot);
+}
+
+function isRest(type: string | null) {
+  return (type ?? "").toLowerCase() === "rest";
+}
+
+const QUALITY_HINTS = [
+  "tempo",
+  "threshold",
+  "interval",
+  "vo2",
+  "fartlek",
+  "hill",
+  "race",
+  "long",
+  "speed",
+  "progression",
+  "workout",
+  "quality",
+];
+
+function isQualityType(type: string | null) {
+  const t = (type ?? "").toLowerCase();
+  if (!t || t.includes("easy") || t.includes("recovery") || isRest(type)) {
+    return false;
+  }
+  return QUALITY_HINTS.some((h) => t.includes(h));
+}
+
+function round1(n: number) {
+  return Math.round(n * 10) / 10;
+}
+
+/** Republish the rolling window to Intervals; best-effort (edits are saved regardless). */
+async function republish(userId: string) {
+  const state = await getPlanRollState(userId);
+  if (state) {
+    try {
+      await publishWindow(userId, state.planId);
+    } catch {
+      // Edits are saved; the calendar reconciles on the next publish.
+    }
+  }
+}
+
 /**
  * Apply coach-proposed workout changes. Guardrails: only future,
  * not-yet-completed days inside the rolling 2-week window; capped; only the
  * fields the coach set. Re-publishes the window so Intervals stays in sync.
- * Returns human-readable old→new summaries for the "Plan updated" card.
+ * Returns human-readable old→new summaries for the "Plan updated" card, plus a
+ * before-snapshot so the edit can be undone in one tap.
  */
 export async function applyPlanAdjustments(
   userId: string,
   changes: ProposedChange[],
-): Promise<CoachAdaptation[]> {
+): Promise<AdaptResult> {
   const today = todayInTimeZone(await getUserTimezone(userId));
-  // Hold the per-user lock so the edits + republish are atomic with respect to
-  // background generation / roll-forward (the coach's explicit edits win).
   const result = await withUserLock(userId, { blocking: true }, async () => {
     const windowEnd = addDays(today, WINDOW_DAYS - 1);
     const applied: CoachAdaptation[] = [];
+    const before: WorkoutSnapshot[] = [];
 
-  for (const change of changes.slice(0, 10)) {
-    if (!change?.date || change.date < today || change.date > windowEnd) {
-      continue;
-    }
-    const workout = await getWorkoutByDate(userId, change.date);
-    if (!workout || workout.status === "completed") {
-      continue;
-    }
-
-    const before = label(workout.workoutType, workout.plannedDistanceKm);
-    const after = label(
-      change.type ?? workout.workoutType,
-      change.planned_distance_km ?? workout.plannedDistanceKm,
-    );
-
-    await updateWorkoutFields(workout.id, {
-      workoutType: change.type,
-      description: change.description,
-      plannedDistanceKm: change.planned_distance_km,
-      plannedDurationMin: change.planned_duration_min,
-    });
-
-    applied.push({
-      date: change.date,
-      summary:
-        before === after
-          ? `${weekday(change.date)}: ${after}`
-          : `${weekday(change.date)}: ${before} → ${after}`,
-    });
-  }
-
-    if (applied.length > 0) {
-      const state = await getPlanRollState(userId);
-      if (state) {
-        try {
-          await publishWindow(userId, state.planId);
-        } catch {
-          // Edits are saved; calendar will reconcile on the next publish.
-        }
+    for (const change of changes.slice(0, 10)) {
+      if (!change?.date || change.date < today || change.date > windowEnd) {
+        continue;
       }
+      const workout = await getWorkoutByDate(userId, change.date);
+      if (!workout || workout.status === "completed") {
+        continue;
+      }
+
+      before.push(snapshot(workout));
+
+      const beforeLabel = label(workout.workoutType, workout.plannedDistanceKm);
+      const afterLabel = label(
+        change.type ?? workout.workoutType,
+        change.planned_distance_km ?? workout.plannedDistanceKm,
+      );
+
+      await updateWorkoutFields(workout.id, {
+        workoutType: change.type,
+        description: change.description,
+        plannedDistanceKm: change.planned_distance_km,
+        plannedDurationMin: change.planned_duration_min,
+      });
+
+      applied.push({
+        date: change.date,
+        summary:
+          beforeLabel === afterLabel
+            ? `${weekday(change.date)}: ${afterLabel}`
+            : `${weekday(change.date)}: ${beforeLabel} → ${afterLabel}`,
+      });
     }
 
-    return applied;
+    if (applied.length > 0) await republish(userId);
+    return { adaptations: applied, beforeSnapshot: { workouts: before } };
   });
 
-  return result ?? [];
+  return result ?? EMPTY;
+}
+
+/**
+ * "Delay by a day" for the ambitious runner who missed a session: slide the
+ * whole upcoming sequence forward one training slot and re-insert the missed
+ * session's prescription at the front. Implemented by ROTATING full
+ * prescriptions between rows (NOT by mutating workout_date) — workout dates and
+ * their date-derived Intervals external_ids stay put, so the calendar never
+ * orphans an event. The tail session beyond the window rolls off (it would be
+ * re-detailed by the roll-forward anyway).
+ */
+export async function delayByRewrite(
+  userId: string,
+  missedDate: string,
+  reason: string,
+): Promise<AdaptResult> {
+  const today = todayInTimeZone(await getUserTimezone(userId));
+  const result = await withUserLock(userId, { blocking: true }, async () => {
+    const missed = await getWorkoutByDate(userId, missedDate);
+    if (!missed || isRest(missed.workoutType)) return EMPTY;
+
+    const windowEnd = addDays(today, WINDOW_DAYS - 1);
+    const slots = (await getWorkoutsInRange(userId, today, windowEnd)).filter(
+      (w) =>
+        w.status !== "completed" &&
+        !isRest(w.workoutType) &&
+        // Exclude the missed day itself (if it's today/future) so its prescription
+        // isn't both the inserted content AND a slot — which would duplicate it.
+        w.date !== missedDate,
+    );
+    if (slots.length === 0) return EMPTY;
+
+    const before = slots.map(snapshot);
+    // Contents to write, front-loaded with the missed session: each slot takes
+    // the previous slot's old prescription; the last slot's old content drops.
+    const incoming: WorkoutPrescriptionFields[] = [
+      presc(missed),
+      ...slots.slice(0, -1).map(presc),
+    ];
+    for (let i = 0; i < slots.length; i += 1) {
+      await overwriteWorkoutPrescription(slots[i].id, incoming[i]);
+    }
+
+    await republish(userId);
+    const front = slots[0];
+    return {
+      adaptations: [
+        {
+          date: front.date,
+          summary: `Plan shifted forward a day — ${label(
+            missed.workoutType,
+            missed.plannedDistanceKm,
+          )} picked up ${weekday(front.date)}.`,
+        },
+      ],
+      beforeSnapshot: { workouts: before },
+    } satisfies AdaptResult;
+  });
+  return result ?? EMPTY;
+}
+
+export type EaseMode = "quality_to_easy" | "half_volume";
+
+function easedPrescription(
+  w: StoredTrainingPlanWorkout,
+  mode: EaseMode,
+): WorkoutPrescriptionFields | null {
+  if (mode === "quality_to_easy") {
+    if (!isQualityType(w.workoutType)) return null; // leave easy/recovery days be
+    const km = w.plannedDistanceKm != null ? round1(w.plannedDistanceKm * 0.8) : null;
+    const dur =
+      w.plannedDurationMin != null ? Math.round(w.plannedDurationMin * 0.7) : null;
+    return {
+      workoutType: "easy",
+      description: km
+        ? `Easy ${km}km at a conversational pace — easing back this stretch, so keep it relaxed and skip the numbers.`
+        : "Easy run at a conversational pace — easing back this stretch, keep it relaxed.",
+      plannedDistanceKm: km,
+      plannedDurationMin: dur,
+      targetPaceMinSPerKm: null,
+      targetPaceMaxSPerKm: null,
+      targetHrZone: 2,
+      targetElevationGainM: null,
+      structure: [],
+      coachRationale: "Eased from a quality session to relieve pressure.",
+    };
+  }
+  // half_volume: keep the intent, halve the load, drop the now-stale breakdown.
+  if (isRest(w.workoutType)) return null;
+  const km = w.plannedDistanceKm != null ? round1(w.plannedDistanceKm * 0.5) : null;
+  const dur =
+    w.plannedDurationMin != null ? Math.round(w.plannedDurationMin * 0.6) : null;
+  return {
+    workoutType: w.workoutType,
+    description: km
+      ? `About ${km}km today — half the usual volume while you recover. Keep the effort honest but short.`
+      : `Half the usual volume today while you recover.`,
+    plannedDistanceKm: km,
+    plannedDurationMin: dur,
+    targetPaceMinSPerKm: w.targetPaceMinSPerKm,
+    targetPaceMaxSPerKm: w.targetPaceMaxSPerKm,
+    targetHrZone: w.targetHrZone,
+    targetElevationGainM: null,
+    structure: [],
+    coachRationale: "Volume trimmed to ease the load.",
+  };
+}
+
+/**
+ * Ease the plan over a date range — turn quality work into easy running (or
+ * halve the volume) for the demotivated/under-pressure runner. Future,
+ * not-yet-completed, non-rest days only. Snapshots each touched day for Undo.
+ */
+export async function easePlanInRange(
+  userId: string,
+  start: string,
+  end: string,
+  mode: EaseMode,
+  _reason: string,
+): Promise<AdaptResult> {
+  const today = todayInTimeZone(await getUserTimezone(userId));
+  const from = start < today ? today : start;
+  const windowEnd = addDays(today, WINDOW_DAYS - 1);
+  const to = end > windowEnd ? windowEnd : end;
+  if (to < from) return EMPTY;
+
+  const result = await withUserLock(userId, { blocking: true }, async () => {
+    const days = (await getWorkoutsInRange(userId, from, to)).filter(
+      (w) => w.status !== "completed",
+    );
+    const before: WorkoutSnapshot[] = [];
+    const applied: CoachAdaptation[] = [];
+
+    for (const w of days) {
+      const next = easedPrescription(w, mode);
+      if (!next) continue;
+      before.push(snapshot(w));
+      await overwriteWorkoutPrescription(w.id, next);
+      applied.push({
+        date: w.date,
+        summary: `${weekday(w.date)}: ${label(
+          w.workoutType,
+          w.plannedDistanceKm,
+        )} → ${label(next.workoutType, next.plannedDistanceKm)}`,
+      });
+    }
+
+    if (applied.length > 0) await republish(userId);
+    return { adaptations: applied, beforeSnapshot: { workouts: before } };
+  });
+  return result ?? EMPTY;
+}
+
+/**
+ * Pause running over a date range — set the days to rest. Used by the injury
+ * "pause" path (the no-run-window row is created alongside by the caller).
+ */
+export async function pausePlanInRange(
+  userId: string,
+  start: string,
+  end: string,
+  reason: string,
+): Promise<AdaptResult> {
+  const today = todayInTimeZone(await getUserTimezone(userId));
+  const from = start < today ? today : start;
+  const windowEnd = addDays(today, WINDOW_DAYS - 1);
+  const to = end > windowEnd ? windowEnd : end;
+  if (to < from) return EMPTY;
+
+  const result = await withUserLock(userId, { blocking: true }, async () => {
+    const days = (await getWorkoutsInRange(userId, from, to)).filter(
+      (w) => w.status !== "completed" && !isRest(w.workoutType),
+    );
+    const before: WorkoutSnapshot[] = [];
+    const applied: CoachAdaptation[] = [];
+
+    for (const w of days) {
+      before.push(snapshot(w));
+      await overwriteWorkoutPrescription(w.id, {
+        workoutType: "rest",
+        description: reason
+          ? `Rest — recovering. ${reason}`.slice(0, 240)
+          : "Rest — recovering.",
+        plannedDistanceKm: null,
+        plannedDurationMin: null,
+        targetPaceMinSPerKm: null,
+        targetPaceMaxSPerKm: null,
+        targetHrZone: null,
+        targetElevationGainM: null,
+        structure: [],
+        coachRationale: "Paused for recovery.",
+      });
+      applied.push({ date: w.date, summary: `${weekday(w.date)}: rest` });
+    }
+
+    if (applied.length > 0) await republish(userId);
+    return { adaptations: applied, beforeSnapshot: { workouts: before } };
+  });
+  return result ?? EMPTY;
+}
+
+/** Restore a before-snapshot exactly (one-tap Undo). */
+export async function restoreWorkoutSnapshots(
+  userId: string,
+  snapshots: WorkoutSnapshot[],
+): Promise<number> {
+  if (!Array.isArray(snapshots) || snapshots.length === 0) return 0;
+  const result = await withUserLock(userId, { blocking: true }, async () => {
+    let n = 0;
+    for (const s of snapshots) {
+      if (!s?.id) continue;
+      await overwriteWorkoutPrescription(s.id, {
+        workoutType: s.workoutType,
+        description: s.description,
+        plannedDistanceKm: s.plannedDistanceKm,
+        plannedDurationMin: s.plannedDurationMin,
+        targetPaceMinSPerKm: s.targetPaceMinSPerKm,
+        targetPaceMaxSPerKm: s.targetPaceMaxSPerKm,
+        targetHrZone: s.targetHrZone,
+        targetElevationGainM: s.targetElevationGainM,
+        structure: s.structure ?? [],
+        coachRationale: s.coachRationale,
+      });
+      n += 1;
+    }
+    if (n > 0) await republish(userId);
+    return n;
+  });
+  return result ?? 0;
 }
