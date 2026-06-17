@@ -3,6 +3,7 @@ import { after } from "next/server";
 
 import { sendWelcomeIfNeeded } from "@/lib/billing/emails";
 import { getEntitlement } from "@/lib/billing/entitlement";
+import { maybeOfferFlexibleMode } from "@/lib/coach/flexible-offer";
 import { getCoachMessages } from "@/lib/coach/store";
 import {
   getUserProfileByUserId,
@@ -58,6 +59,9 @@ export default async function AppLayout({
     // Then: if a race has been run, re-anchor to the next A (or general) + new
     // block; if a general plan is near its end, append the next block.
     await maybeAdvancePlanLifecycle(session.user.id);
+    // Finally, the human-coach move: if the plan's being missed AND the runner
+    // has told us life is heavy, gently offer the flexible off-ramp (cooldowned).
+    await maybeOfferFlexibleMode(session.user.id);
   });
 
   return (

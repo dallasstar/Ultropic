@@ -1078,6 +1078,106 @@ test("agentic foundation — config defaults + coach_actions + memory", async ()
   assert.ok(!mem.some((m) => m.key === "all_or_nothing_risk"), "memory forgotten");
 });
 
+test("athlete daily state — partial upserts accumulate; getRecent reads back", async () => {
+  const { pool } = await import("@/lib/db");
+  const { upsertDailyState, getRecentDailyState } = await import(
+    "@/lib/coach/agent"
+  );
+  const { rows } = await pool.query<{ d: string }>(
+    "SELECT CURRENT_DATE::text AS d",
+  );
+  const today = rows[0].d;
+
+  // Two partial writes for the same day must merge, not clobber: a morning
+  // "slept badly" and an afternoon "work is mad / calves sore" both stick.
+  await upsertDailyState(
+    "test-user",
+    today,
+    { sleepHours: 5.5, sleepQuality: "poor" },
+    "chat",
+    "slept badly",
+  );
+  await upsertDailyState(
+    "test-user",
+    today,
+    { workStress: "high", soreness: "calves" },
+    "chat",
+    "work is mad, calves sore",
+  );
+
+  const states = await getRecentDailyState("test-user", 10);
+  const s = states.find((x) => x.date === today);
+  assert.ok(s, "a state row exists for today");
+  assert.equal(s?.sleepHours, 5.5, "first write's sleep survives (COALESCE merge)");
+  assert.equal(s?.sleepQuality, "poor");
+  assert.equal(s?.workStress, "high", "second write adds work stress");
+  assert.equal(String(s?.soreness), "calves", "soreness stored + read as JSONB");
+
+  // Clean up so other tests counting test-user state stay deterministic.
+  await pool.query("DELETE FROM athlete_daily_state WHERE user_id = 'test-user'");
+});
+
+test("shouldOfferFlexible — needs ≥2 missed runs AND a stress/sleep signal", async () => {
+  const { pool } = await import("@/lib/db");
+  const { shouldOfferFlexible } = await import("@/lib/coach/flexible-offer");
+  const U = "flex-user";
+  // Isolated fixture so the missed-run count is fully controlled (test-user's
+  // seeded plan has its own past days). Cascade-cleaned at the end.
+  await pool.query(`DELETE FROM "user" WHERE id = $1`, [U]);
+  await pool.query(
+    `INSERT INTO "user" (id, name, email, "emailVerified", "createdAt", "updatedAt")
+     VALUES ($1, 'Flex', 'flex@example.com', true, NOW(), NOW())`,
+    [U],
+  );
+  await pool.query(
+    `INSERT INTO training_plans
+       (id, user_id, status, plan_start_date, total_weeks, published_through)
+     VALUES ('flex-plan', $1, 'generated', CURRENT_DATE - 14, 12, CURRENT_DATE + 13)`,
+    [U],
+  );
+  const { rows } = await pool.query<{ d: string }>(
+    "SELECT CURRENT_DATE::text AS d",
+  );
+  const today = rows[0].d;
+  const addWO = (id: string, daysAgo: number, status: string, type = "easy") =>
+    pool.query(
+      `INSERT INTO training_plan_workouts
+         (id, plan_id, user_id, workout_date, description, intervals_external_id,
+          workout_type, status, week_number)
+       VALUES ($1, 'flex-plan', $2, CURRENT_DATE - ($3::int), 'run',
+               'ext-' || $1, $5, $4, 1)`,
+      [id, U, daysAgo, status, type],
+    );
+
+  let d = await shouldOfferFlexible(U, today);
+  assert.equal(d.offer, false, "no missed runs → no offer");
+
+  await addWO("flex-m1", 6, "missed");
+  await addWO("flex-m2", 3, "planned"); // past + unlogged = missed-equivalent
+  d = await shouldOfferFlexible(U, today);
+  assert.equal(d.missedCount, 2, "counts 'missed' AND past-unlogged 'planned'");
+  assert.equal(d.offer, false, "missed runs but no stress signal → no offer yet");
+
+  await pool.query(
+    `INSERT INTO athlete_daily_state (user_id, date, work_stress, source, raw, updated_at)
+     VALUES ($1, CURRENT_DATE - 1, 'high', 'chat', 'work is brutal', NOW())`,
+    [U],
+  );
+  d = await shouldOfferFlexible(U, today);
+  assert.equal(d.offer, true, "≥2 missed + a stress signal → offer");
+  assert.ok(
+    d.stressSignals.includes("high work stress"),
+    "names the signal that fired",
+  );
+
+  // A past planned REST day is not a missed run.
+  await addWO("flex-rest", 4, "planned", "rest");
+  d = await shouldOfferFlexible(U, today);
+  assert.equal(d.missedCount, 2, "a past planned rest day is not a missed run");
+
+  await pool.query(`DELETE FROM "user" WHERE id = $1`, [U]); // cascade cleanup
+});
+
 test("normalizeStructure — numbered labels + drifting recovery fold into one N×", async () => {
   const { normalizeStructure } = await import("@/lib/training-plans/sanitize");
   const { groupSegments } = await import("@/lib/coach/session-format");

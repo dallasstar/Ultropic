@@ -1,3 +1,9 @@
+import {
+  getAthleteMemory,
+  getRecentDailyState,
+  renderAthleteMemory,
+  type DailyState,
+} from "@/lib/coach/agent";
 import { formatPace } from "@/lib/coach/session-format";
 import { pool } from "@/lib/db";
 import {
@@ -34,6 +40,33 @@ function ymd(value: string | Date): string {
   return value instanceof Date ? value.toISOString().slice(0, 10) : value;
 }
 
+/**
+ * Compact lines from recent parsed daily state (sleep, soreness, fatigue,
+ * stress, motivation, fueling) — what the runner has told us in their own
+ * words. Drops empty days so the coach only sees real signal.
+ */
+function summarizeDailyState(states: DailyState[]): string[] {
+  const out: string[] = [];
+  for (const s of states.slice(0, 5)) {
+    const bits: string[] = [];
+    if (s.sleepHours != null) bits.push(`slept ${s.sleepHours}h`);
+    if (s.sleepQuality) bits.push(`sleep ${s.sleepQuality}`);
+    if (s.soreness) bits.push(`sore: ${String(s.soreness)}`);
+    if (s.fatigueLevel) {
+      bits.push(
+        `fatigue ${s.fatigueLevel}${s.fatigueTrajectory ? ` (${s.fatigueTrajectory})` : ""}${s.fatigueType ? `, ${s.fatigueType}` : ""}`,
+      );
+    } else if (s.fatigueTrajectory) {
+      bits.push(`fatigue ${s.fatigueTrajectory}`);
+    }
+    if (s.workStress) bits.push(`work stress ${s.workStress}`);
+    if (s.motivation) bits.push(`motivation ${s.motivation}`);
+    if (s.fueling) bits.push(`fuelling: ${String(s.fueling)}`);
+    if (bits.length) out.push(`- ${s.date}: ${bits.join("; ")}.`);
+  }
+  return out;
+}
+
 function addDaysUTC(date: string, days: number) {
   const d = new Date(`${date}T00:00:00.000Z`);
   d.setUTCDate(d.getUTCDate() + days);
@@ -62,8 +95,18 @@ function formatDateShort(date: string) {
  * current fitness/recovery.
  */
 export async function buildCoachContext(userId: string): Promise<string> {
-  const [profile, config, plan, history, wellness, weeks, recentDone, races] =
-    await Promise.all([
+  const [
+    profile,
+    config,
+    plan,
+    history,
+    wellness,
+    weeks,
+    recentDone,
+    races,
+    memory,
+    recentState,
+  ] = await Promise.all([
       getUserProfileByUserId(userId),
       getTrainingConfigurationByUserId(userId),
       getLatestTrainingPlanByUserId(userId),
@@ -98,6 +141,8 @@ export async function buildCoachContext(userId: string): Promise<string> {
         [userId],
       ),
       getRacesByUserId(userId),
+      getAthleteMemory(userId),
+      getRecentDailyState(userId, 10),
     ]);
 
   const today = todayInTimeZone(profile?.timezone);
@@ -215,6 +260,28 @@ export async function buildCoachContext(userId: string): Promise<string> {
     if (w.form !== null) bits.push(`form ${Number(w.form).toFixed(0)}`);
     if (w.resting_hr !== null) bits.push(`resting HR ${w.resting_hr}`);
     if (bits.length) lines.push(`Current fitness: ${bits.join(", ")}.`);
+  }
+
+  if (config?.planMode === "flexible") {
+    lines.push(
+      "Plan mode: FLEXIBLE — the athlete is in a lighter stretch. Sessions are optional and easy, the volume/vert ramp is paused. Be supportive and low-pressure; don't push intensity or chase numbers. When they're ready to build again, you can offer to switch back to a structured plan.",
+    );
+  }
+
+  const memoryLines = renderAthleteMemory(memory);
+  if (memoryLines) {
+    lines.push(
+      "What I know about this athlete (durable facts — use them, don't re-ask):",
+      memoryLines,
+    );
+  }
+
+  const stateLines = summarizeDailyState(recentState);
+  if (stateLines.length) {
+    lines.push(
+      "How the athlete has been feeling lately (from their own words — reference it, it makes them feel heard):",
+      ...stateLines,
+    );
   }
 
   lines.push(`Today is ${today}.`);

@@ -162,3 +162,113 @@ export function renderAthleteMemory(entries: MemoryEntry[]): string {
   if (entries.length === 0) return "";
   return entries.map((e) => `- (${e.kind}) ${e.key}: ${e.value}`).join("\n");
 }
+
+// ── Daily subjective state (parsed from prose) ────────────────────────────────
+
+export type DailyState = {
+  date: string;
+  sleepHours: number | null;
+  sleepQuality: string | null;
+  soreness: unknown;
+  fatigueLevel: string | null;
+  fatigueTrajectory: string | null;
+  fatigueType: string | null;
+  workStress: string | null;
+  motivation: string | null;
+  rpe: string | null;
+  fueling: unknown;
+};
+
+export type DailyStateInput = Partial<Omit<DailyState, "date">>;
+
+/**
+ * Upsert one day's parsed state. Only non-null fields overwrite — multiple
+ * messages in a day accumulate (a morning "slept badly" + an afternoon "legs
+ * sore" both stick) rather than the last write clobbering the rest.
+ */
+export async function upsertDailyState(
+  userId: string,
+  date: string,
+  s: DailyStateInput,
+  source: string,
+  raw: string,
+): Promise<void> {
+  await pool.query(
+    `INSERT INTO athlete_daily_state
+       (user_id, date, sleep_hours, sleep_quality, soreness, fatigue_level,
+        fatigue_trajectory, fatigue_type, work_stress, motivation, rpe, fueling,
+        source, raw, updated_at)
+     VALUES ($1,$2,$3,$4,$5::jsonb,$6,$7,$8,$9,$10,$11,$12::jsonb,$13,$14,NOW())
+     ON CONFLICT (user_id, date) DO UPDATE SET
+       sleep_hours = COALESCE(EXCLUDED.sleep_hours, athlete_daily_state.sleep_hours),
+       sleep_quality = COALESCE(EXCLUDED.sleep_quality, athlete_daily_state.sleep_quality),
+       soreness = COALESCE(EXCLUDED.soreness, athlete_daily_state.soreness),
+       fatigue_level = COALESCE(EXCLUDED.fatigue_level, athlete_daily_state.fatigue_level),
+       fatigue_trajectory = COALESCE(EXCLUDED.fatigue_trajectory, athlete_daily_state.fatigue_trajectory),
+       fatigue_type = COALESCE(EXCLUDED.fatigue_type, athlete_daily_state.fatigue_type),
+       work_stress = COALESCE(EXCLUDED.work_stress, athlete_daily_state.work_stress),
+       motivation = COALESCE(EXCLUDED.motivation, athlete_daily_state.motivation),
+       rpe = COALESCE(EXCLUDED.rpe, athlete_daily_state.rpe),
+       fueling = COALESCE(EXCLUDED.fueling, athlete_daily_state.fueling),
+       raw = EXCLUDED.raw,
+       updated_at = NOW()`,
+    [
+      userId,
+      date,
+      s.sleepHours ?? null,
+      s.sleepQuality ?? null,
+      s.soreness == null ? null : JSON.stringify(s.soreness),
+      s.fatigueLevel ?? null,
+      s.fatigueTrajectory ?? null,
+      s.fatigueType ?? null,
+      s.workStress ?? null,
+      s.motivation ?? null,
+      s.rpe ?? null,
+      s.fueling == null ? null : JSON.stringify(s.fueling),
+      source,
+      raw,
+    ],
+  );
+}
+
+type DailyStateRow = {
+  date: string | Date;
+  sleep_hours: string | number | null;
+  sleep_quality: string | null;
+  soreness: unknown;
+  fatigue_level: string | null;
+  fatigue_trajectory: string | null;
+  fatigue_type: string | null;
+  work_stress: string | null;
+  motivation: string | null;
+  rpe: string | null;
+  fueling: unknown;
+};
+
+export async function getRecentDailyState(
+  userId: string,
+  days = 10,
+): Promise<DailyState[]> {
+  const r = await pool.query<DailyStateRow>(
+    `SELECT date, sleep_hours, sleep_quality, soreness, fatigue_level,
+            fatigue_trajectory, fatigue_type, work_stress, motivation, rpe, fueling
+     FROM athlete_daily_state
+     WHERE user_id = $1 AND date >= CURRENT_DATE - ($2::int)
+     ORDER BY date DESC`,
+    [userId, days],
+  );
+  return r.rows.map((x) => ({
+    date: x.date instanceof Date ? x.date.toISOString().slice(0, 10) : x.date,
+    sleepHours:
+      x.sleep_hours == null ? null : Number.parseFloat(String(x.sleep_hours)),
+    sleepQuality: x.sleep_quality,
+    soreness: x.soreness,
+    fatigueLevel: x.fatigue_level,
+    fatigueTrajectory: x.fatigue_trajectory,
+    fatigueType: x.fatigue_type,
+    workStress: x.work_stress,
+    motivation: x.motivation,
+    rpe: x.rpe,
+    fueling: x.fueling,
+  }));
+}

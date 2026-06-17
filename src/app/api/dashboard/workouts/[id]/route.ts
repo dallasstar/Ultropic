@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 
 import { apiEntitlementGate } from "@/lib/billing/entitlement";
+import { parseAthleteState } from "@/lib/coach/state-parser";
 import {
   clearWorkoutCompletion,
   logManualRun,
@@ -49,9 +50,15 @@ export async function PATCH(
   // Mark complete — with optional hand-entered metrics. logManualRun owns the
   // status flip + activity row (and never clobbers a real synced run).
   if (status === "completed") {
-    const result = await logManualRun(userId, id, readMetrics(body?.metrics));
+    const metrics = readMetrics(body?.metrics);
+    const result = await logManualRun(userId, id, metrics);
     if (result === null) {
       return NextResponse.json({ error: "Workout not found." }, { status: 404 });
+    }
+    // Background: mine any free-text note for subjective state + durable facts
+    // (best-effort, swallows its own errors).
+    if (metrics.notes?.trim()) {
+      void parseAthleteState(userId, metrics.notes, "run-note");
     }
     return NextResponse.json({ ok: true, status });
   }

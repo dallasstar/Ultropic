@@ -8,6 +8,7 @@ import {
   type CoachAdaptation,
 } from "@/lib/coach/store";
 import { buildCoachContext } from "@/lib/coach/context";
+import { parseAthleteState } from "@/lib/coach/state-parser";
 import { stripCitations } from "@/lib/coach/strip-citations";
 import {
   buildActivityContext,
@@ -256,6 +257,10 @@ export async function POST(request: Request) {
       if (text || adaptations.length) {
         // Persist the user turn + the coach reply together, only on success.
         await addCoachMessage(userId, "user", message, null, workoutId);
+        // Background: mine the runner's prose for subjective state + durable
+        // facts. Best-effort and self-contained (swallows its own errors), so
+        // it never blocks or breaks the reply we just streamed.
+        void parseAthleteState(userId, message, "chat");
         await addCoachMessage(
           userId,
           "coach",
