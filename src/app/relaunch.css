@@ -4039,6 +4039,12 @@
   margin-bottom: 12px;
   text-transform: uppercase;
 }
+.run-panel-h-row {
+  align-items: center;
+  display: flex;
+  gap: 10px;
+  justify-content: space-between;
+}
 .run-desc {
   color: var(--u-t1);
   font-size: 14px;
@@ -4111,6 +4117,112 @@
 }
 .run-structure .rep-steps li + li {
   border-top: 1px solid var(--u-border);
+}
+/* "RPE ?" explainer — a discreet trigger + popover keying the 0–10 effort scale. */
+.rpe-info {
+  position: relative;
+  text-transform: none;
+}
+.rpe-info-btn {
+  align-items: center;
+  background: var(--u-teal-bg);
+  border: 1px solid var(--u-teal-border);
+  border-radius: 999px;
+  color: var(--u-teal);
+  cursor: pointer;
+  display: inline-flex;
+  font-size: 11px;
+  font-weight: 600;
+  gap: 3px;
+  letter-spacing: 0.02em;
+  line-height: 1;
+  padding: 3px 8px;
+}
+.rpe-info-btn:hover {
+  background: var(--u-teal-border);
+}
+.rpe-info-btn .rpe-q {
+  align-items: center;
+  background: var(--u-teal);
+  border-radius: 50%;
+  color: #fff;
+  display: inline-flex;
+  font-size: 9px;
+  height: 13px;
+  justify-content: center;
+  width: 13px;
+}
+.rpe-pop {
+  background: var(--u-card);
+  border: 1px solid var(--u-border);
+  border-radius: 12px;
+  box-shadow: 0 12px 32px rgba(25, 47, 40, 0.16);
+  margin-top: 8px;
+  padding: 13px 14px;
+  position: absolute;
+  right: 0;
+  text-transform: none;
+  top: 100%;
+  width: 280px;
+  z-index: 20;
+}
+.rpe-pop-h {
+  color: var(--u-t1);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+}
+.rpe-pop-sub {
+  color: var(--u-t3);
+  font-size: 11.5px;
+  line-height: 1.4;
+  margin: 5px 0 10px;
+}
+.rpe-scale {
+  display: grid;
+  gap: 7px;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.rpe-scale li {
+  align-items: baseline;
+  display: grid;
+  gap: 9px;
+  grid-template-columns: 30px 1fr;
+}
+.rpe-band {
+  background: var(--u-teal-bg);
+  border-radius: 5px;
+  color: var(--u-teal);
+  font-size: 11px;
+  font-weight: 700;
+  padding: 2px 0;
+  text-align: center;
+}
+.rpe-scale li[data-tier="threshold"] .rpe-band {
+  background: var(--u-amber-bg);
+  color: var(--u-amber-text);
+}
+.rpe-scale li[data-tier="hard"] .rpe-band,
+.rpe-scale li[data-tier="max"] .rpe-band {
+  background: var(--u-red-bg);
+  color: var(--u-red);
+}
+.rpe-line {
+  color: var(--u-t2);
+  font-size: 12px;
+  line-height: 1.35;
+}
+.rpe-line b {
+  color: var(--u-t1);
+  font-weight: 600;
+}
+@media (max-width: 360px) {
+  .rpe-pop {
+    width: 240px;
+  }
 }
 .run-laps {
   border-collapse: collapse;

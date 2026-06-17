@@ -9,6 +9,8 @@ import type { RouteSuggestion } from "@/lib/routes/recommend";
 import type { WorkoutSegment } from "@/lib/training-plans/store";
 import type { RunDetailView } from "@/lib/runs/detail";
 
+import RpeInfo from "../rpe-info";
+
 import ActualRunPanel from "./actual-run-panel";
 import AskRunButton from "./ask-run-button";
 import LogRunControl from "./log-run-form";
@@ -68,6 +70,13 @@ export default function SessionDetail({
             ? "Planned"
             : null;
 
+  // Show the RPE key whenever the card surfaces an RPE value — either on a
+  // structured segment or baked into the prose description.
+  const showRpeKey =
+    planned != null &&
+    (planned.structure.some((s) => s.rpe?.trim() || s.effort?.trim()) ||
+      /\bRPE\b/i.test(planned.description ?? ""));
+
   const effortLabel = (s: WorkoutSegment) => {
     const e = s.effort?.trim();
     const r = s.rpe?.trim();
@@ -109,7 +118,10 @@ export default function SessionDetail({
       <div className="run-cols">
         {planned ? (
           <div className="run-panel planned">
-            <div className="run-panel-h">Prescribed</div>
+            <div className="run-panel-h run-panel-h-row">
+              <span>Prescribed</span>
+              {showRpeKey ? <RpeInfo /> : null}
+            </div>
             {planned.description ? (
               <p className="run-desc">{planned.description}</p>
             ) : null}
