@@ -161,7 +161,12 @@ export function renderPlannedStructure(
     const parts = [seg.detail].filter(Boolean);
     const dur = formatSegmentDuration(seg);
     if (dur) parts.push(dur);
-    if (target) parts.push(`target ${target}`);
+    // Effort is the PRIMARY intensity language; pace is the secondary reference.
+    const effort = seg.effort?.trim();
+    const rpe = seg.rpe?.trim();
+    if (effort) parts.push(rpe && !effort.toLowerCase().includes("rpe") ? `${effort} (RPE ${rpe})` : effort);
+    else if (rpe) parts.push(`RPE ${rpe}`);
+    if (target) parts.push(`pace ${target}`);
     return `${seg.label}: ${parts.join(", ")}`;
   };
   // Group repeats so the coach reads "8x (rep; recovery)" not 16 flat lines.

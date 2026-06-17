@@ -14,6 +14,12 @@ export type WorkoutSegment = {
   // Optional: older rows + non-running steps may omit these.
   targetPaceMinSPerKm?: number | null;
   targetPaceMaxSPerKm?: number | null;
+  // PRIMARY intensity axis (Phase 1). effort = a plain descriptor the runner
+  // executes by feel ("easy / conversation", "steady", "comfortably hard",
+  // "hard"); rpe = a 0–10 band ("2-3", "8-9"). Pace is the secondary watch
+  // reference. Optional: older rows + pure rest/mobility steps omit these.
+  effort?: string | null;
+  rpe?: string | null;
 };
 
 export type WorkoutStatus = "planned" | "completed" | "missed" | "skipped";

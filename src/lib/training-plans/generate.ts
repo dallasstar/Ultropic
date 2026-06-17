@@ -39,6 +39,8 @@ type RawSegment = {
   duration_sec: number | null;
   target_pace_min_per_km: string | null;
   target_pace_max_per_km: string | null;
+  effort: string | null;
+  rpe: string | null;
 };
 
 type RawWorkout = {
@@ -90,6 +92,8 @@ const PLAN_SCHEMA = {
                 duration_sec: { type: ["integer", "null"] },
                 target_pace_min_per_km: { type: ["string", "null"] },
                 target_pace_max_per_km: { type: ["string", "null"] },
+                effort: { type: ["string", "null"] },
+                rpe: { type: ["string", "null"] },
               },
               required: [
                 "label",
@@ -98,6 +102,8 @@ const PLAN_SCHEMA = {
                 "duration_sec",
                 "target_pace_min_per_km",
                 "target_pace_max_per_km",
+                "effort",
+                "rpe",
               ],
             },
           },
@@ -218,6 +224,14 @@ function parseTrainingPlanResponse(
                 : null,
             targetPaceMinSPerKm: paceToSeconds(segment.target_pace_min_per_km),
             targetPaceMaxSPerKm: paceToSeconds(segment.target_pace_max_per_km),
+            effort:
+              typeof segment.effort === "string" && segment.effort.trim()
+                ? segment.effort.trim()
+                : null,
+            rpe:
+              typeof segment.rpe === "string" && segment.rpe.trim()
+                ? segment.rpe.trim()
+                : null,
           }))
         : [],
       coachRationale:
@@ -556,6 +570,15 @@ export async function generateWindowWorkouts(values: {
     ? "target_elevation_gain_m (metres of climbing on hilly long runs / hill sessions, else null)"
     : "target_elevation_gain_m (always null — this is a flat goal)";
 
+  // EFFORT is the primary intensity language (decision: follow the books). On
+  // trail/hilly goals (Koop) effort IS the target — pace is meaningless on
+  // climbs. On road goals, easy/long work is still effort-led, but the quality
+  // zones (threshold/VO2/marathon-pace) ALSO get a precise pace (Pfitzinger).
+  const effortAnchored = isVert || methodology.surfaceMode !== "road";
+  const windowEffortLine = effortAnchored
+    ? "EFFORT is the primary prescription, pace only a loose reference (paces are meaningless on climbs and technical ground). For EVERY segment fill `effort` (a plain descriptor — \"easy / conversation\", \"steady\", \"comfortably hard\", \"hard\") and `rpe` (a 0–10 band, e.g. \"2-3\" easy, \"4-5\" steady, \"6-7\" threshold, \"8-9\" hard), and state the effort + a concrete anchor in the description: easy = hold a full conversation; steady = speak in 6–7-word sentences; threshold = comfortably hard, about a 1-hour race effort; hard/VO2 = a 3–5-minute race effort. Give a pace only where the ground is runnable/flat, and only as a reference."
+    : "Lead with EFFORT, with pace as the precise reference for quality work. For EVERY segment fill `effort` (\"easy / conversation\", \"steady\", \"comfortably hard\", \"hard\") and `rpe` (0–10 band: \"2-3\" easy, \"4-5\" steady, \"5-6\" marathon, \"6-7\" threshold, \"8-9\" hard), with a concrete anchor (easy = hold a full conversation; threshold = comfortably hard, ~1-hour race effort; VO2 = a 3–5-minute race effort). Easy / recovery / warm-up / cool-down / long runs are prescribed by EFFORT (the pace is just a not-faster-than cap). For the quality work — threshold, VO2max, marathon-pace — give BOTH the effort/RPE AND a precise pace target.";
+
   const response = await openai.responses.create({
     model: config.models.window,
     instructions: [
@@ -568,9 +591,10 @@ export async function generateWindowWorkouts(values: {
       "If recent training history is provided, calibrate volume, pace, and intensity to it. Respect a safe weekly progression and do not prescribe more than the athlete's recent training supports.",
       "Create one calendar item for each date in the requested range. Include rest days as short recovery or mobility guidance.",
       "Keep descriptions concise but specific enough to execute. Prefer running-specific prescriptions, effort cues, terrain notes, and recovery instructions.",
-      `For every workout also fill the structured fields: type, planned_distance_km, planned_duration_min, target pace range, target HR zone, ${windowElevationField}, a segment breakdown, and a one-sentence coach_rationale.`,
-      "Prescribe by TIME, not distance. planned_duration_min and each segment's duration (duration_min or duration_sec) are the primary prescription; planned_distance_km is an informational estimate derived from duration and pace.",
-      "Break every running workout into a precise segment-by-segment structure (warm-up, work reps, recoveries, cool-down). Each segment MUST carry a duration and, for running segments, a target_pace_min_per_km and target_pace_max_per_km (a tight range, e.g. min \"4:30\" max \"4:40\"). These per-segment paces drive a structured workout that downloads to the runner's watch, so make them specific and followable. Use easy/recovery paces for warm-up, recovery, and cool-down segments.",
+      `For every workout also fill the structured fields: type, planned_distance_km, planned_duration_min, per-segment effort + rpe, target pace (where useful), target HR zone, ${windowElevationField}, a segment breakdown, and a one-sentence coach_rationale.`,
+      windowEffortLine,
+      "Prescribe intensity by EFFORT and duration by TIME. planned_duration_min and each segment's duration (duration_min or duration_sec) are the primary prescription; planned_distance_km is an informational estimate. Never make the runner chase a number on easy days.",
+      "Break every running workout into a precise segment-by-segment structure (warm-up, work reps, recoveries, cool-down). Each segment MUST carry a duration and an effort + rpe. Where a pace target helps (runnable/flat ground, road quality work), express it as a STARTING pace plus a 'no faster than' ceiling — set target_pace fields as a TIGHT band whose fast end is the ceiling (e.g. min \"4:30\" max \"4:25\"), never a wide symmetric range the runner reads as 'aim for the middle' (that causes over-pacing). For easy/recovery/warm-up/cool-down segments the cap is the point: keep them genuinely easy.",
       "Durations: set duration_sec (integer seconds) whenever seconds matter — strides, short reps, and the recoveries between them (a 20-second stride is duration_sec 20, a 60-second jog is duration_sec 60); use duration_min for longer steps and set duration_sec to null there. Each segment needs at least one of the two.",
       "CRITICAL — expand every repeated set into ONE segment PER rep AND one segment per recovery; never collapse reps into a single block. For example '5x20s strides with 60s jog recovery' MUST become ten segments: Stride/20s, Easy jog/60s, repeated five times. Every repetition MUST be byte-identical: use the SAME label word for every rep ('Rep', NOT 'Rep 1'/'Rep 2'; 'Recovery', NOT 'Recovery 1'/'Recovery 2'), and the SAME duration and the SAME paces on every rep and on every recovery — so they form one clean repeat on the watch.",
       "Hill repeat work intervals must be 8 minutes or shorter — Singapore's longest continuous climb (the paved Bukit Timah summit road, ~1.2 km) takes about that long. For more hill volume prescribe more reps, never longer ones.",

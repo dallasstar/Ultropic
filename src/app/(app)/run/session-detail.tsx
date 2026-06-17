@@ -68,15 +68,27 @@ export default function SessionDetail({
             ? "Planned"
             : null;
 
-  const stepRow = (s: WorkoutSegment, key: string) => (
-    <li key={key}>
-      <span className="sl">{s.label}</span>
-      <span className="sd">
-        {s.detail}
-        {formatSegmentDuration(s) ? ` · ${formatSegmentDuration(s)}` : ""}
-      </span>
-    </li>
-  );
+  const effortLabel = (s: WorkoutSegment) => {
+    const e = s.effort?.trim();
+    const r = s.rpe?.trim();
+    if (e && r) return e.toLowerCase().includes("rpe") ? e : `${e} · RPE ${r}`;
+    if (e) return e;
+    if (r) return `RPE ${r}`;
+    return null;
+  };
+  const stepRow = (s: WorkoutSegment, key: string) => {
+    const eff = effortLabel(s);
+    return (
+      <li key={key}>
+        <span className="sl">{s.label}</span>
+        <span className="sd">
+          {s.detail}
+          {eff ? ` · ${eff}` : ""}
+          {formatSegmentDuration(s) ? ` · ${formatSegmentDuration(s)}` : ""}
+        </span>
+      </li>
+    );
+  };
 
   return (
     <div className="run-view">

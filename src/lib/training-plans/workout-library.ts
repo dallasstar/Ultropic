@@ -35,6 +35,22 @@ function range(center: number | undefined, band = 5): string {
   return `${formatPaceSecPerKm(center - band)}–${formatPaceSecPerKm(center + band)}/km`;
 }
 
+// Effort/RPE anchors — the PRIMARY intensity language (decision: follow the
+// books — Koop effort-first, Pfitzinger pace for road quality). Pace is a
+// secondary reference appended via paceRef() only when a seed exists.
+const EFFORT = {
+  easy: "easy / conversation pace (RPE 2–3)",
+  steady: "steady (RPE 4–5)",
+  marathon: "marathon effort (RPE 5–6)",
+  threshold: "comfortably hard, ~1hr-race effort (RPE 6–7)",
+  hard: "hard, ~3–5min-race effort (RPE 8–9)",
+  climb: "steady-hard by effort (RPE 6–7)",
+} as const;
+
+function paceRef(center: number | undefined): string {
+  return center == null ? "" : `, ≈${range(center)}`;
+}
+
 /**
  * A watch-ready prescription line for one session, paces resolved from the
  * athlete's zones (or "by effort/HR" when no pace seed exists). Interval
@@ -49,16 +65,16 @@ export function prescription(
   switch (session) {
     case "vo2max": {
       const reps = opts.reps ?? 5;
-      return `VO2max intervals — 15min easy warm-up; ${reps} × (~1000m / 3min hard at ${range(z?.vo2SecPerKm)} with 2min easy jog recovery); 10min cool-down. Expand each rep AND each recovery jog as its own segment, every rep and every recovery identical.`;
+      return `VO2max intervals — 15min easy warm-up; ${reps} × (3min ${EFFORT.hard}${paceRef(z?.vo2SecPerKm)} with 2min easy jog recovery); 10min cool-down. Expand each rep AND each recovery jog as its own segment, every rep and every recovery identical.`;
     }
     case "ltTempo":
-      return `Lactate-threshold tempo — 15min easy warm-up; ${opts.minutes ?? 20}min continuous at ${range(z?.thresholdSecPerKm)}; 10min cool-down.`;
+      return `Lactate-threshold tempo — 15min easy warm-up; ${opts.minutes ?? 20}min continuous ${EFFORT.threshold}${paceRef(z?.thresholdSecPerKm)}; 10min cool-down.`;
     case "ltIntervals": {
       const reps = opts.reps ?? 4;
-      return `Cruise (threshold) intervals — 15min easy warm-up; ${reps} × (${opts.minutes ?? 6}min at ${range(z?.thresholdSecPerKm)} with 90s easy jog); 10min cool-down. One segment per rep and per recovery.`;
+      return `Cruise (threshold) intervals — 15min easy warm-up; ${reps} × (${opts.minutes ?? 6}min ${EFFORT.threshold}${paceRef(z?.thresholdSecPerKm)} with 90s easy jog); 10min cool-down. One segment per rep and per recovery.`;
     }
     case "mpLongRun":
-      return `Marathon-pace long run — ${opts.minutes ?? 100}min total: easy at ${range(z?.easySecPerKm)}, with the middle ${Math.round((opts.minutes ?? 100) * 0.5)}min at marathon pace ${range(z?.marathonSecPerKm)}.`;
+      return `Marathon-pace long run — ${opts.minutes ?? 100}min total: ${EFFORT.easy}${paceRef(z?.easySecPerKm)}, with the middle ${Math.round((opts.minutes ?? 100) * 0.5)}min at ${EFFORT.marathon}${paceRef(z?.marathonSecPerKm)}.`;
     case "longRun": {
       // Terrain is resolved in CODE (opts.isVert), never via a "when the goal is
       // hilly" conditional the LLM has to self-apply — a flat goal must NOT be
@@ -66,23 +82,23 @@ export function prescription(
       const terrain = opts.isVert
         ? " on the hilliest terrain you can find, steady effort on the climbs"
         : "";
-      return `Long run — ${opts.minutes ?? 90}min steady at ${range(z?.easySecPerKm)}${terrain}.`;
+      return `Long run — ${opts.minutes ?? 90}min ${EFFORT.steady}${paceRef(z?.easySecPerKm)}${terrain}. Pace is a not-faster-than cap; run by feel.`;
     }
     case "hillReps": {
       const reps = opts.reps ?? 6;
       const min = Math.min(opts.minutes ?? 2, HILL_REP_CAP_MIN);
-      return `Hill repeats — 15min easy warm-up; ${reps} × (${min}min hard uphill at ${range(z?.vo2SecPerKm)} effort, jog/walk down to recover); 10min cool-down. Each rep ≤ ${HILL_REP_CAP_MIN}min; one segment per rep and per recovery. For more volume add reps, never longer reps.`;
+      return `Hill repeats — 15min easy warm-up; ${reps} × (${min}min ${EFFORT.hard} uphill BY EFFORT (pace is meaningless on the climb), jog/walk down to recover); 10min cool-down. Each rep ≤ ${HILL_REP_CAP_MIN}min; one segment per rep and per recovery. For more volume add reps, never longer reps.`;
     }
     case "downhillReps": {
       const reps = opts.reps ?? 5;
-      return `Downhill (eccentric) reps — on a moderate runnable descent, ${reps} × (90s controlled-but-quick downhill, easy jog/walk back up). Builds quad durability for technical descents; start conservatively to avoid soreness. One segment per rep and per recovery.`;
+      return `Downhill (eccentric) reps — on a moderate runnable descent, ${reps} × (90s controlled-but-quick downhill (${EFFORT.steady}, fast feet not reckless), easy jog/walk back up). Builds quad durability for technical descents; start conservatively to avoid soreness. One segment per rep and per recovery.`;
     }
     case "effortClimb":
-      return `Sustained climb by effort — ${opts.minutes ?? 30}min of climbing-heavy terrain at steady hard EFFORT (HR/RPE, not pace — paces are meaningless on the ups); power-hike any grade too steep to run efficiently.`;
+      return `Sustained climb by effort — ${opts.minutes ?? 30}min of climbing-heavy terrain at ${EFFORT.climb} (HR/RPE, not pace — paces are meaningless on the ups); power-hike any grade too steep to run efficiently.`;
     case "strides":
-      return `Strides — after an easy run, 6 × 20s relaxed fast strides at ~mile effort with full walk-back recovery. One segment per stride and per walk-back.`;
+      return `Strides — after an easy run, 6 × 20s relaxed fast strides at ~mile effort (RPE 7–8, quick and relaxed, NOT a sprint) with full walk-back recovery. One segment per stride and per walk-back.`;
     case "backToBack":
-      return `Back-to-back long runs — a long run on day 1 (${opts.minutes ?? 120}min easy) followed by a medium-long run the next day (${Math.round((opts.minutes ?? 120) * 0.6)}min easy) to train on tired legs (ultra-specific endurance).`;
+      return `Back-to-back long runs — a long run on day 1 (${opts.minutes ?? 120}min ${EFFORT.easy}) followed by a medium-long run the next day (${Math.round((opts.minutes ?? 120) * 0.6)}min ${EFFORT.easy}) to train on tired legs (ultra-specific endurance).`;
   }
 }
 

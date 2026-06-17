@@ -978,6 +978,21 @@ test("prescription longRun — terrain clause resolved in code, not by the LLM",
   assert.ok(/hilliest/i.test(vert), "vert long run keeps the hilly-terrain clause");
 });
 
+test("prescription — effort-first, RPE-anchored, pace as a reference", async () => {
+  const { prescription } = await import("@/lib/training-plans/workout-library");
+  const { paceZones } = await import("@/lib/training-plans/generate-zones");
+  const z = paceZones({ raceTimeMinutes: 90, raceDistanceKm: 21.1, zone2SecPerKm: null });
+  const vo2 = prescription("vo2max", z, { reps: 5 });
+  assert.ok(/RPE\s*8/.test(vo2), "VO2max leads with a hard RPE band");
+  assert.ok(/≈/.test(vo2), "pace appended as a reference when a seed exists");
+  const longFlat = prescription("longRun", null, { isVert: false });
+  assert.ok(/RPE/.test(longFlat), "long run carries an RPE/effort anchor");
+  assert.ok(/cap|by feel/i.test(longFlat), "pace is framed as a cap, not a target");
+  assert.ok(!/≈/.test(longFlat), "no pace reference when there is no pace seed");
+  // Hills are prescribed BY EFFORT (pace meaningless on the climb).
+  assert.ok(/by effort/i.test(prescription("hillReps", z, { reps: 6 })), "hills by effort");
+});
+
 test("normalizeStructure — numbered labels + drifting recovery fold into one N×", async () => {
   const { normalizeStructure } = await import("@/lib/training-plans/sanitize");
   const { groupSegments } = await import("@/lib/coach/session-format");
@@ -1095,8 +1110,10 @@ test("workout-library — prescriptions + week-session selection", async () => {
   const hills = prescription("hillReps", z, { minutes: 12 });
   assert.match(hills, /8min/, "hill rep capped to 8 min");
   assert.doesNotMatch(hills, /12min/);
-  // No pace seed → effort-based wording.
-  assert.match(prescription("ltTempo", null, {}), /by effort\/HR/);
+  // No pace seed → effort/RPE-led, with no pace clause at all.
+  const ltNoPace = prescription("ltTempo", null, {});
+  assert.match(ltNoPace, /RPE/, "effort/RPE-led when no pace seed");
+  assert.doesNotMatch(ltNoPace, /\d:\d\d–\d:\d\d\/km/, "no pace range without a seed");
 
   const mk = (distanceKm: number, surface: string, gainPerKm: number | null) =>
     selectMethodology({ distanceKm, surface: surface as never, isRace: true, gainPerKm });
