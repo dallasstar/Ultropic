@@ -86,6 +86,10 @@ export type TrainingConfiguration = {
   coachNarrative: string | null;
   // Phase 5: include the weekly strength + body-maintenance sessions (default on).
   includeStrength: boolean;
+  // Phase 6: coach communication cadence. feedback = how sparse post-run comments
+  // are; checkIn = the proactive weekly check-in cadence.
+  coachFeedbackFrequency: "minimal" | "balanced" | "detailed";
+  checkInFrequency: "weekly" | "biweekly" | "off";
   createdAt: Date;
   updatedAt: Date;
 };
@@ -132,6 +136,8 @@ type TrainingConfigurationRow = {
   all_or_nothing_risk: boolean | null;
   coach_narrative: string | null;
   include_strength: boolean | null;
+  coach_feedback_frequency: string | null;
+  check_in_frequency: string | null;
   created_at: Date;
   updated_at: Date;
 };
@@ -191,6 +197,16 @@ function mapTrainingConfiguration(
     planMode: row.plan_mode ?? "structured",
     minRunsPerWeek: row.min_runs_per_week ?? 4,
     includeStrength: row.include_strength ?? true,
+    coachFeedbackFrequency: (
+      ["minimal", "balanced", "detailed"] as const
+    ).includes(row.coach_feedback_frequency as "minimal" | "balanced" | "detailed")
+      ? (row.coach_feedback_frequency as "minimal" | "balanced" | "detailed")
+      : "balanced",
+    checkInFrequency: (["weekly", "biweekly", "off"] as const).includes(
+      row.check_in_frequency as "weekly" | "biweekly" | "off",
+    )
+      ? (row.check_in_frequency as "weekly" | "biweekly" | "off")
+      : "weekly",
     weekdayTimeCapMin: row.weekday_time_cap_min,
     equipmentProfile: row.equipment_profile,
     funVsCompetition: row.fun_vs_competition,
@@ -700,6 +716,8 @@ export async function getTrainingConfigurationByUserId(userId: string) {
        all_or_nothing_risk,
        coach_narrative,
        include_strength,
+       coach_feedback_frequency,
+       check_in_frequency,
        created_at,
        updated_at
      FROM training_configurations

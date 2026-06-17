@@ -1772,6 +1772,234 @@ test("replaceWindowWorkouts — carries the event_id forward when a published ru
   await pool.query(`DELETE FROM "user" WHERE id = $1`, [U]);
 });
 
+// ── Phase 6 — default-silent feedback gate + weekly check-in ──────────────────
+
+type GateRowT = {
+  workout_type: string | null;
+  planned_distance_km: string | null;
+  target_pace_min_s_per_km: number | null;
+  target_pace_max_s_per_km: number | null;
+  target_hr_zone: number | null;
+  planned_elev: number | null;
+};
+function grow(over: Partial<GateRowT>): GateRowT {
+  return {
+    workout_type: "easy",
+    planned_distance_km: null,
+    target_pace_min_s_per_km: null,
+    target_pace_max_s_per_km: null,
+    target_hr_zone: null,
+    planned_elev: null,
+    ...over,
+  };
+}
+function sess(over: Record<string, unknown>) {
+  return {
+    rpe: null,
+    note: null,
+    distanceM: null,
+    movingTimeS: null,
+    elevationGainM: null,
+    avgPaceSPerKm: null,
+    avgHr: null,
+    maxHr: null,
+    decoupling: null,
+    hardZoneSecs: null,
+    intervals: null,
+    fragmentCount: 1,
+    load: null,
+    startLatLon: null,
+    ...over,
+  } as unknown as import("@/lib/runs/sessions").SessionActual;
+}
+
+test("feedback gate — shouldCommentOnSession: silent by default, speaks when it matters", async () => {
+  const { shouldCommentOnSession } = await import(
+    "@/lib/training-plans/feedback-gate"
+  );
+  const base = { phase: null, weeksToRace: null, missedThenResumed: false } as const;
+
+  // A clean easy run says nothing.
+  assert.equal(
+    shouldCommentOnSession({
+      row: grow({ workout_type: "easy", planned_distance_km: "8" }),
+      session: sess({ distanceM: 8000 }),
+      frequency: "balanced",
+      ...base,
+    }).comment,
+    false,
+    "routine easy run → silent",
+  );
+  // A long run is notable.
+  assert.equal(
+    shouldCommentOnSession({
+      row: grow({ workout_type: "long", planned_distance_km: "20" }),
+      session: sess({ distanceM: 20000 }),
+      frequency: "balanced",
+      ...base,
+    }).comment,
+    true,
+    "long run → comment",
+  );
+  // A non-run is never commented.
+  assert.equal(
+    shouldCommentOnSession({
+      row: grow({ workout_type: "strength" }),
+      session: sess({}),
+      frequency: "detailed",
+      ...base,
+    }).comment,
+    false,
+    "strength → never",
+  );
+  // The athlete left a note → always speak, even on 'minimal'.
+  assert.equal(
+    shouldCommentOnSession({
+      row: grow({ workout_type: "easy", planned_distance_km: "8" }),
+      session: sess({ distanceM: 8000, note: "legs felt heavy" }),
+      frequency: "minimal",
+      ...base,
+    }).comment,
+    true,
+    "athlete note → always comment",
+  );
+  // Decoupling flags an easy run but is NOT flagged on a tempo (drift expected).
+  assert.ok(
+    shouldCommentOnSession({
+      row: grow({ workout_type: "tempo", planned_distance_km: "8" }),
+      session: sess({ distanceM: 8000, decoupling: 9 }),
+      frequency: "balanced",
+      ...base,
+    }).reasons.includes("high_decoupling") === false,
+    "decoupling not flagged on tempo",
+  );
+  // A short run explained by hitting the climb target is not flagged.
+  assert.equal(
+    shouldCommentOnSession({
+      row: grow({ workout_type: "easy", planned_distance_km: "10", planned_elev: 300 }),
+      session: sess({ distanceM: 7000, elevationGainM: 280 }),
+      frequency: "balanced",
+      ...base,
+    }).comment,
+    false,
+    "terrain-explained short run → silent",
+  );
+  // Bare pace-off-target: dropped on 'balanced', kept on 'detailed'.
+  const paceRow = grow({ workout_type: "easy", planned_distance_km: "8", target_pace_max_s_per_km: 300 });
+  const paceSess = sess({ distanceM: 8000, avgPaceSPerKm: 340 });
+  assert.equal(
+    shouldCommentOnSession({ row: paceRow, session: paceSess, frequency: "balanced", ...base }).comment,
+    false,
+    "bare pace-off dropped on balanced",
+  );
+  assert.equal(
+    shouldCommentOnSession({ row: paceRow, session: paceSess, frequency: "detailed", ...base }).comment,
+    true,
+    "bare pace-off kept on detailed",
+  );
+});
+
+test("feedback gate — pre-race phase bumps verbosity one tier", async () => {
+  const { shouldCommentOnSession } = await import(
+    "@/lib/training-plans/feedback-gate"
+  );
+  // over_distance is a balanced signal but NOT a minimal one.
+  const row = grow({ workout_type: "easy", planned_distance_km: "8" });
+  const session = sess({ distanceM: 10000 }); // 10 > 8.8 → over_distance
+  assert.equal(
+    shouldCommentOnSession({ row, session, frequency: "minimal", phase: null, weeksToRace: null, missedThenResumed: false }).comment,
+    false,
+    "minimal stays silent on over_distance",
+  );
+  assert.equal(
+    shouldCommentOnSession({ row, session, frequency: "minimal", phase: "Taper", weeksToRace: null, missedThenResumed: false }).comment,
+    true,
+    "capitalized Taper bumps minimal→balanced and comments",
+  );
+});
+
+test("feedback gate — classifyEffortHrSignal: RPE-trusting, occasional, HR fallback", async () => {
+  const { classifyEffortHrSignal } = await import(
+    "@/lib/training-plans/feedback-gate"
+  );
+  // Logged easy (rpe 2) but a third of the run in hard HR zones.
+  assert.equal(
+    classifyEffortHrSignal(grow({ workout_type: "easy" }), sess({ rpe: 2, hardZoneSecs: 600, movingTimeS: 1800 }))?.kind,
+    "effort_easy_hr_hard",
+  );
+  // Logged hard (rpe 8) on a tempo but HR barely entered hard zones, no fade.
+  assert.equal(
+    classifyEffortHrSignal(grow({ workout_type: "tempo" }), sess({ rpe: 8, hardZoneSecs: 20, movingTimeS: 1800, decoupling: 2 }))?.kind,
+    "effort_hard_hr_easy",
+  );
+  // rpe>=7 on an EASY day is not a mismatch worth raising.
+  assert.equal(
+    classifyEffortHrSignal(grow({ workout_type: "easy" }), sess({ rpe: 8, hardZoneSecs: 20, movingTimeS: 1800 })),
+    null,
+  );
+  // No self-report → nothing to cross-check.
+  assert.equal(
+    classifyEffortHrSignal(grow({ workout_type: "easy" }), sess({ rpe: null, hardZoneSecs: 600, movingTimeS: 1800 })),
+    null,
+  );
+  // A race is supposed to feel maximal.
+  assert.equal(
+    classifyEffortHrSignal(grow({ workout_type: "race" }), sess({ rpe: 2, hardZoneSecs: 600, movingTimeS: 1800 })),
+    null,
+  );
+  // No HR at all → never guess.
+  assert.equal(classifyEffortHrSignal(grow({ workout_type: "easy" }), sess({ rpe: 2 })), null);
+  // Raw-bpm fallback when no zone time, conservative band.
+  assert.equal(
+    classifyEffortHrSignal(grow({ workout_type: "easy" }), sess({ rpe: 2, avgHr: 158 }))?.kind,
+    "effort_easy_hr_hard",
+  );
+});
+
+test("coach cadence settings default to balanced/weekly after migration 033", async () => {
+  const { getTrainingConfigurationByUserId } = await import(
+    "@/lib/dashboard/user-settings"
+  );
+  const cfg = await getTrainingConfigurationByUserId("test-user");
+  assert.equal(cfg?.coachFeedbackFrequency, "balanced");
+  assert.equal(cfg?.checkInFrequency, "weekly");
+});
+
+test("weekly check-in — fires when quiet, then suppressed same-day; respects 'off'", async () => {
+  const { pool } = await import("@/lib/db");
+  const { maybePostWeeklyCheckIn } = await import("@/lib/coach/weekly-checkin");
+  const U = "p6-checkin";
+  await seedP4User(U, []);
+
+  // Fresh user (no coach contact ever) → posts exactly one check-in + an action.
+  assert.equal(await maybePostWeeklyCheckIn(U), true, "quiet user → check-in fires");
+  const msgs = await pool.query(
+    `SELECT 1 FROM coach_messages WHERE user_id = $1 AND role = 'coach'`,
+    [U],
+  );
+  assert.equal(msgs.rowCount, 1, "one coach message posted");
+  const acts = await pool.query(
+    `SELECT 1 FROM coach_actions WHERE user_id = $1 AND tool = 'weekly_checkin'`,
+    [U],
+  );
+  assert.equal(acts.rowCount, 1, "a weekly_checkin action recorded");
+
+  // Same day → suppressed (a coach message already spoke today).
+  assert.equal(await maybePostWeeklyCheckIn(U), false, "same-day re-run suppressed");
+
+  // check_in_frequency = 'off' → never fires.
+  const OFF = "p6-off";
+  await seedP4User(OFF, []);
+  await pool.query(
+    `INSERT INTO training_configurations (user_id, check_in_frequency) VALUES ($1, 'off')`,
+    [OFF],
+  );
+  assert.equal(await maybePostWeeklyCheckIn(OFF), false, "'off' → no check-in");
+
+  await pool.query(`DELETE FROM "user" WHERE id = $1`, [U]);
+  await pool.query(`DELETE FROM "user" WHERE id = $1`, [OFF]);
+});
+
 test("normalizeStructure — numbered labels + drifting recovery fold into one N×", async () => {
   const { normalizeStructure } = await import("@/lib/training-plans/sanitize");
   const { groupSegments } = await import("@/lib/coach/session-format");
