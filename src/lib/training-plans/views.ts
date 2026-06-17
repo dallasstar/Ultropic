@@ -116,7 +116,9 @@ function formatPaceValue(secondsPerKm: number) {
 
 function paceRange(min: number | null, max: number | null) {
   if (min && max && min !== max) {
-    return `${formatPaceValue(min)}–${formatPaceValue(max)}/km`;
+    // Always display faster→slower (smaller s/km first), regardless of which
+    // field holds which bound — a pace range reads "6:10–6:20/km", never reversed.
+    return `${formatPaceValue(Math.min(min, max))}–${formatPaceValue(Math.max(min, max))}/km`;
   }
   const single = min ?? max;
   return single ? `${formatPaceValue(single)}/km` : null;

@@ -156,7 +156,7 @@ export function renderPlannedStructure(
   const describe = (seg: WorkoutSegment) => {
     const target =
       seg.targetPaceMinSPerKm && seg.targetPaceMaxSPerKm
-        ? `${formatPace(seg.targetPaceMinSPerKm)}–${formatPace(seg.targetPaceMaxSPerKm)}`
+        ? `${formatPace(Math.min(seg.targetPaceMinSPerKm, seg.targetPaceMaxSPerKm))}–${formatPace(Math.max(seg.targetPaceMinSPerKm, seg.targetPaceMaxSPerKm))}`
         : formatPace(seg.targetPaceMinSPerKm ?? seg.targetPaceMaxSPerKm ?? null);
     const parts = [seg.detail].filter(Boolean);
     const dur = formatSegmentDuration(seg);
