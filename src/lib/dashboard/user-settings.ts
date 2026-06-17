@@ -75,6 +75,15 @@ export type TrainingConfiguration = {
   reportedZone2PaceSPerKm: number | null;
   reportedZone2PaceSource: MetricSource | null;
   reportedZone2PaceCapturedAt: Date | null;
+  // Agentic-coach settings (migration 030). plan_mode = the structured/flexible
+  // off-ramp; minRunsPerWeek = flexible-mode maintenance floor (default 4).
+  planMode: "structured" | "flexible";
+  minRunsPerWeek: number;
+  weekdayTimeCapMin: number | null;
+  equipmentProfile: string | null;
+  funVsCompetition: "fun" | "balanced" | "competitive" | null;
+  allOrNothingRisk: boolean | null;
+  coachNarrative: string | null;
   createdAt: Date;
   updatedAt: Date;
 };
@@ -113,6 +122,13 @@ type TrainingConfigurationRow = {
   reported_zone2_pace_s_per_km: number | null;
   reported_zone2_pace_source: MetricSource | null;
   reported_zone2_pace_captured_at: Date | null;
+  plan_mode: "structured" | "flexible";
+  min_runs_per_week: number;
+  weekday_time_cap_min: number | null;
+  equipment_profile: string | null;
+  fun_vs_competition: "fun" | "balanced" | "competitive" | null;
+  all_or_nothing_risk: boolean | null;
+  coach_narrative: string | null;
   created_at: Date;
   updated_at: Date;
 };
@@ -169,6 +185,13 @@ function mapTrainingConfiguration(
     reportedZone2PaceSPerKm: row.reported_zone2_pace_s_per_km,
     reportedZone2PaceSource: row.reported_zone2_pace_source,
     reportedZone2PaceCapturedAt: row.reported_zone2_pace_captured_at,
+    planMode: row.plan_mode ?? "structured",
+    minRunsPerWeek: row.min_runs_per_week ?? 4,
+    weekdayTimeCapMin: row.weekday_time_cap_min,
+    equipmentProfile: row.equipment_profile,
+    funVsCompetition: row.fun_vs_competition,
+    allOrNothingRisk: row.all_or_nothing_risk,
+    coachNarrative: row.coach_narrative,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
@@ -653,6 +676,13 @@ export async function getTrainingConfigurationByUserId(userId: string) {
        reported_zone2_pace_s_per_km,
        reported_zone2_pace_source,
        reported_zone2_pace_captured_at,
+       plan_mode,
+       min_runs_per_week,
+       weekday_time_cap_min,
+       equipment_profile,
+       fun_vs_competition,
+       all_or_nothing_risk,
+       coach_narrative,
        created_at,
        updated_at
      FROM training_configurations

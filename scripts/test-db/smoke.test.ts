@@ -993,6 +993,63 @@ test("prescription — effort-first, RPE-anchored, pace as a reference", async (
   assert.ok(/by effort/i.test(prescription("hillReps", z, { reps: 6 })), "hills by effort");
 });
 
+test("agentic foundation — config defaults + coach_actions + memory", async () => {
+  const { getTrainingConfigurationByUserId } = await import(
+    "@/lib/dashboard/user-settings"
+  );
+  const cfg = await getTrainingConfigurationByUserId("test-user");
+  assert.equal(cfg?.planMode, "structured", "plan_mode defaults to structured");
+  assert.equal(cfg?.minRunsPerWeek, 4, "flexible-mode floor defaults to 4");
+
+  const {
+    recordCoachAction,
+    listCoachActions,
+    resolveCoachAction,
+    setAthleteMemory,
+    getAthleteMemory,
+    forgetAthleteMemory,
+  } = await import("@/lib/coach/agent");
+
+  const id = await recordCoachAction("test-user", {
+    tool: "trigger_deload",
+    tier: 2,
+    reason: "fatigue worsening despite easy runs",
+    params: { week: 1 },
+    beforeSnapshot: { volume: 60 },
+  });
+  let actions = await listCoachActions("test-user", 5);
+  assert.ok(
+    actions.some((a) => a.id === id && a.status === "proposed"),
+    "action logged as proposed (propose-and-accept default)",
+  );
+  await resolveCoachAction("test-user", id, "accepted");
+  actions = await listCoachActions("test-user", 5);
+  assert.equal(
+    actions.find((a) => a.id === id)?.status,
+    "accepted",
+    "action resolves to accepted",
+  );
+
+  await setAthleteMemory(
+    "test-user",
+    "all_or_nothing_risk",
+    "quits rather than reduces",
+    "constraint",
+  );
+  let mem = await getAthleteMemory("test-user");
+  assert.ok(mem.some((m) => m.key === "all_or_nothing_risk"), "memory set");
+  await setAthleteMemory("test-user", "all_or_nothing_risk", "updated", "constraint");
+  mem = await getAthleteMemory("test-user");
+  assert.equal(
+    mem.find((m) => m.key === "all_or_nothing_risk")?.value,
+    "updated",
+    "memory upserts on conflict",
+  );
+  await forgetAthleteMemory("test-user", "all_or_nothing_risk");
+  mem = await getAthleteMemory("test-user");
+  assert.ok(!mem.some((m) => m.key === "all_or_nothing_risk"), "memory forgotten");
+});
+
 test("normalizeStructure — numbered labels + drifting recovery fold into one N×", async () => {
   const { normalizeStructure } = await import("@/lib/training-plans/sanitize");
   const { groupSegments } = await import("@/lib/coach/session-format");
