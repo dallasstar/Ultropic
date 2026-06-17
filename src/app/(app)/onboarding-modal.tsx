@@ -3,18 +3,9 @@
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 
+import { PRIORITY_DISTANCE_OPTIONS as DISTANCES } from "@/lib/training-plans/distances";
+
 const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
-const DISTANCES = [
-  { label: "5K", km: 5 },
-  { label: "10K", km: 10 },
-  { label: "Half marathon", km: 21.1 },
-  { label: "Marathon", km: 42.2 },
-  // Granular ultra distances so "elevation gain over that distance" has meaning
-  // (the vert ramp keys off gain-per-km = elevation ÷ distance).
-  { label: "50K ultra", km: 50 },
-  { label: "100K ultra", km: 100 },
-  { label: "100 mile (160K)", km: 160.9 },
-];
 type Ambition = "finish" | "finish_strong" | "personal_best";
 type Surface = "" | "technical_trail" | "runnable_trail" | "pavement";
 

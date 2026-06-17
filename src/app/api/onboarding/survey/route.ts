@@ -9,6 +9,7 @@ import {
   upsertSurveyRace,
 } from "@/lib/dashboard/user-settings";
 import { requireSession } from "@/lib/session";
+import { PRIORITY_DISTANCE_KM } from "@/lib/training-plans/distances";
 import { runPlanGeneration } from "@/lib/training-plans/run";
 import { enqueuePlan } from "@/lib/training-plans/store";
 
@@ -18,7 +19,6 @@ type Surface = "technical_trail" | "runnable_trail" | "pavement";
 const AMBITIONS = new Set<Ambition>(["finish", "finish_strong", "personal_best"]);
 const SURFACES = new Set<Surface>(["technical_trail", "runnable_trail", "pavement"]);
 const DAYS = new Set(["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]);
-const PRIORITY_DISTANCES = new Set([5, 10, 21.1, 42.2, 50]);
 
 // Sane bounds so a fat-fingered entry can't drive an absurd ramp before device
 // data can correct it (reconcile.ts trusts the number at plan-creation time).
@@ -62,7 +62,7 @@ export async function POST(request: Request) {
     !goalType ||
     !ambition ||
     priorityRaceDistanceKm == null ||
-    !PRIORITY_DISTANCES.has(priorityRaceDistanceKm) ||
+    !PRIORITY_DISTANCE_KM.has(priorityRaceDistanceKm) ||
     availableDays.length < 1
   ) {
     return NextResponse.json(
