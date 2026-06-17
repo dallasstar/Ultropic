@@ -33,6 +33,18 @@ export type OnboardingInitial = {
   raceDate: string;
 };
 
+// Seed the single distance control. A re-opened survey uses the race distance if
+// a race exists, else the priority distance; a value that matches a preset shows
+// in the dropdown, anything else (e.g. 80K) drops into the custom field.
+function initialDistance(initial?: OnboardingInitial): { sel: string; custom: string } {
+  const raceKm = initial?.raceDate ? Number(initial.raceDistance) : NaN;
+  const km =
+    Number.isFinite(raceKm) && raceKm > 0 ? raceKm : initial?.distanceKm ?? 21.1;
+  return DISTANCES.some((d) => d.km === km)
+    ? { sel: String(km), custom: "" }
+    : { sel: "custom", custom: String(km) };
+}
+
 export default function OnboardingModal({
   open,
   onClose,
@@ -57,23 +69,29 @@ export default function OnboardingModal({
     initial ? false : intervalsConnected,
   );
   const [days, setDays] = useState<string[]>(initial?.availableDays ?? []);
-  const [goalType, setGoalType] = useState<"general" | "race">(
-    initial?.goalType ?? "general",
-  );
-  const [distanceKm, setDistanceKm] = useState(initial?.distanceKm ?? 21.1);
+  // One distance for everything: a preset, or "custom" → a free km field (so a
+  // quirky race like 80K works). The goal type is DERIVED from the race date —
+  // a date makes it a race (this distance is the race distance), blank = general
+  // fitness at this distance. No separate toggle, no second distance field.
+  const initDist = initialDistance(initial);
+  const [distanceSel, setDistanceSel] = useState(initDist.sel);
+  const [customKm, setCustomKm] = useState(initDist.custom);
   const [ambition, setAmbition] = useState<Ambition>(
     initial?.ambition ?? "finish_strong",
   );
   const [goalsNote, setGoalsNote] = useState(initial?.goalsNote ?? "");
   const [surface, setSurface] = useState<Surface>(initial?.surface ?? "");
   const [elev, setElev] = useState(initial?.elev ?? "");
-  const [raceDistance, setRaceDistance] = useState(initial?.raceDistance ?? "");
   const [raceTime, setRaceTime] = useState(initial?.raceTime ?? "");
   const [raceDate, setRaceDate] = useState(initial?.raceDate ?? "");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
   if (!open) return null;
+
+  const distanceKm =
+    distanceSel === "custom" ? Number(customKm) : Number(distanceSel);
+  const goalType: "general" | "race" = raceDate ? "race" : "general";
 
   function toggleDay(d: string) {
     setDays((prev) => (prev.includes(d) ? prev.filter((x) => x !== d) : [...prev, d]));
@@ -89,8 +107,8 @@ export default function OnboardingModal({
       setError("Pick at least one day you can run.");
       return;
     }
-    if (goalType === "race" && (!(Number(raceDistance) > 0) || !raceDate)) {
-      setError("Add your race distance and date.");
+    if (!(distanceKm > 0) || distanceKm > 500) {
+      setError("Enter a valid distance in km.");
       return;
     }
     setBusy(true);
@@ -110,9 +128,11 @@ export default function OnboardingModal({
           weeklyVolumeKm: useDeviceVolume ? null : Number(volume),
           useDevicePace,
           zone2PaceSeconds: useDevicePace ? null : paceToSeconds(pace),
+          // A race date makes this a race; the SAME distance is the race
+          // distance (one source — no second field to contradict it).
           ...(goalType === "race"
             ? {
-                raceDistanceKm: Number(raceDistance),
+                raceDistanceKm: distanceKm,
                 raceTargetTimeMinutes: timeToMinutes(raceTime),
                 raceDate,
               }
@@ -218,39 +238,53 @@ export default function OnboardingModal({
           </div>
         </div>
 
-        <div className="ob-q">
-          Your goal
-          <div className="ob-goals">
-            <button
-              type="button"
-              className={`ob-goal ${goalType === "general" ? "on" : ""}`}
-              onClick={() => setGoalType("general")}
-            >
-              General improvement
-            </button>
-            <button
-              type="button"
-              className={`ob-goal ${goalType === "race" ? "on" : ""}`}
-              onClick={() => setGoalType("race")}
-            >
-              Race-specific
-            </button>
-          </div>
-        </div>
-
         <label className="ob-q">
-          Distance to specialise in
+          Distance to train for
           <select
-            onChange={(e) => setDistanceKm(Number(e.target.value))}
-            value={distanceKm}
+            onChange={(e) => setDistanceSel(e.target.value)}
+            value={distanceSel}
           >
             {DISTANCES.map((d) => (
               <option key={d.km} value={d.km}>
                 {d.label}
               </option>
             ))}
+            <option value="custom">Other distance…</option>
           </select>
         </label>
+
+        {distanceSel === "custom" ? (
+          <label className="ob-q">
+            Exact distance (km)
+            <input
+              inputMode="decimal"
+              onChange={(e) => setCustomKm(e.target.value)}
+              placeholder="e.g. 80"
+              value={customKm}
+            />
+          </label>
+        ) : null}
+
+        <label className="ob-q">
+          Race date · optional — add a date to train for a specific race, or leave
+          blank for general fitness at this distance
+          <input
+            onChange={(e) => setRaceDate(e.target.value)}
+            type="date"
+            value={raceDate}
+          />
+        </label>
+
+        {raceDate ? (
+          <label className="ob-q">
+            Target finish time (H:MM) · optional
+            <input
+              onChange={(e) => setRaceTime(e.target.value)}
+              placeholder="1:45"
+              value={raceTime}
+            />
+          </label>
+        ) : null}
 
         <label className="ob-q">
           Terrain you train / race on
@@ -296,36 +330,6 @@ export default function OnboardingModal({
             value={goalsNote}
           />
         </label>
-
-        {goalType === "race" ? (
-          <div className="ob-race">
-            <label className="ob-q">
-              Race distance (km)
-              <input
-                inputMode="decimal"
-                onChange={(e) => setRaceDistance(e.target.value)}
-                placeholder="e.g. 21.1"
-                value={raceDistance}
-              />
-            </label>
-            <label className="ob-q">
-              Target finish time (H:MM) · optional
-              <input
-                onChange={(e) => setRaceTime(e.target.value)}
-                placeholder="1:45"
-                value={raceTime}
-              />
-            </label>
-            <label className="ob-q">
-              Race date
-              <input
-                onChange={(e) => setRaceDate(e.target.value)}
-                type="date"
-                value={raceDate}
-              />
-            </label>
-          </div>
-        ) : null}
 
         {error ? <p className="ob-modal-err">{error}</p> : null}
 
