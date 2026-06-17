@@ -315,7 +315,7 @@ export async function buildCoachContext(userId: string): Promise<string> {
     `SELECT workout_date::text AS d, workout_type AS t
      FROM training_plan_workouts
      WHERE user_id = $1 AND status = 'missed'
-       AND COALESCE(workout_type, '') <> 'rest'
+       AND COALESCE(workout_type, '') NOT IN ('rest', 'strength', 'mobility', 'cross')
        AND workout_date >= ($2::date - 7)
      ORDER BY workout_date DESC LIMIT 1`,
     [userId, today],

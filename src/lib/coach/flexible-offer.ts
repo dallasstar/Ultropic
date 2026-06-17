@@ -46,7 +46,7 @@ export async function shouldOfferFlexible(
     `SELECT COUNT(*)::int AS n
      FROM training_plan_workouts w
      WHERE w.user_id = $1
-       AND COALESCE(w.workout_type, '') <> 'rest'
+       AND COALESCE(w.workout_type, '') NOT IN ('rest', 'strength', 'mobility', 'cross')
        AND w.workout_date >= ($2::date - ($3::int))
        AND (
          w.status = 'missed'

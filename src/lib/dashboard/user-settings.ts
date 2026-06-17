@@ -84,6 +84,8 @@ export type TrainingConfiguration = {
   funVsCompetition: "fun" | "balanced" | "competitive" | null;
   allOrNothingRisk: boolean | null;
   coachNarrative: string | null;
+  // Phase 5: include the weekly strength + body-maintenance sessions (default on).
+  includeStrength: boolean;
   createdAt: Date;
   updatedAt: Date;
 };
@@ -129,6 +131,7 @@ type TrainingConfigurationRow = {
   fun_vs_competition: "fun" | "balanced" | "competitive" | null;
   all_or_nothing_risk: boolean | null;
   coach_narrative: string | null;
+  include_strength: boolean | null;
   created_at: Date;
   updated_at: Date;
 };
@@ -187,6 +190,7 @@ function mapTrainingConfiguration(
     reportedZone2PaceCapturedAt: row.reported_zone2_pace_captured_at,
     planMode: row.plan_mode ?? "structured",
     minRunsPerWeek: row.min_runs_per_week ?? 4,
+    includeStrength: row.include_strength ?? true,
     weekdayTimeCapMin: row.weekday_time_cap_min,
     equipmentProfile: row.equipment_profile,
     funVsCompetition: row.fun_vs_competition,
@@ -695,6 +699,7 @@ export async function getTrainingConfigurationByUserId(userId: string) {
        fun_vs_competition,
        all_or_nothing_risk,
        coach_narrative,
+       include_strength,
        created_at,
        updated_at
      FROM training_configurations

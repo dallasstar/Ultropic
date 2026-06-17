@@ -836,6 +836,14 @@
   background: var(--u-surface);
   color: var(--u-t2);
 }
+.week-view .pill.strength {
+  background: var(--u-surface);
+  color: var(--u-navy);
+}
+.week-view .pill.body_maintenance {
+  background: var(--u-surface);
+  color: var(--u-t2);
+}
 .week-view .wn {
   font-size: 12.5px;
   font-weight: 500;
@@ -886,8 +894,12 @@
   background: var(--u-navy);
 }
 .week-view .load.rest,
-.week-view .load.other {
+.week-view .load.other,
+.week-view .load.body_maintenance {
   background: transparent;
+}
+.week-view .load.strength {
+  background: var(--u-navy);
 }
 .week-view .stats {
   display: grid;

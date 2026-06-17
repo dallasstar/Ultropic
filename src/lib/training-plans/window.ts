@@ -26,6 +26,8 @@ import {
   replaceWindowWorkouts,
   unpublishWorkouts,
 } from "@/lib/training-plans/store";
+import { isRunningType } from "@/lib/training-plans/workout-types";
+import { getActiveNoRunWindows } from "@/lib/dashboard/no-run-windows";
 
 export const WINDOW_DAYS = 14;
 
@@ -134,12 +136,40 @@ export async function publishWindow(userId: string, planId: string) {
   const end = addDays(start, WINDOW_DAYS - 1);
 
   const windowWorkouts = await getWorkoutsInRange(userId, start, end);
-  if (windowWorkouts.length > 0) {
+
+  // No-run windows (travel / illness / injury pause): don't push runs onto
+  // paused days. A race still wins (it survived enforceNoRunWindows by design).
+  const activeWindows = await getActiveNoRunWindows(userId, start);
+  const inNoRunWindow = (date: string) =>
+    activeWindows.some((w) => date >= w.startDate && date <= w.endDate);
+
+  // Push only runnable, non-paused days (the push itself also drops non-runs —
+  // strength/mobility/rest are local-only). markWindowPublished marks the range;
+  // the event-id map only covers what actually went up.
+  const pushable = windowWorkouts.filter(
+    (w) => !inNoRunWindow(w.date) || w.workoutType === "race",
+  );
+  if (pushable.length > 0) {
     const eventIds = await pushTrainingPlanWorkoutsToIntervals({
       userId,
-      workouts: windowWorkouts,
+      workouts: pushable,
     });
     await markWindowPublished(planId, start, end, eventIds);
+  }
+
+  // Remove stale events from the watch: a day that ALREADY has an Intervals event
+  // (intervals_event_id set) but is now a non-run (local-only) or a run that fell
+  // inside a no-run window (races exempt). Keyed on the event id, so it's a
+  // one-time delete (unpublishWorkouts nulls the id) — never a per-publish churn.
+  const stale = windowWorkouts.filter(
+    (w) =>
+      w.intervalsEventId != null &&
+      (!isRunningType(w.workoutType) ||
+        (inNoRunWindow(w.date) && w.workoutType !== "race")),
+  );
+  if (stale.length > 0) {
+    await deleteFutureUltropicWorkoutsFromIntervals({ userId, workouts: stale });
+    await unpublishWorkouts(stale.map((w) => w.id));
   }
 
   const beyond = await getPublishedBeyond(userId, end);

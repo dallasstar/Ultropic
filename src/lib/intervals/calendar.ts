@@ -10,6 +10,7 @@ import type {
   StoredTrainingPlanWorkout,
   WorkoutSegment,
 } from "@/lib/training-plans/store";
+import { isRunningType } from "@/lib/training-plans/workout-types";
 
 type IntervalsEventResponse = {
   id?: string;
@@ -140,21 +141,6 @@ export async function deleteFutureUltropicWorkoutsFromIntervals(values: {
   return typeof payload === "number" ? payload : workouts.length;
 }
 
-const RUNNING_TYPES = new Set([
-  "easy",
-  "recovery",
-  "long",
-  "tempo",
-  "threshold",
-  "intervals",
-  "interval",
-  "repeats",
-  "fartlek",
-  "hills",
-  "hill",
-  "race",
-]);
-
 function formatPace(seconds: number): string {
   const m = Math.floor(seconds / 60);
   const s = Math.round(seconds % 60);
@@ -197,7 +183,7 @@ export function buildStructuredDescription(
   const segments = (workout.structure ?? []).filter(
     (s) => segmentSeconds(s) > 0,
   );
-  const isRunning = RUNNING_TYPES.has((workout.workoutType ?? "").toLowerCase());
+  const isRunning = isRunningType(workout.workoutType);
   if (!isRunning || segments.length === 0) {
     return workout.description;
   }
@@ -228,6 +214,14 @@ export async function pushTrainingPlanWorkoutsToIntervals(values: {
   userId: string;
   workouts: StoredTrainingPlanWorkout[];
 }) {
+  // Local-only for non-run sessions: strength / body-maintenance / cross / rest
+  // live in Ultropic but are NEVER pushed to Intervals — so a strength day can't
+  // sync to the watch as a runnable workout (the prior bug). Only runs go up.
+  const runnable = values.workouts.filter((w) => isRunningType(w.workoutType));
+  if (runnable.length === 0) {
+    return new Map<string, string>();
+  }
+
   const { accessToken, athleteId, config } = await getCalendarContext(values.userId);
   const response = await fetch(
     `${config.apiBaseUrl}/athlete/${encodeURIComponent(
@@ -241,7 +235,7 @@ export async function pushTrainingPlanWorkoutsToIntervals(values: {
         Accept: "application/json",
       },
       body: JSON.stringify(
-        values.workouts.map((workout) => ({
+        runnable.map((workout) => ({
           category: "WORKOUT",
           type: "Run",
           name: buildWorkoutName(workout.description),

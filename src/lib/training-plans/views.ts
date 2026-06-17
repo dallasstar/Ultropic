@@ -18,6 +18,7 @@ import {
   type TrainingPlanStatus,
   type WorkoutStatus,
 } from "@/lib/training-plans/store";
+import { RUNNING_TYPES } from "@/lib/training-plans/workout-types";
 import {
   assessHeat,
   getDailyHeat,
@@ -26,7 +27,15 @@ import {
   type HeatInfo,
 } from "@/lib/weather/open-meteo";
 
-export type Intensity = "easy" | "tempo" | "long" | "rest" | "race" | "other";
+export type Intensity =
+  | "easy"
+  | "tempo"
+  | "long"
+  | "rest"
+  | "race"
+  | "strength"
+  | "body_maintenance"
+  | "other";
 
 export type CompletedStats = {
   distanceKm: number | null;
@@ -74,16 +83,6 @@ export type RaceInfo = {
   weeksToRace: number | null;
   progressPct: number;
 };
-
-const RUNNING_TYPES = new Set([
-  "easy",
-  "recovery",
-  "long",
-  "tempo",
-  "threshold",
-  "intervals",
-  "race",
-]);
 
 function parseUTC(date: string) {
   return new Date(`${date}T00:00:00.000Z`);
@@ -133,12 +132,20 @@ function intensityOf(type: string | null): Intensity {
     return "tempo";
   }
   if (type === "easy" || type === "recovery") return "easy";
+  if (type === "strength") return "strength";
+  if (type === "mobility") return "body_maintenance";
   return "other";
 }
 
+const TYPE_LABELS: Record<string, string> = {
+  mobility: "Body maintenance",
+  cross: "Cross-train",
+  strength: "Strength",
+};
+
 function typeLabel(type: string | null) {
   if (!type) return "Session";
-  return type.charAt(0).toUpperCase() + type.slice(1);
+  return TYPE_LABELS[type] ?? type.charAt(0).toUpperCase() + type.slice(1);
 }
 
 async function fetchActivityStats(ids: string[]) {

@@ -62,7 +62,7 @@ export async function classifyMissedRunDisposition(
                 COUNT(*)::int AS total
          FROM training_plan_workouts
          WHERE user_id = $1
-           AND COALESCE(workout_type, '') <> 'rest'
+           AND COALESCE(workout_type, '') NOT IN ('rest', 'strength', 'mobility', 'cross')
            AND status IN ('completed', 'missed')
            AND workout_date >= ($2::date - 14)
            AND workout_date < $2::date`,

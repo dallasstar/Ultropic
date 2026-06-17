@@ -9,14 +9,17 @@ import {
   methodologyFromTraining,
 } from "@/lib/training-plans/methodology";
 import {
+  clampNonRunFields,
   normalizeStructure,
   sanitizeWindowWorkouts,
 } from "@/lib/training-plans/sanitize";
 import type { GeneratedWorkout } from "@/lib/training-plans/store";
 import {
+  NONRUN_SESSIONS,
   pickWeekSessions,
   renderWeekSessions,
 } from "@/lib/training-plans/workout-library";
+import { getActiveNoRunWindows } from "@/lib/dashboard/no-run-windows";
 
 const WORKOUT_TYPES = [
   "easy",
@@ -293,6 +296,90 @@ export function enforceAvailability(
   });
 }
 
+function nextISODate(date: string): string {
+  return toDateString(addDays(new Date(`${date}T00:00:00.000Z`), 1));
+}
+
+function restDay(date: string, description: string, rationale: string): GeneratedWorkout {
+  return {
+    date,
+    description,
+    workoutType: "rest",
+    plannedDistanceKm: 0,
+    plannedDurationMin: null,
+    targetPaceMinSPerKm: null,
+    targetPaceMaxSPerKm: null,
+    targetHrZone: null,
+    targetElevationGainM: null,
+    structure: [],
+    coachRationale: rationale,
+  };
+}
+
+/**
+ * Hard guarantee: any day inside an active no-run window (travel / illness /
+ * injury pause) is forced to rest, so a (re)detail can never regenerate a run
+ * onto a paused day. Mirrors enforceAvailability. Window bounds are INCLUSIVE.
+ * Race injection runs AFTER this, so a deliberately-kept race still wins.
+ */
+export async function enforceNoRunWindows(
+  workouts: GeneratedWorkout[],
+  userId: string,
+  today: string,
+): Promise<GeneratedWorkout[]> {
+  const windows = await getActiveNoRunWindows(userId, today);
+  if (windows.length === 0) return workouts;
+  // Direct containment per workout (bounds INCLUSIVE) — no date-set expansion,
+  // so a far-future window end_date can't blow up into a huge/looping set.
+  return workouts.map((w) => {
+    if (w.workoutType === "rest") return w;
+    const win = windows.find(
+      (x) => w.date >= x.startDate && w.date <= x.endDate,
+    );
+    if (!win) return w;
+    return restDay(
+      w.date,
+      `Rest — you're in a no-run window${win.reason ? ` (${win.reason})` : ""}. Take the day off; light mobility only if you feel like it.`,
+      "No-run window — kept as rest.",
+    );
+  });
+}
+
+const HARD_TYPES = new Set(["tempo", "threshold", "intervals", "race"]);
+
+/**
+ * Deterministic backstop for the strength-timing rule: a strength day sitting
+ * the day BEFORE a hard/quality session is downgraded to rest + optional
+ * mobility, so legs stay fresh. This is a CLAMP, not a scheduler — it never
+ * invents a new slot or reflows the week (rescheduling needs a solver, which is
+ * KILL-listed). A well-prompted LLM rarely trips it; warn so a regression shows.
+ */
+export function enforceNonRunTiming(
+  workouts: GeneratedWorkout[],
+): GeneratedWorkout[] {
+  const hardDates = new Set(
+    workouts.filter((w) => HARD_TYPES.has(w.workoutType)).map((w) => w.date),
+  );
+  let downgraded = false;
+  const out = workouts.map((w) => {
+    if (w.workoutType !== "strength") return w;
+    const next = nextISODate(w.date);
+    if (!hardDates.has(next)) return w;
+    downgraded = true;
+    return restDay(
+      w.date,
+      "Moved your strength off this day — it sat the day before a hard session, and the legs stay fresher without it. Light mobility only if you feel like it.",
+      "Strength fell the day before a hard session, so it was dropped to keep the quality day sharp.",
+    );
+  });
+  if (downgraded) {
+    console.warn(
+      "[timing] downgraded a strength day that sat before a hard session — prompt placement regressed",
+    );
+  }
+  return out;
+}
+
 function raceDistanceKmOf(t: TrainingConfiguration): number | null {
   if (t.targetDistance == null || t.targetDistance <= 0) return null;
   return t.targetDistanceUnit === "mi" ? t.targetDistance * 1.609344 : t.targetDistance;
@@ -512,7 +599,7 @@ export async function generateWindowWorkouts(values: {
 
   const availabilityBlock =
     training.availableDays && training.availableDays.length > 0
-      ? `Days the athlete can run: ${training.availableDays.join(", ")}. EVERY other day of the week MUST be a full rest day (type "rest", no running, strength, or cross-training).`
+      ? `Days the athlete can run: ${training.availableDays.join(", ")}. EVERY other day of the week MUST be a full rest day (type "rest", no running or supplemental sessions).`
       : null;
 
   const raceBlock = training.raceDate
@@ -588,6 +675,10 @@ export async function generateWindowWorkouts(values: {
     ? `FLEXIBLE MODE — the runner is in a low-pressure maintenance phase because life is busy. Keep EVERY session easy-to-steady (RPE 2–5); NO hard quality work, intervals, or peaks. In each running day's description make clear it is OPTIONAL and swappable to any day — e.g. "Optional — slot this in whenever suits, skip guilt-free if life gets in the way." The only goal is to keep ticking over with at least ${floor} runs across the week. Tone: warm, encouraging, zero pressure — this mode exists so training survives a hard stretch instead of stopping.`
     : null;
 
+  const windowSupplementalLine = training.includeStrength
+    ? `Supplemental (non-running) sessions: include ONE strength day and ONE body-maintenance day this week if there's room. STRENGTH — type "strength", prescribe EXACTLY: "${NONRUN_SESSIONS.strength.description}"; place it in the PM a few hours after a run and NEVER the day before a hard/quality session; leave distance, pace, and HR zone null. BODY-MAINTENANCE — type "mobility", prescribe EXACTLY: "${NONRUN_SESSIONS.mobility.description}" on an easy or rest day. Never invent new strength routines — use these. Non-running sessions carry an effort/RPE and a duration only — no pace, distance, HR zone, or elevation.${isFlexible ? " In flexible mode, frame these as optional too." : ""}`
+    : null;
+
   const response = await openai.responses.create({
     model: config.models.window,
     instructions: [
@@ -596,6 +687,7 @@ export async function generateWindowWorkouts(values: {
       "Use the retrieved material as private guidance only. Do not mention sources, documents, vector stores, citations, retrieval, or file search.",
       "Sound like a coach talking to the runner, not an encyclopedia or search engine.",
       windowFlexLine,
+      windowSupplementalLine,
       "If this window's weekly plan targets are provided, make the daily workouts add up to each week's volume, long run, and focus.",
       windowElevationLine,
       "If recent training history is provided, calibrate volume, pace, and intensity to it. Respect a safe weekly progression and do not prescribe more than the athlete's recent training supports.",
@@ -666,11 +758,14 @@ export async function generateWindowWorkouts(values: {
     ...w,
     structure: normalizeStructure(w.structure),
   }));
-  // Availability first (force rest on off-days), then races on top — a race wins
-  // even on a normally-unavailable weekday.
+  // Availability first (force rest on off-days), then no-run windows (force rest
+  // on travel/illness/injury-pause days), then the strength-timing clamp, then
+  // races on top — a race wins even on a normally-unavailable / paused day.
   const available = enforceAvailability(normalized, training.availableDays);
+  const withNoRun = await enforceNoRunWindows(available, values.userId, startDate);
+  const timed = enforceNonRunTiming(withNoRun);
   const calendarRaces = values.races ?? [];
-  let withRaces = injectRaceFromCalendar(available, calendarRaces);
+  let withRaces = injectRaceFromCalendar(timed, calendarRaces);
   // Fallback: an anchor race not yet represented in the calendar (legacy).
   if (
     training.raceDate &&
@@ -678,13 +773,16 @@ export async function generateWindowWorkouts(values: {
   ) {
     withRaces = injectRaceDay(withRaces, training);
   }
-  // Terrain guardrail LAST: a flat goal can't keep any fabricated climbing the
-  // model slipped in. Runs after race injection so a genuinely hilly B/C race
-  // (exempt by type) keeps its real elevation.
+  // Terrain guardrail: a flat goal can't keep any fabricated climbing the model
+  // slipped in. Runs after race injection so a genuinely hilly B/C race (exempt
+  // by type) keeps its real elevation.
   const sanitized = sanitizeWindowWorkouts(withRaces, { isVert });
+  // Non-run field clamp LAST: a strength/mobility/cross day can never carry a
+  // pace, HR, distance, or elevation — effort + duration only.
+  const clamped = clampNonRunFields(sanitized);
   return {
     responseId: response.id,
     vectorStoreId: storeIds[0] ?? null,
-    workouts: sanitized,
+    workouts: clamped,
   };
 }

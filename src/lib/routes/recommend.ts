@@ -1,4 +1,5 @@
 import type { WorkoutSegment } from "@/lib/training-plans/store";
+import { NON_RUN_TYPES } from "@/lib/training-plans/workout-types";
 
 import {
   closestPointDistM,
@@ -597,7 +598,9 @@ export function recommendRoutes(
   user: RouteUser,
 ): RouteSuggestion[] {
   const type = (w.type ?? "").toLowerCase();
-  if (!type || ["rest", "strength", "mobility", "cross"].includes(type)) {
+  // Non-run sessions get no route suggestions (you don't pick a 10k loop for a
+  // foam-roll). Shared set keeps this in lockstep with the rest of the engine.
+  if (!type || NON_RUN_TYPES.has(type)) {
     return [];
   }
   // The library is Singapore-only: a user with a known location far away gets

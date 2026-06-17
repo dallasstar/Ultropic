@@ -571,6 +571,36 @@ export async function replaceWindowWorkouts(values: {
   const client = await pool.connect();
   try {
     await client.query("BEGIN");
+    // Carry forward the Intervals event id + published flag of any row we're
+    // about to delete, keyed by date (external_id is date-derived, so the new
+    // row for that date reuses it). Without this, re-detailing a published RUN
+    // day into a non-run (local-only) would orphan its event on the watch: the
+    // push skips non-runs, and publishWindow's stale-cleanup can only delete an
+    // event whose row still carries the id. Carrying it onto the replacement row
+    // lets that cleanup find and remove the orphan.
+    const priorPublished = await client.query<{
+      workout_date: string | Date;
+      intervals_event_id: string | null;
+      published: boolean;
+    }>(
+      `SELECT workout_date, intervals_event_id, published
+       FROM training_plan_workouts
+       WHERE plan_id = $1 AND user_id = $2
+         AND workout_date BETWEEN $3 AND $4
+         AND status <> 'completed'
+         AND coach_modified = FALSE
+         AND intervals_event_id IS NOT NULL`,
+      [values.planId, values.userId, values.windowStart, values.windowEnd],
+    );
+    const priorByDate = new Map<string, { eventId: string | null; published: boolean }>();
+    for (const r of priorPublished.rows) {
+      const d =
+        r.workout_date instanceof Date
+          ? r.workout_date.toISOString().slice(0, 10)
+          : r.workout_date;
+      priorByDate.set(d, { eventId: r.intervals_event_id, published: r.published });
+    }
+
     // Preserve completed days AND coach-adjusted days so regeneration /
     // roll-forward never silently overwrites an explicit coach decision.
     await client.query(
@@ -599,15 +629,16 @@ export async function replaceWindowWorkouts(values: {
       if (survivedDates.has(w.date)) {
         continue;
       }
+      const prior = priorByDate.get(w.date);
       await client.query(
         `INSERT INTO training_plan_workouts (
            id, plan_id, user_id, workout_date, description,
            workout_type, planned_distance_km, planned_duration_min,
            target_pace_min_s_per_km, target_pace_max_s_per_km, target_hr_zone,
            structure, coach_rationale, week_number, intervals_external_id,
-           target_elevation_gain_m
+           target_elevation_gain_m, intervals_event_id, published
          ) VALUES (
-           $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12::jsonb, $13, $14, $15, $16
+           $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12::jsonb, $13, $14, $15, $16, $17, $18
          )`,
         [
           randomUUID(),
@@ -626,6 +657,8 @@ export async function replaceWindowWorkouts(values: {
           values.weekByDate[w.date] ?? null,
           buildExternalId(values.userId, w.date),
           w.targetElevationGainM,
+          prior?.eventId ?? null,
+          prior?.published ?? false,
         ],
       );
     }

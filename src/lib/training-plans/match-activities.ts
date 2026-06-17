@@ -116,7 +116,10 @@ export async function matchCompletedActivities(userId: string) {
        AND w.status = 'planned'
        AND w.workout_date < $2::date
        AND w.completed_activity_id IS NULL
-       AND COALESCE(w.workout_type, '') <> 'rest'`,
+       -- Only RUN days can be "missed". A non-run session (rest / strength /
+       -- body-maintenance / cross) has no synced activity to match, so it must
+       -- never auto-flip to missed and inflate the missed-run signals.
+       AND COALESCE(w.workout_type, '') NOT IN ('rest', 'strength', 'mobility', 'cross')`,
     [userId, today],
   );
 }

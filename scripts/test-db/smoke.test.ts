@@ -1596,6 +1596,182 @@ test("daily state — injury_severity accumulates; buildCoachContext surfaces in
   await pool.query(`DELETE FROM "user" WHERE id = $1`, [U]);
 });
 
+// ── Phase 5 — non-running session taxonomy + no-run-window-aware builder ──────
+
+function genWO(over: Record<string, unknown>) {
+  return {
+    date: "2026-03-01",
+    description: "run",
+    workoutType: "easy",
+    plannedDistanceKm: 8,
+    plannedDurationMin: 45,
+    targetPaceMinSPerKm: null,
+    targetPaceMaxSPerKm: null,
+    targetHrZone: null,
+    targetElevationGainM: null,
+    structure: [],
+    coachRationale: null,
+    ...over,
+  };
+}
+
+test("workout-types — isRunningType + NON_RUN_TYPES single source of truth", async () => {
+  const { isRunningType, NON_RUN_TYPES } = await import(
+    "@/lib/training-plans/workout-types"
+  );
+  for (const t of ["easy", "long", "tempo", "intervals", "race", "fartlek"]) {
+    assert.equal(isRunningType(t), true, `${t} is a run`);
+  }
+  for (const t of ["rest", "strength", "mobility", "cross"]) {
+    assert.equal(isRunningType(t), false, `${t} is not a run`);
+    assert.equal(NON_RUN_TYPES.has(t), true, `${t} ∈ NON_RUN_TYPES`);
+  }
+  assert.equal(isRunningType(null), false);
+  assert.equal(isRunningType("STRENGTH"), false, "case-insensitive");
+});
+
+test("clampNonRunFields — strips pace/HR/distance/elev off non-runs, spares runs", async () => {
+  const { clampNonRunFields } = await import("@/lib/training-plans/sanitize");
+  const out = clampNonRunFields([
+    genWO({
+      workoutType: "strength",
+      plannedDistanceKm: 5,
+      targetPaceMinSPerKm: 300,
+      targetHrZone: 3,
+      targetElevationGainM: 120,
+      plannedDurationMin: 24,
+      structure: [{ label: "Hamstring", detail: "x", durationMin: 8, targetPaceMinSPerKm: 300 }],
+    }),
+    genWO({ workoutType: "easy", plannedDistanceKm: 8, targetPaceMinSPerKm: 300 }),
+    genWO({ workoutType: "rest", plannedDistanceKm: 0 }),
+  ]);
+  assert.equal(out[0].plannedDistanceKm, null, "strength distance nulled");
+  assert.equal(out[0].targetPaceMinSPerKm, null);
+  assert.equal(out[0].targetHrZone, null);
+  assert.equal(out[0].targetElevationGainM, null);
+  assert.equal(out[0].plannedDurationMin, 24, "duration preserved");
+  assert.equal(out[0].structure[0].targetPaceMinSPerKm, null, "segment pace stripped");
+  assert.equal(out[1].targetPaceMinSPerKm, 300, "a run is untouched");
+  assert.equal(out[2].plannedDistanceKm, 0, "rest keeps distance 0");
+});
+
+test("enforceNonRunTiming — strength the day before a hard session is dropped", async () => {
+  const { enforceNonRunTiming } = await import("@/lib/training-plans/generate");
+  const before = enforceNonRunTiming([
+    genWO({ date: "2026-03-01", workoutType: "strength" }),
+    genWO({ date: "2026-03-02", workoutType: "tempo" }),
+  ]);
+  assert.equal(before[0].workoutType, "rest", "strength before tempo → rest");
+  const ok = enforceNonRunTiming([
+    genWO({ date: "2026-03-05", workoutType: "strength" }),
+    genWO({ date: "2026-03-06", workoutType: "easy" }),
+  ]);
+  assert.equal(ok[0].workoutType, "strength", "strength before easy → kept");
+});
+
+test("enforceNoRunWindows — a day inside an active window is forced to rest", async () => {
+  const { pool } = await import("@/lib/db");
+  const { enforceNoRunWindows } = await import("@/lib/training-plans/generate");
+  const today = await p4Today();
+  const U = "p5-nrw";
+  await seedP4User(U, []);
+  await pool.query(
+    `INSERT INTO no_run_windows (id, user_id, start_date, end_date, reason)
+     VALUES ('p5-w', $1, CURRENT_DATE + 1, CURRENT_DATE + 2, 'travel')`,
+    [U],
+  );
+  const out = await enforceNoRunWindows(
+    [
+      genWO({ date: addUTC(today, 1), workoutType: "tempo", plannedDistanceKm: 10 }),
+      genWO({ date: addUTC(today, 3), workoutType: "easy", plannedDistanceKm: 8 }),
+    ],
+    U,
+    today,
+  );
+  assert.equal(out[0].workoutType, "rest", "in-window day → rest");
+  assert.equal(out[0].plannedDistanceKm, 0);
+  assert.equal(out[1].workoutType, "easy", "out-of-window day untouched");
+
+  await pool.query(`DELETE FROM "user" WHERE id = $1`, [U]);
+});
+
+test("Intervals push — non-run sessions are local-only (never pushed)", async () => {
+  const { pushTrainingPlanWorkoutsToIntervals } = await import(
+    "@/lib/intervals/calendar"
+  );
+  // Only non-runs → the function early-returns an empty map WITHOUT a network
+  // call (so it needs no Intervals connection). Proves the local-only filter.
+  const result = await pushTrainingPlanWorkoutsToIntervals({
+    userId: "nobody",
+    workouts: [
+      { workoutType: "strength" },
+      { workoutType: "mobility" },
+      { workoutType: "rest" },
+    ] as unknown as Parameters<typeof pushTrainingPlanWorkoutsToIntervals>[0]["workouts"],
+  });
+  assert.equal(result.size, 0, "no non-run session is pushed to Intervals");
+});
+
+test("NONRUN_SESSIONS — bodyweight library carries effort-only segments (no pace)", async () => {
+  const { NONRUN_SESSIONS } = await import("@/lib/training-plans/workout-library");
+  for (const key of ["strength", "mobility"] as const) {
+    const s = NONRUN_SESSIONS[key];
+    assert.ok(s.description.length > 0, `${key} has a description`);
+    for (const seg of s.structureTemplate) {
+      assert.equal(
+        (seg as { targetPaceMinSPerKm?: unknown }).targetPaceMinSPerKm,
+        undefined,
+        `${key} segment has no pace`,
+      );
+    }
+  }
+});
+
+test("includeStrength — config defaults to true after migration 032", async () => {
+  const { getTrainingConfigurationByUserId } = await import(
+    "@/lib/dashboard/user-settings"
+  );
+  const cfg = await getTrainingConfigurationByUserId("test-user");
+  assert.equal(cfg?.includeStrength, true, "include_strength defaults to true");
+});
+
+test("replaceWindowWorkouts — carries the event_id forward when a published run becomes a non-run", async () => {
+  const { pool } = await import("@/lib/db");
+  const { replaceWindowWorkouts, getWorkoutByDate } = await import(
+    "@/lib/training-plans/store"
+  );
+  const today = await p4Today();
+  const U = "p5-carry";
+  await seedP4User(U, [
+    { id: "cf-1", days: 1, type: "easy", status: "planned", km: 8, dur: 45 },
+  ]);
+  // Simulate a prior roll-forward publish: the run has an Intervals event id.
+  await pool.query(
+    `UPDATE training_plan_workouts SET intervals_event_id = 'evt-cf', published = TRUE WHERE id = 'cf-1'`,
+  );
+  const d1 = addUTC(today, 1);
+  await replaceWindowWorkouts({
+    planId: `${U}-plan`,
+    userId: U,
+    windowStart: today,
+    windowEnd: addUTC(today, 13),
+    workouts: [
+      genWO({ date: d1, workoutType: "strength", plannedDistanceKm: null, plannedDurationMin: 24 }),
+    ],
+    weekByDate: { [d1]: 1 },
+  });
+  const w = await getWorkoutByDate(U, d1);
+  assert.equal(w?.workoutType, "strength", "re-detailed run → strength");
+  assert.equal(
+    w?.intervalsEventId,
+    "evt-cf",
+    "event id carried forward so publishWindow's stale-cleanup can delete the orphan",
+  );
+  assert.equal(w?.published, true, "published flag carried forward");
+
+  await pool.query(`DELETE FROM "user" WHERE id = $1`, [U]);
+});
+
 test("normalizeStructure — numbered labels + drifting recovery fold into one N×", async () => {
   const { normalizeStructure } = await import("@/lib/training-plans/sanitize");
   const { groupSegments } = await import("@/lib/coach/session-format");
