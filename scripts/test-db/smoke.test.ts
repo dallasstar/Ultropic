@@ -1965,19 +1965,33 @@ test("coach cadence settings default to balanced/weekly after migration 033", as
   assert.equal(cfg?.checkInFrequency, "weekly");
 });
 
-test("weekly check-in — fires when quiet, then suppressed same-day; respects 'off'", async () => {
+test("weekly check-in — re-engages a quiet relationship; never cold-opens a fresh account", async () => {
   const { pool } = await import("@/lib/db");
   const { maybePostWeeklyCheckIn } = await import("@/lib/coach/weekly-checkin");
   const U = "p6-checkin";
   await seedP4User(U, []);
 
-  // Fresh user (no coach contact ever) → posts exactly one check-in + an action.
-  assert.equal(await maybePostWeeklyCheckIn(U), true, "quiet user → check-in fires");
-  const msgs = await pool.query(
-    `SELECT 1 FROM coach_messages WHERE user_id = $1 AND role = 'coach'`,
+  // Fresh account (no coach contact EVER) → stays quiet. A "how did the week go?"
+  // before any coaching has happened reads as a cold non sequitur (the reset-
+  // account bug). It must wait for real coaching to speak first.
+  assert.equal(
+    await maybePostWeeklyCheckIn(U),
+    false,
+    "fresh account → no cold check-in",
+  );
+  assert.equal(
+    (await pool.query(`SELECT 1 FROM coach_messages WHERE user_id = $1`, [U])).rowCount,
+    0,
+    "nothing posted to a fresh account",
+  );
+
+  // An EXISTING relationship gone quiet (last coach message 8 days ago) → re-engage.
+  await pool.query(
+    `INSERT INTO coach_messages (id, user_id, role, content, created_at)
+     VALUES (gen_random_uuid()::text, $1, 'coach', 'Nice work this week.', NOW() - INTERVAL '8 days')`,
     [U],
   );
-  assert.equal(msgs.rowCount, 1, "one coach message posted");
+  assert.equal(await maybePostWeeklyCheckIn(U), true, "quiet established user → check-in fires");
   const acts = await pool.query(
     `SELECT 1 FROM coach_actions WHERE user_id = $1 AND tool = 'weekly_checkin'`,
     [U],

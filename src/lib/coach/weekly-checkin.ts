@@ -63,9 +63,13 @@ export async function maybePostWeeklyCheckIn(userId: string): Promise<boolean> {
         [userId],
       );
       const lastContact = last.rows[0]?.last ?? null;
-      if (lastContact && daysSince(lastContact, now) < CONTACT_QUIET_DAYS) {
-        return false;
-      }
+      // Never INITIATE contact with a check-in. "How did the week go?" only makes
+      // sense once the coach has actually been talking to the runner — on a fresh
+      // or just-reset account (no coach messages yet) it reads as a cold non
+      // sequitur. Stay quiet until real coaching (a plan milestone, post-run
+      // feedback, an offer) has spoken first; THEN a quiet week re-engages.
+      if (!lastContact) return false;
+      if (daysSince(lastContact, now) < CONTACT_QUIET_DAYS) return false;
 
       // GATE 3 + 4 — per-tool cooldown, escalated by a silence budget. Pull the
       // last few check-in actions; if the most recent two drew no reply, require
