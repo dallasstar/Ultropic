@@ -167,6 +167,7 @@ export default async function DashboardPage({
       surveyInitial={surveyInitial}
       intervalsConnected={Boolean(connection)}
       watchStatus={watchStatus}
+      planMode={training?.planMode ?? "structured"}
     />
   );
 }

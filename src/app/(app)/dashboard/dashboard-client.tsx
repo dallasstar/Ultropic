@@ -175,6 +175,7 @@ export default function DashboardClient({
   surveyInitial,
   intervalsConnected,
   watchStatus,
+  planMode,
 }: {
   initialConnection: IntervalsStatus;
   initialConnectionMessage: { type: "success" | "error"; text: string } | null;
@@ -185,10 +186,12 @@ export default function DashboardClient({
   surveyInitial: OnboardingInitial;
   intervalsConnected: boolean;
   watchStatus: WatchStatus;
+  planMode: "structured" | "flexible";
 }) {
   const router = useRouter();
   const [connection, setConnection] = useState(initialConnection);
   const [checkingRuns, setCheckingRuns] = useState(false);
+  const [switchingMode, setSwitchingMode] = useState(false);
   // Are the runner's workouts actually arriving? (server snapshot; refreshed by
   // "Check for runs"). Drives the friendly connected / waiting-for-runs states.
   const runsSeen = watchStatus.linked && watchStatus.runsSeen === true;
@@ -298,6 +301,32 @@ export default function DashboardClient({
       setProfileMsg(e instanceof Error ? e.message : "Failed to save profile.");
     } finally {
       setSavingProfile(false);
+    }
+  }
+
+  // The off-ramp toggle. Switching to flexible is one tap (low-friction by
+  // design); switching back rebuilds the structured plan, so we confirm.
+  async function switchPlanMode(mode: "structured" | "flexible") {
+    if (
+      mode === "structured" &&
+      !window.confirm(
+        "Rebuild your full structured plan? This regenerates your training with the goal-paced ramp.",
+      )
+    ) {
+      return;
+    }
+    setSwitchingMode(true);
+    try {
+      await fetch("/api/dashboard/training/plan-mode", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ mode }),
+      });
+      router.refresh();
+    } catch {
+      // leave as-is; the runner can retry
+    } finally {
+      setSwitchingMode(false);
     }
   }
 
@@ -503,6 +532,13 @@ export default function DashboardClient({
           </div>
         ) : null}
 
+        {planMode === "flexible" ? (
+          <p className="conn-flow ok">
+            ✓ Flexible mode — sessions are optional and easy; just do what you
+            can fit in. Switch back to your goal plan whenever you’re ready.
+          </p>
+        ) : null}
+
         <div className="btnrow">
           <button
             className="btn ghost sm"
@@ -526,6 +562,20 @@ export default function DashboardClient({
               {regenerating ? "Starting…" : "Regenerate"}
             </button>
           ) : null}
+          <button
+            className="btn ghost sm"
+            disabled={switchingMode}
+            onClick={() =>
+              void switchPlanMode(planMode === "flexible" ? "structured" : "flexible")
+            }
+            type="button"
+          >
+            {switchingMode
+              ? "Switching…"
+              : planMode === "flexible"
+                ? "Back to structured plan"
+                : "Switch to flexible (lighter, optional)"}
+          </button>
         </div>
 
         {/* The plan is built and saved — "push_failed" just means it couldn't be

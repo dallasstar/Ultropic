@@ -783,6 +783,34 @@ test("applyVolumeRamp — methodology taper length changes the ramp", async () =
   assert.ok((r2[n - 1].targetKm ?? 0) < peak2 * 0.6, "race week is well below peak");
 });
 
+test("applyVolumeRamp — flexible mode holds flat maintenance (no ramp/taper)", async () => {
+  const { applyVolumeRamp } = await import("@/lib/training-plans/generate-macro");
+  const base = "2026-01-05";
+  const weeks = Array.from({ length: 12 }, (_, i) => ({
+    weekNumber: i + 1,
+    startDate: addUTC(base, i * 7),
+    phase: "build",
+    targetKm: null,
+    longRunKm: null,
+    targetElevationGainM: null,
+    focus: null,
+    coachNote: null,
+  }));
+  const t = {
+    raceDate: "2026-12-01",
+    targetDistance: 50,
+    targetDistanceUnit: "km",
+    priorityRaceDistanceKm: null,
+    raceAmbition: "personal_best",
+    planMode: "flexible",
+  } as never;
+  const r = applyVolumeRamp(weeks as never, t, 40, 3);
+  const kms = r.map((w) => w.targetKm);
+  assert.ok(kms.every((k) => k === kms[0]), "flexible mode = flat weekly volume (ramp suspended)");
+  assert.ok((kms[0] ?? 0) > 0, "holds a sustainable maintenance volume");
+  assert.ok(r.every((w) => w.phase === "base"), "no build/peak/taper phases in flexible mode");
+});
+
 test("isVertGoal — single source of truth for terrain", async () => {
   const { isVertGoal } = await import("@/lib/training-plans/methodology");
   const flat = {

@@ -579,6 +579,15 @@ export async function generateWindowWorkouts(values: {
     ? "EFFORT is the primary prescription, pace only a loose reference (paces are meaningless on climbs and technical ground). For EVERY segment fill `effort` (a plain descriptor — \"easy / conversation\", \"steady\", \"comfortably hard\", \"hard\") and `rpe` (a 0–10 band, e.g. \"2-3\" easy, \"4-5\" steady, \"6-7\" threshold, \"8-9\" hard), and state the effort + a concrete anchor in the description: easy = hold a full conversation; steady = speak in 6–7-word sentences; threshold = comfortably hard, about a 1-hour race effort; hard/VO2 = a 3–5-minute race effort. Give a pace only where the ground is runnable/flat, and only as a reference."
     : "Lead with EFFORT, with pace as the precise reference for quality work. For EVERY segment fill `effort` (\"easy / conversation\", \"steady\", \"comfortably hard\", \"hard\") and `rpe` (0–10 band: \"2-3\" easy, \"4-5\" steady, \"5-6\" marathon, \"6-7\" threshold, \"8-9\" hard), with a concrete anchor (easy = hold a full conversation; threshold = comfortably hard, ~1-hour race effort; VO2 = a 3–5-minute race effort). Easy / recovery / warm-up / cool-down / long runs are prescribed by EFFORT (the pace is just a not-faster-than cap). For the quality work — threshold, VO2max, marathon-pace — give BOTH the effort/RPE AND a precise pace target.";
 
+  // FLEXIBLE MODE = the off-ramp (the runner downshifted because life got busy).
+  // Everything stays easy, every session is optional + swappable, and the only
+  // goal is to keep ticking over at the maintenance floor — zero pressure.
+  const isFlexible = training.planMode === "flexible";
+  const floor = training.minRunsPerWeek ?? 4;
+  const windowFlexLine = isFlexible
+    ? `FLEXIBLE MODE — the runner is in a low-pressure maintenance phase because life is busy. Keep EVERY session easy-to-steady (RPE 2–5); NO hard quality work, intervals, or peaks. In each running day's description make clear it is OPTIONAL and swappable to any day — e.g. "Optional — slot this in whenever suits, skip guilt-free if life gets in the way." The only goal is to keep ticking over with at least ${floor} runs across the week. Tone: warm, encouraging, zero pressure — this mode exists so training survives a hard stretch instead of stopping.`
+    : null;
+
   const response = await openai.responses.create({
     model: config.models.window,
     instructions: [
@@ -586,6 +595,7 @@ export async function generateWindowWorkouts(values: {
       "Generate the requested window of daily running workouts using the file_search tool for coaching context.",
       "Use the retrieved material as private guidance only. Do not mention sources, documents, vector stores, citations, retrieval, or file search.",
       "Sound like a coach talking to the runner, not an encyclopedia or search engine.",
+      windowFlexLine,
       "If this window's weekly plan targets are provided, make the daily workouts add up to each week's volume, long run, and focus.",
       windowElevationLine,
       "If recent training history is provided, calibrate volume, pace, and intensity to it. Respect a safe weekly progression and do not prescribe more than the athlete's recent training supports.",
@@ -600,7 +610,9 @@ export async function generateWindowWorkouts(values: {
       "Hill repeat work intervals must be 8 minutes or shorter — Singapore's longest continuous climb (the paved Bukit Timah summit road, ~1.2 km) takes about that long. For more hill volume prescribe more reps, never longer ones.",
       "Express all paces as min/km strings like \"6:15\" (M:SS). For non-running segments (e.g. mobility, rest) set the segment paces to null. For rest days use type \"rest\", planned_distance_km 0, null workout paces, null HR zone, and an empty or minimal structure.",
       "target_hr_zone is 1-5. Do not include markdown citations or footnotes.",
-    ].join("\n"),
+    ]
+      .filter(Boolean)
+      .join("\n"),
     input: [
       {
         role: "user",

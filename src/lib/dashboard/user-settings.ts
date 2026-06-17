@@ -653,6 +653,18 @@ export async function markOnboardingCompleted(userId: string) {
   );
 }
 
+/** Switch the plan mode (structured ↔ flexible off-ramp). The caller regenerates. */
+export async function setPlanMode(
+  userId: string,
+  mode: "structured" | "flexible",
+): Promise<void> {
+  await pool.query(
+    `UPDATE training_configurations SET plan_mode = $2, updated_at = NOW()
+     WHERE user_id = $1`,
+    [userId, mode],
+  );
+}
+
 export async function getTrainingConfigurationByUserId(userId: string) {
   const result = await pool.query<TrainingConfigurationRow>(
     `SELECT

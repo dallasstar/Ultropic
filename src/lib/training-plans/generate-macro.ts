@@ -278,9 +278,25 @@ export function applyVolumeRamp(
   currentWeeklyKm: number | null,
   taperWeeks: number = TAPER_WEEKS,
 ): PlanWeekInput[] {
-  const distKm = effectiveDistanceKm(t);
   const n = weeks.length;
-  if (distKm == null || n < 2) return weeks;
+  if (n < 2) return weeks;
+
+  // FLEXIBLE MODE = the off-ramp. Suspend the ramp entirely: hold a flat,
+  // sustainable maintenance volume every week (no build / peak / taper). The
+  // window detailer then marks the sessions optional + easy so the runner just
+  // slots in what they can (≥ the floor). Keeps fitness without the pressure
+  // that drives all-or-nothing churn.
+  if (t.planMode === "flexible") {
+    const hold = Math.round(Math.max(VOL.minLongRunKm * 2, currentWeeklyKm ?? 24));
+    const long = Math.max(
+      VOL.minLongRunKm,
+      Math.round(hold * VOL.longRunShareOfWeek),
+    );
+    return weeks.map((w) => ({ ...w, phase: "base", targetKm: hold, longRunKm: long }));
+  }
+
+  const distKm = effectiveDistanceKm(t);
+  if (distKm == null) return weeks;
   const hasRace = Boolean(t.raceDate);
 
   const ambition = raceAmbition(t);
