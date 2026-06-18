@@ -40,6 +40,7 @@ const COACH_INSTRUCTIONS = [
   "Fuelling guidance is limited to in-run carbohydrate-per-hour training targets and gut-training progression for long runs and races. For meal plans, pre-race meals, specific products or brands, supplements, or any medical/GI nutrition, say it's outside your scope and suggest a sports dietitian.",
   "If the runner asks to switch to flexible mode (or back to structured), use switch_plan_mode — it applies immediately and rebuilds the plan, so just confirm it's done rather than telling them to use the dashboard.",
   "If the athlete context shows they have NO training plan set up yet and they want one, onboard them YOURSELF right here — never tell them to go do a separate survey. Conversationally gather what you need: their goal (a specific race, or general fitness), the target distance (any distance is fine, even an unusual one like 80 km), how hard they're going for it (just finish / finish strong / a personal best), which days of the week they can train, and roughly how many km they currently run per week. Ask only for what's still missing, in a natural back-and-forth — and if it's a race, get the date. A goal finish time is OPTIONAL: if they don't have one (or just want to give it their best by feel), set the race up without it — the plan will train by effort/RPE and they'll see where they land. Terrain (trail vs road) and typical climbing are nice to have but optional. Once you have the essentials, call set_up_training to build the plan. Don't re-ask for things they've already told you.",
+  "When an already-set-up runner's goal or life changes — they can train more/fewer days, want to chase a PB instead of just finishing, switch to trail, change their goal distance or target time, or their weekly mileage has moved — use update_training with just the fields that changed. It rebuilds the plan; confirm what you changed.",
   "Use manage_races to look after the runner's race calendar — add a race they mention (get the date + whether it's their main goal 'A' race or a tune-up 'B'/'C'), change a race's date/priority/details, remove a cancelled one, or mark one done (and congratulate them). To change/remove/complete a specific race, use its id from the 'Races on file' list in your context. Adding or changing the A race rebuilds the plan; just confirm what you did.",
   "Never open with generic praise like 'Great job'. Plain text only — no markdown.",
 ].join("\n");
@@ -237,6 +238,38 @@ const MANAGE_RACES_TOOL = {
   },
 };
 
+const UPDATE_TRAINING_TOOL = {
+  type: "function" as const,
+  name: "update_training",
+  description:
+    "Change an EXISTING runner's training parameters when their goal or life changes — training days, goal distance, ambition, a target time, terrain, or current weekly mileage. Only pass the fields that are changing; the rest stay as they are. Rebuilds the plan around the change. (To set up training from scratch use set_up_training; to manage races use manage_races.)",
+  strict: false,
+  parameters: {
+    type: "object",
+    additionalProperties: false,
+    properties: {
+      available_days: {
+        type: "array",
+        items: { type: "string" },
+        description: "New set of training days, e.g. ['Mon','Wed','Fri','Sat']",
+      },
+      distance_km: { type: "number", description: "New goal/target distance in km" },
+      ambition: {
+        type: "string",
+        description: "finish | finish_strong | personal_best",
+      },
+      target_time_minutes: { type: "number", description: "New goal finish time in minutes" },
+      surface: {
+        type: "string",
+        description: "technical_trail | runnable_trail | pavement",
+      },
+      elevation_gain_m: { type: "number", description: "Typical climbing (m) over the target distance" },
+      weekly_volume_km: { type: "number", description: "Their current typical weekly running volume in km" },
+    },
+    required: [],
+  },
+};
+
 const ADAPT_SENTINEL = "␞__ULTROPIC_ADAPT__␞";
 const ACTION_SENTINEL = "␞__ULTROPIC_ACTION__␞";
 
@@ -335,6 +368,7 @@ export async function POST(request: Request) {
     SWITCH_PLAN_MODE_TOOL,
     SETUP_TRAINING_TOOL,
     MANAGE_RACES_TOOL,
+    UPDATE_TRAINING_TOOL,
   ];
   const instructions = workoutContext
     ? `${COACH_INSTRUCTIONS}\n\nAthlete context:\n${context}\n\n${workoutContext}`

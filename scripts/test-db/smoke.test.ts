@@ -3125,6 +3125,67 @@ test("setupTraining: validates + creates a plannable config (custom distance)", 
   await pool.query(`DELETE FROM "user" WHERE id = $1`, [uid]);
 });
 
+// update_training changes only the fields the runner mentions on an EXISTING
+// config (COALESCE merge), leaving the rest alone — then rebuilds the plan.
+test("update_training tool: partial change merges, preserves the rest", async () => {
+  const { pool } = await import("@/lib/db");
+  const { TOOL_HANDLERS } = await import("@/lib/coach/tool-handlers");
+  const { updateTrainingPreferences } = await import("@/lib/dashboard/user-settings");
+  const uid = "upd-train";
+  await pool.query(`DELETE FROM "user" WHERE id = $1`, [uid]);
+  await pool.query(
+    `INSERT INTO "user" (id, name, email, "emailVerified", "createdAt", "updatedAt")
+     VALUES ($1, 'Upd', $2, true, NOW(), NOW())`,
+    [uid, `${uid}@example.com`],
+  );
+  await pool.query(
+    `INSERT INTO training_configurations
+       (user_id, available_days, race_ambition, priority_race_distance_km, reported_weekly_volume_km)
+     VALUES ($1, ARRAY['Mon','Wed']::text[], 'finish', 21.1, 30)`,
+    [uid],
+  );
+
+  // Change days + ambition + volume; distance must be untouched.
+  await TOOL_HANDLERS.update_training(uid, {
+    available_days: ["Mon", "Wed", "Fri", "Sat"],
+    ambition: "personal_best",
+    weekly_volume_km: 45,
+  });
+  const a = await pool.query<{
+    days: string[];
+    amb: string;
+    dist: string;
+    vol: string;
+    src: string;
+  }>(
+    `SELECT available_days AS days, race_ambition AS amb, priority_race_distance_km AS dist,
+            reported_weekly_volume_km AS vol, reported_weekly_volume_km_source AS src
+     FROM training_configurations WHERE user_id = $1`,
+    [uid],
+  );
+  assert.deepEqual([...a.rows[0].days].sort(), ["Fri", "Mon", "Sat", "Wed"], "days updated");
+  assert.equal(a.rows[0].amb, "personal_best", "ambition updated");
+  assert.equal(Number(a.rows[0].vol), 45, "volume updated");
+  assert.equal(a.rows[0].src, "self_reported", "volume re-stamped as self-reported");
+  assert.equal(Number(a.rows[0].dist), 21.1, "distance preserved (not passed)");
+
+  // Change only the surface; everything else stays.
+  await TOOL_HANDLERS.update_training(uid, { surface: "runnable_trail" });
+  const b = await pool.query<{ surf: string; amb: string; dist: string }>(
+    `SELECT target_surface AS surf, race_ambition AS amb, priority_race_distance_km AS dist
+     FROM training_configurations WHERE user_id = $1`,
+    [uid],
+  );
+  assert.equal(b.rows[0].surf, "runnable_trail", "surface updated");
+  assert.equal(b.rows[0].amb, "personal_best", "ambition preserved");
+  assert.equal(Number(b.rows[0].dist), 21.1, "distance still preserved");
+
+  // No config row → no-op (the handler then suggests set_up_training).
+  assert.equal(await updateTrainingPreferences("no-such-user", { weeklyVolumeKm: 20 }), false);
+
+  await pool.query(`DELETE FROM "user" WHERE id = $1`, [uid]);
+});
+
 // The coach can manage the race calendar through chat: add / update (merging
 // onto the current race) / complete / remove, each via the manage_races tool.
 test("manage_races tool: add, update (merge), complete, remove", async () => {

@@ -1183,6 +1183,56 @@ export async function setTrainingConfigSurveyFields(
 }
 
 /**
+ * Partial update of the plan-driving preferences on an EXISTING config — the
+ * coach's update_training tool. COALESCE: a null arg leaves that field as-is, so
+ * the runner can change just their training days, or just their goal, etc.
+ * Setting weekly volume re-stamps it as a fresh self-report (so the next plan
+ * builds from it). Returns whether a config row was actually updated.
+ */
+export async function updateTrainingPreferences(
+  userId: string,
+  p: {
+    availableDays?: string[] | null;
+    raceAmbition?: "finish" | "finish_strong" | "personal_best" | null;
+    targetSurface?: "technical_trail" | "runnable_trail" | "pavement" | null;
+    targetElevationGainM?: number | null;
+    targetRaceTimeMinutes?: number | null;
+    priorityRaceDistanceKm?: number | null;
+    weeklyVolumeKm?: number | null;
+  },
+): Promise<boolean> {
+  const r = await pool.query(
+    `UPDATE training_configurations SET
+       available_days = COALESCE($2::text[], available_days),
+       race_ambition = COALESCE($3, race_ambition),
+       target_surface = COALESCE($4, target_surface),
+       target_elevation_gain = COALESCE($5, target_elevation_gain),
+       target_elevation_unit =
+         CASE WHEN $5 IS NOT NULL THEN 'm' ELSE target_elevation_unit END,
+       target_race_time_minutes = COALESCE($6, target_race_time_minutes),
+       priority_race_distance_km = COALESCE($7, priority_race_distance_km),
+       reported_weekly_volume_km = COALESCE($8, reported_weekly_volume_km),
+       reported_weekly_volume_km_source =
+         CASE WHEN $8 IS NOT NULL THEN 'self_reported' ELSE reported_weekly_volume_km_source END,
+       reported_weekly_volume_km_captured_at =
+         CASE WHEN $8 IS NOT NULL THEN NOW() ELSE reported_weekly_volume_km_captured_at END,
+       updated_at = NOW()
+     WHERE user_id = $1`,
+    [
+      userId,
+      p.availableDays ?? null,
+      p.raceAmbition ?? null,
+      p.targetSurface ?? null,
+      p.targetElevationGainM ?? null,
+      p.targetRaceTimeMinutes ?? null,
+      p.priorityRaceDistanceKm ?? null,
+      p.weeklyVolumeKm ?? null,
+    ],
+  );
+  return (r.rowCount ?? 0) > 0;
+}
+
+/**
  * Freeze the volume/pace snapshot the engine actually built the plan from
  * (value + source + the original capture time, NOT now). Written only by the
  * plan engine at creation time.

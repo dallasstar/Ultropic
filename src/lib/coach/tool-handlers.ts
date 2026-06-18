@@ -20,6 +20,7 @@ import {
   getRaceById,
   getUserTimezone,
   updateRace,
+  updateTrainingPreferences,
   type RaceInput,
   type RacePriority,
 } from "@/lib/dashboard/user-settings";
@@ -411,6 +412,57 @@ async function handleManageRaces(userId: string, args: unknown): Promise<ToolRes
   }
 }
 
+async function handleUpdateTraining(userId: string, args: unknown): Promise<ToolResult> {
+  try {
+    const a = asRecord(args);
+    const days = Array.isArray(a.available_days)
+      ? a.available_days.filter((d): d is string => typeof d === "string")
+      : null;
+    // Clamp to the same sane bounds the setup path uses; out-of-range → ignore.
+    const inRange = (v: number | null, min: number, max: number) =>
+      v != null && v >= min && v <= max ? v : null;
+    const dist = inRange(asNumber(a.distance_km), 0.1, 500);
+    const vol = inRange(asNumber(a.weekly_volume_km), 0, 250);
+    const elev = inRange(asNumber(a.elevation_gain_m), 0, 30000);
+    const time = inRange(asNumber(a.target_time_minutes), 1, 100000);
+
+    const partial = {
+      availableDays: days && days.length > 0 ? days : null,
+      raceAmbition: asAmbition(a.ambition),
+      targetSurface: asSurface(a.surface),
+      targetElevationGainM: elev,
+      targetRaceTimeMinutes: time,
+      priorityRaceDistanceKm: dist,
+      weeklyVolumeKm: vol,
+    };
+    if (Object.values(partial).every((v) => v == null)) {
+      return {
+        output:
+          "Ask the runner what they'd like to change — their training days, goal distance, how hard they're going for it, a target time, terrain, or current weekly mileage.",
+      };
+    }
+    const updated = await updateTrainingPreferences(userId, partial);
+    if (!updated) {
+      return {
+        output:
+          "They don't have a training setup yet — offer to build one with set_up_training instead of updating.",
+      };
+    }
+    // Any of these reshapes the plan; regen best-effort (the change is committed).
+    try {
+      await regeneratePlanInBackground(userId);
+    } catch {
+      // no request scope / in-flight — regenerates on next dashboard load.
+    }
+    return {
+      output:
+        "Updated their training and started rebuilding the plan around the change. Recap exactly what you changed and tell them the plan is regenerating.",
+    };
+  } catch {
+    return { output: "Couldn't update their training just now; suggest the settings page on their dashboard." };
+  }
+}
+
 export const TOOL_HANDLERS: Record<string, ToolHandler> = {
   adjust_plan: handleAdjustPlan,
   handle_missed_run: handleMissedRun,
@@ -418,4 +470,5 @@ export const TOOL_HANDLERS: Record<string, ToolHandler> = {
   switch_plan_mode: handleSwitchPlanMode,
   set_up_training: handleSetupTraining,
   manage_races: handleManageRaces,
+  update_training: handleUpdateTraining,
 };
