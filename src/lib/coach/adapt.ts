@@ -1,5 +1,5 @@
 import type { CoachAdaptation } from "@/lib/coach/store";
-import { pool, type Queryable } from "@/lib/db";
+import type { Queryable } from "@/lib/db";
 import {
   createNoRunWindow,
   deleteNoRunWindow,
@@ -75,13 +75,6 @@ function snapshot(w: StoredTrainingPlanWorkout): WorkoutSnapshot {
 }
 
 /**
- * Pure read of the before-image for a future date range — every not-yet-completed
- * day in [start, end] (clamped to today..window). Captured BEFORE a propose→accept
- * mutation and stored atomically with the status flip, so Undo always has a
- * faithful snapshot even if the mutation is still in flight or fails. A superset
- * of the rows the mutation touches is fine: restoring an unchanged row is a no-op.
- */
-/**
  * Clamp a requested [start, end] to the actionable range: no earlier than today,
  * no later than the rolling 2-week window end (athlete-local).
  */
@@ -93,9 +86,13 @@ function clampToWindow(today: string, start: string, end: string) {
 }
 
 /**
- * snapshotRange against a specific executor — the caller's transaction client
- * (so the before-image is read under the same lock that does the mutation) or
- * the pool. `today` is passed in so it's consistent with the caller's clamps.
+ * Snapshot the before-image for a future date range against a specific executor —
+ * the caller's transaction client (so the before-image is read under the same lock
+ * that does the mutation) or the pool. Captures every not-yet-completed day in
+ * [start, end] (clamped to today..window), so Undo always has a faithful snapshot
+ * even if the mutation is still in flight or fails (a superset of the touched rows
+ * is fine — restoring an unchanged row is a no-op). `today` is passed in so it's
+ * consistent with the caller's clamps.
  */
 export async function snapshotRangeTx(
   db: Queryable,
@@ -110,15 +107,6 @@ export async function snapshotRangeTx(
     (w) => w.status !== "completed",
   );
   return days.map(snapshot);
-}
-
-export async function snapshotRange(
-  userId: string,
-  start: string,
-  end: string,
-): Promise<WorkoutSnapshot[]> {
-  const today = todayInTimeZone(await getUserTimezone(userId));
-  return snapshotRangeTx(pool, userId, start, end, today);
 }
 
 function isRest(type: string | null) {
@@ -416,25 +404,6 @@ export async function easePlanInRangeTx(
   return { adaptations: applied, beforeSnapshot: { workouts: before } };
 }
 
-/** Standalone ease: own lock+tx, then republish. */
-export async function easePlanInRange(
-  userId: string,
-  start: string,
-  end: string,
-  mode: EaseMode,
-  reason: string,
-): Promise<AdaptResult> {
-  const today = todayInTimeZone(await getUserTimezone(userId));
-  const result = await withUserLockAndTransaction(
-    userId,
-    { blocking: true },
-    (client) => easePlanInRangeTx(client, userId, start, end, mode, reason, today),
-  );
-  const final = result ?? EMPTY;
-  if (final.adaptations.length > 0) await republish(userId);
-  return final;
-}
-
 /**
  * Pause running over a date range — set the days to rest AND record the no-run
  * window, both in ONE transaction so a paused stretch and its exclusion window
@@ -498,26 +467,6 @@ export async function pausePlanInRangeTx(
   return { adaptations: applied, beforeSnapshot: { workouts: before } };
 }
 
-/** Standalone pause: own lock+tx, then republish. */
-export async function pausePlanInRange(
-  userId: string,
-  start: string,
-  end: string,
-  reason: string,
-  noRunWindowId?: string,
-): Promise<AdaptResult> {
-  const today = todayInTimeZone(await getUserTimezone(userId));
-  const result = await withUserLockAndTransaction(
-    userId,
-    { blocking: true },
-    (client) =>
-      pausePlanInRangeTx(client, userId, start, end, reason, noRunWindowId, today),
-  );
-  const final = result ?? EMPTY;
-  if (final.adaptations.length > 0) await republish(userId);
-  return final;
-}
-
 /**
  * Restore a before-snapshot exactly (one-tap Undo) — all the workout rows AND
  * (for a paused stretch) the no-run window deletion in ONE transaction, so Undo
@@ -551,24 +500,5 @@ export async function restoreWorkoutSnapshotsTx(
     n += 1;
   }
   if (noRunWindowId) await deleteNoRunWindow(userId, noRunWindowId, client);
-  return n;
-}
-
-/** Standalone Undo: own lock+tx, then republish. */
-export async function restoreWorkoutSnapshots(
-  userId: string,
-  snapshots: WorkoutSnapshot[],
-  noRunWindowId?: string,
-): Promise<number> {
-  const valid = Array.isArray(snapshots) ? snapshots.filter((s) => s?.id) : [];
-  if (valid.length === 0 && !noRunWindowId) return 0;
-  const result = await withUserLockAndTransaction(
-    userId,
-    { blocking: true },
-    (client) => restoreWorkoutSnapshotsTx(client, userId, valid, noRunWindowId),
-  );
-  const n = result ?? 0;
-  // Re-sync the restored prescriptions to Intervals after the tx commits.
-  if (n > 0) await republish(userId);
   return n;
 }

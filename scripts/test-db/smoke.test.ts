@@ -1362,9 +1362,10 @@ test("delayByRewrite — rotates the prescription forward, skips rest/completed"
   await pool.query(`DELETE FROM "user" WHERE id = $1`, [U]);
 });
 
-test("easePlanInRange — quality turns to easy, easy/rest/completed left alone", async () => {
+test("easePlanInRangeTx — quality turns to easy, easy/rest/completed left alone", async () => {
   const { pool } = await import("@/lib/db");
-  const { easePlanInRange } = await import("@/lib/coach/adapt");
+  const { easePlanInRangeTx } = await import("@/lib/coach/adapt");
+  const { withUserLockAndTransaction } = await import("@/lib/locks");
   const { getWorkoutByDate } = await import("@/lib/training-plans/store");
   const today = await p4Today();
   const U = "p4-ease";
@@ -1375,8 +1376,11 @@ test("easePlanInRange — quality turns to easy, easy/rest/completed left alone"
     { id: "ez-3", days: 3, type: "rest", status: "planned" },
   ]);
 
-  const r = await easePlanInRange(U, today, addUTC(today, 6), "quality_to_easy", "ease back");
-  assert.equal(r.beforeSnapshot.workouts.length, 1, "only the quality day is touched");
+  // Drive the ease CORE under a per-user lock+tx, exactly as the accept path does.
+  const r = await withUserLockAndTransaction(U, { blocking: true }, (client) =>
+    easePlanInRangeTx(client, U, today, addUTC(today, 6), "quality_to_easy", "ease back", today),
+  );
+  assert.equal(r?.beforeSnapshot.workouts.length, 1, "only the quality day is touched");
 
   const w1 = await getWorkoutByDate(U, addUTC(today, 1));
   assert.equal(w1?.workoutType, "easy", "tempo → easy");
@@ -2625,8 +2629,11 @@ test("withUserLockAndTransaction: non-blocking yields to a held lock", async () 
 // both; and a window-create failure (bad date) rolls the rest-days back too.
 test("pause + restore are atomic (rest-days and no-run window together)", async () => {
   const { pool } = await import("@/lib/db");
-  const { pausePlanInRange, restoreWorkoutSnapshots, snapshotRange } =
+  const { pausePlanInRangeTx, restoreWorkoutSnapshotsTx, snapshotRangeTx } =
     await import("@/lib/coach/adapt");
+  const { withUserLockAndTransaction } = await import("@/lib/locks");
+  const { getUserTimezone } = await import("@/lib/dashboard/user-settings");
+  const { todayInTimeZone } = await import("@/lib/time");
   const uid = "p2-pause";
   await pool.query(`DELETE FROM "user" WHERE id = $1`, [uid]);
   await pool.query(
@@ -2670,18 +2677,29 @@ test("pause + restore are atomic (rest-days and no-run window together)", async 
     return r.rows[0].n;
   };
 
-  const before = await snapshotRange(uid, start, wideEnd);
+  // Mirror the wrapper the accept/undo path replaced: drive each *Tx core under a
+  // per-user lock+tx (the standalone wrappers are gone; production wraps the same
+  // way inside action-resolve). `today` is derived as the wrappers used to.
+  const today = todayInTimeZone(await getUserTimezone(uid));
+  const pause = (s: string, e: string, reason: string, winId: string) =>
+    withUserLockAndTransaction(uid, { blocking: true }, (client) =>
+      pausePlanInRangeTx(client, uid, s, e, reason, winId, today),
+    );
+
+  const before = await snapshotRangeTx(pool, uid, start, wideEnd, today);
   assert.equal(before.length, 2, "both future days captured for undo");
 
   // Pause → both days rest AND the window exists.
-  await pausePlanInRange(uid, start, wideEnd, "knee niggle", "p2-win");
+  await pause(start, wideEnd, "knee niggle", "p2-win");
   const paused = await typesById();
   assert.equal(paused["p2-wo-a"], "rest");
   assert.equal(paused["p2-wo-b"], "rest");
   assert.equal(await windowCount("p2-win"), 1, "no-run window committed with the pause");
 
   // Undo → both days restored AND the window deleted, in one transaction.
-  await restoreWorkoutSnapshots(uid, before, "p2-win");
+  await withUserLockAndTransaction(uid, { blocking: true }, (client) =>
+    restoreWorkoutSnapshotsTx(client, uid, before, "p2-win"),
+  );
   const restored = await typesById();
   assert.equal(restored["p2-wo-a"], "tempo");
   assert.equal(restored["p2-wo-b"], "long");
@@ -2690,7 +2708,7 @@ test("pause + restore are atomic (rest-days and no-run window together)", async 
   // A bad window end date makes createNoRunWindow throw mid-transaction → the
   // rest-day conversions must roll back with it (no half-applied pause).
   await assert.rejects(
-    pausePlanInRange(uid, start, "not-a-date", "boom", "p2-win2"),
+    pause(start, "not-a-date", "boom", "p2-win2"),
   );
   const afterFail = await typesById();
   assert.equal(afterFail["p2-wo-a"], "tempo", "pause rolled back — still tempo");
