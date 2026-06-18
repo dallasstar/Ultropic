@@ -676,10 +676,10 @@ test("selectMethodology — distance × surface routing", async () => {
   assert.equal(m.bookKey, "pfitzingerAM", "26.2 mi ≈ 42.2 km → marathon (AM)");
 });
 
-test("resolveVectorStore — fallback + dedup", async () => {
+test("resolveVectorStore — missing methodology stores fail closed", async () => {
   const { resolveVectorStore } = await import("@/lib/openai/config");
   const models = { macro: "m", window: "m", feedback: "m", coach: "m" };
-  // AM/FRR not provisioned → both fall back to the legacy Koop store.
+  // Road books must be explicitly provisioned; they cannot fall back to Koop.
   const cfg = {
     apiKey: "k",
     trainingPlanModel: "m",
@@ -687,21 +687,22 @@ test("resolveVectorStore — fallback + dedup", async () => {
     bookVectorStoreId: "vs_legacy_koop",
     bookVectorStores: {
       koop: "vs_legacy_koop",
-      pfitzingerAM: "vs_legacy_koop",
-      pfitzingerFRR: "vs_legacy_koop",
+      pfitzingerAM: null,
+      pfitzingerFRR: null,
     },
   };
-  assert.deepEqual(
-    resolveVectorStore(cfg, ["pfitzingerFRR", "koop"]),
-    ["vs_legacy_koop"],
-    "unprovisioned FRR falls back to legacy; deduped with koop",
+  assert.throws(
+    () => resolveVectorStore(cfg, ["pfitzingerFRR", "koop"]),
+    /OPENAI_VS_PFITZINGER_FRR/,
+    "unprovisioned FRR fails instead of using Koop",
   );
-  // Once provisioned, the dedicated store is used.
+  // Once provisioned, the dedicated store is used and deduped.
   const cfg2 = { ...cfg, bookVectorStores: { ...cfg.bookVectorStores, pfitzingerFRR: "vs_frr" } };
   assert.deepEqual(resolveVectorStore(cfg2, ["pfitzingerFRR", "koop"]), ["vs_frr", "vs_legacy_koop"]);
-  // No stores at all → empty (caller degrades to no retrieval).
+  assert.deepEqual(resolveVectorStore(cfg2, ["pfitzingerFRR", "pfitzingerFRR"]), ["vs_frr"]);
+  // No store for a requested methodology → explicit config error.
   const cfg3 = { ...cfg, bookVectorStoreId: null, bookVectorStores: { koop: null, pfitzingerAM: null, pfitzingerFRR: null } };
-  assert.deepEqual(resolveVectorStore(cfg3, ["pfitzingerFRR"]), []);
+  assert.throws(() => resolveVectorStore(cfg3, ["koop"]), /OPENAI_VS_KOOP/);
 });
 
 test("per-surface model config — shared default + overrides", async () => {
@@ -1600,7 +1601,7 @@ test("daily state — injury_severity accumulates; buildCoachContext surfaces in
   await pool.query(`DELETE FROM "user" WHERE id = $1`, [U]);
 });
 
-// ── Phase 5 — non-running session taxonomy + no-run-window-aware builder ──────
+// ── Generated plan contract + legacy non-run safety ───────────────────────────
 
 function genWO(over: Record<string, unknown>) {
   return {
@@ -1634,43 +1635,23 @@ test("workout-types — isRunningType + NON_RUN_TYPES single source of truth", a
   assert.equal(isRunningType("STRENGTH"), false, "case-insensitive");
 });
 
-test("clampNonRunFields — strips pace/HR/distance/elev off non-runs, spares runs", async () => {
-  const { clampNonRunFields } = await import("@/lib/training-plans/sanitize");
-  const out = clampNonRunFields([
-    genWO({
-      workoutType: "strength",
-      plannedDistanceKm: 5,
-      targetPaceMinSPerKm: 300,
-      targetHrZone: 3,
-      targetElevationGainM: 120,
-      plannedDurationMin: 24,
-      structure: [{ label: "Hamstring", detail: "x", durationMin: 8, targetPaceMinSPerKm: 300 }],
-    }),
-    genWO({ workoutType: "easy", plannedDistanceKm: 8, targetPaceMinSPerKm: 300 }),
-    genWO({ workoutType: "rest", plannedDistanceKm: 0 }),
-  ]);
-  assert.equal(out[0].plannedDistanceKm, null, "strength distance nulled");
-  assert.equal(out[0].targetPaceMinSPerKm, null);
-  assert.equal(out[0].targetHrZone, null);
-  assert.equal(out[0].targetElevationGainM, null);
-  assert.equal(out[0].plannedDurationMin, 24, "duration preserved");
-  assert.equal(out[0].structure[0].targetPaceMinSPerKm, null, "segment pace stripped");
-  assert.equal(out[1].targetPaceMinSPerKm, 300, "a run is untouched");
-  assert.equal(out[2].plannedDistanceKm, 0, "rest keeps distance 0");
-});
-
-test("enforceNonRunTiming — strength the day before a hard session is dropped", async () => {
-  const { enforceNonRunTiming } = await import("@/lib/training-plans/generate");
-  const before = enforceNonRunTiming([
-    genWO({ date: "2026-03-01", workoutType: "strength" }),
-    genWO({ date: "2026-03-02", workoutType: "tempo" }),
-  ]);
-  assert.equal(before[0].workoutType, "rest", "strength before tempo → rest");
-  const ok = enforceNonRunTiming([
-    genWO({ date: "2026-03-05", workoutType: "strength" }),
-    genWO({ date: "2026-03-06", workoutType: "easy" }),
-  ]);
-  assert.equal(ok[0].workoutType, "strength", "strength before easy → kept");
+test("generated workout contract — supplemental types are excluded", async () => {
+  const { WORKOUT_TYPES, enforceAvailability } = await import(
+    "@/lib/training-plans/generate"
+  );
+  for (const t of ["strength", "mobility", "cross"]) {
+    assert.equal(
+      (WORKOUT_TYPES as readonly string[]).includes(t),
+      false,
+      `${t} is not a generated workout type`,
+    );
+  }
+  const [rest] = enforceAvailability(
+    [genWO({ date: "2026-03-02", workoutType: "tempo" })],
+    ["Tue"],
+  );
+  assert.equal(rest.workoutType, "rest", "unavailable days become rest");
+  assert.doesNotMatch(rest.description, /mobility|body maintenance|cross-train|strength/i);
 });
 
 test("enforceNoRunWindows — a day inside an active window is forced to rest", async () => {
@@ -1694,6 +1675,7 @@ test("enforceNoRunWindows — a day inside an active window is forced to rest", 
   );
   assert.equal(out[0].workoutType, "rest", "in-window day → rest");
   assert.equal(out[0].plannedDistanceKm, 0);
+  assert.doesNotMatch(out[0].description, /mobility|body maintenance|cross-train|strength/i);
   assert.equal(out[1].workoutType, "easy", "out-of-window day untouched");
 
   await pool.query(`DELETE FROM "user" WHERE id = $1`, [U]);
@@ -1716,30 +1698,22 @@ test("Intervals push — non-run sessions are local-only (never pushed)", async 
   assert.equal(result.size, 0, "no non-run session is pushed to Intervals");
 });
 
-test("NONRUN_SESSIONS — bodyweight library carries effort-only segments (no pace)", async () => {
-  const { NONRUN_SESSIONS } = await import("@/lib/training-plans/workout-library");
-  for (const key of ["strength", "mobility"] as const) {
-    const s = NONRUN_SESSIONS[key];
-    assert.ok(s.description.length > 0, `${key} has a description`);
-    for (const seg of s.structureTemplate) {
-      assert.equal(
-        (seg as { targetPaceMinSPerKm?: unknown }).targetPaceMinSPerKm,
-        undefined,
-        `${key} segment has no pace`,
-      );
-    }
-  }
-});
-
-test("includeStrength — config defaults to true after migration 032", async () => {
-  const { getTrainingConfigurationByUserId } = await import(
-    "@/lib/dashboard/user-settings"
+test("generated non-run migration — include_strength is deprecated off", async () => {
+  const { pool } = await import("@/lib/db");
+  const result = await pool.query<{ column_default: string | null; comment: string | null }>(
+    `SELECT c.column_default,
+            col_description(format('%I.%I', c.table_schema, c.table_name)::regclass::oid, c.ordinal_position) AS comment
+       FROM information_schema.columns c
+      WHERE c.table_schema = 'public'
+        AND c.table_name = 'training_configurations'
+        AND c.column_name = 'include_strength'`,
   );
-  const cfg = await getTrainingConfigurationByUserId("test-user");
-  assert.equal(cfg?.includeStrength, true, "include_strength defaults to true");
+  assert.equal(result.rowCount, 1, "legacy column still exists for migration compatibility");
+  assert.match(result.rows[0].column_default ?? "", /false/);
+  assert.match(result.rows[0].comment ?? "", /Deprecated/);
 });
 
-test("replaceWindowWorkouts — carries the event_id forward when a published run becomes a non-run", async () => {
+test("replaceWindowWorkouts — carries the event_id forward when a published run becomes rest", async () => {
   const { pool } = await import("@/lib/db");
   const { replaceWindowWorkouts, getWorkoutByDate } = await import(
     "@/lib/training-plans/store"
@@ -1760,12 +1734,12 @@ test("replaceWindowWorkouts — carries the event_id forward when a published ru
     windowStart: today,
     windowEnd: addUTC(today, 13),
     workouts: [
-      genWO({ date: d1, workoutType: "strength", plannedDistanceKm: null, plannedDurationMin: 24 }),
+      genWO({ date: d1, workoutType: "rest", plannedDistanceKm: 0, plannedDurationMin: null }),
     ],
     weekByDate: { [d1]: 1 },
   });
   const w = await getWorkoutByDate(U, d1);
-  assert.equal(w?.workoutType, "strength", "re-detailed run → strength");
+  assert.equal(w?.workoutType, "rest", "re-detailed run → rest");
   assert.equal(
     w?.intervalsEventId,
     "evt-cf",
@@ -3458,22 +3432,26 @@ test("free-start: start resolution + today becomes a free day", async () => {
        ('fs-tmrw', 'fs-plan', $1, $3::date, 'Tempo 8k', 'fs-b', 'tempo', 8, '[]'::jsonb, 'planned', 1)`,
     [uid, today, tomorrow],
   );
-  const typeOf = async (id: string) => {
-    const r = await pool.query<{ t: string }>(
-      `SELECT workout_type AS t FROM training_plan_workouts WHERE id = $1`,
+  const rowOf = async (id: string) => {
+    const r = await pool.query<{ t: string; d: string }>(
+      `SELECT workout_type AS t, description AS d FROM training_plan_workouts WHERE id = $1`,
       [id],
     );
-    return r.rows[0].t;
+    return r.rows[0];
   };
 
   // Default (tomorrow): today is freed, tomorrow untouched.
   await applyFreeStartDays(uid);
-  assert.equal(await typeOf("fs-today"), "rest", "today became a free day");
-  assert.equal(await typeOf("fs-tmrw"), "tempo", "tomorrow's session is untouched");
+  const todayRow = await rowOf("fs-today");
+  assert.equal(todayRow.t, "rest", "today became a free day");
+  assert.doesNotMatch(todayRow.d, /mobility|body maintenance|cross-train|strength/i);
+  assert.equal((await rowOf("fs-tmrw")).t, "tempo", "tomorrow's session is untouched");
 
   // A later structured start frees more days.
   await applyFreeStartDays(uid, shiftDays(today, 2));
-  assert.equal(await typeOf("fs-tmrw"), "rest", "tomorrow also freed when start is +2");
+  const tomorrowRow = await rowOf("fs-tmrw");
+  assert.equal(tomorrowRow.t, "rest", "tomorrow also freed when start is +2");
+  assert.doesNotMatch(tomorrowRow.d, /mobility|body maintenance|cross-train|strength/i);
 
   await pool.query(`DELETE FROM "user" WHERE id = $1`, [uid]);
 });

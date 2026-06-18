@@ -1,6 +1,5 @@
 import { formatPaceSecPerKm, type PaceZones } from "@/lib/training-plans/generate-zones";
 import type { Methodology } from "@/lib/training-plans/methodology";
-import type { WorkoutSegment } from "@/lib/training-plans/store";
 
 // ---------------------------------------------------------------------------
 // Key-workout library (Phase 3).
@@ -200,64 +199,3 @@ export function renderWeekSessions(
   );
   return `Key sessions to include this block (place on available days, scale reps to the athlete's volume, keep hard days non-consecutive):\n${lines.join("\n")}`;
 }
-
-// ---------------------------------------------------------------------------
-// Non-running session library (Phase 5). Two IMMUTABLE bodyweight-only
-// prescriptions the coach prescribes weekly — the LLM only PLACES them (on the
-// right day, per the relative-timing rule) and never invents routines. These
-// carry effort/RPE only; clampNonRunFields guarantees null pace/HR/distance.
-// ---------------------------------------------------------------------------
-
-export type NonRunSession = {
-  workoutType: "strength" | "mobility";
-  name: string;
-  description: string;
-  // Relative-timing guidance (placement intent), stored so the runner reads the
-  // "why" and the generator can be prompted with it. NOT an absolute clock.
-  relativeTiming: string;
-  durationMin: number;
-  structureTemplate: WorkoutSegment[];
-};
-
-export const NONRUN_SESSIONS: Record<"strength" | "mobility", NonRunSession> = {
-  strength: {
-    workoutType: "strength",
-    name: "Mountain Legs (bodyweight)",
-    description:
-      "Bodyweight hamstring + achilles routine, ~20–25 min at a controlled tempo (about half an elite's load). Calf raises on the flat for load; add slow eccentric drops off a stair edge for the achilles. Best in the PM, a few hours after your run — never the day before a hard session.",
-    relativeTiming:
-      "PM, a few hours after a run; never the day before a hard/quality session — legs stay fresh.",
-    durationMin: 24,
-    structureTemplate: [
-      { label: "Warm-up", detail: "leg swings + ankle mobility", durationMin: 4, effort: "easy" },
-      {
-        label: "Hamstring",
-        detail: "bodyweight curls / Nordic lowers, controlled tempo",
-        durationMin: 8,
-        effort: "steady",
-        rpe: "5–6",
-      },
-      {
-        label: "Achilles",
-        detail: "calf raises (flat, for load) + slow eccentric stair drops",
-        durationMin: 8,
-        effort: "steady",
-        rpe: "5–6",
-      },
-      { label: "Cool-down", detail: "easy walk + light stretch", durationMin: 4, effort: "easy" },
-    ],
-  },
-  mobility: {
-    workoutType: "mobility",
-    name: "Body maintenance",
-    description:
-      "Foam-roll quads, calves, glutes and IT band, then hip + ankle mobility, ~15 min. Easy- or rest-day work — keep it gentle. Good the day after a hard session when you're sore.",
-    relativeTiming:
-      "easy or rest days, and the day after a hard session if sore; never competes with quality.",
-    durationMin: 15,
-    structureTemplate: [
-      { label: "Foam roll", detail: "quads, calves, glutes, IT band", durationMin: 8, effort: "easy" },
-      { label: "Mobility", detail: "hip openers + ankle dorsiflexion drills", durationMin: 7, effort: "easy" },
-    ],
-  },
-};

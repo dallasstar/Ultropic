@@ -12,9 +12,9 @@ export type OpenAIConfig = {
   // The shared default model (back-compat). Per-surface models live in `models`.
   trainingPlanModel: string;
   models: Record<ModelSurface, string>;
-  // Legacy single store (today: Koop). Retained as the fallback every per-book
-  // key resolves to until its dedicated store is provisioned — so this ships
-  // DARK: behaviour is unchanged until the OPENAI_VS_* env vars are set.
+  // Legacy single store (today: Koop). Retained only as the Koop fallback.
+  // Road-book stores must be explicitly provisioned so FRR/AM plans cannot
+  // silently retrieve ultra methodology.
   bookVectorStoreId: string | null;
   bookVectorStores: Record<BookKey, string | null>;
 };
@@ -41,8 +41,8 @@ export function getOpenAIConfig(): OpenAIConfig | null {
     bookVectorStoreId: legacy,
     bookVectorStores: {
       koop: process.env.OPENAI_VS_KOOP ?? legacy,
-      pfitzingerAM: process.env.OPENAI_VS_PFITZINGER_AM ?? legacy,
-      pfitzingerFRR: process.env.OPENAI_VS_PFITZINGER_FRR ?? legacy,
+      pfitzingerAM: process.env.OPENAI_VS_PFITZINGER_AM ?? null,
+      pfitzingerFRR: process.env.OPENAI_VS_PFITZINGER_FRR ?? null,
     },
   };
 }
@@ -57,10 +57,6 @@ export function requireOpenAIConfig() {
   return config;
 }
 
-// Warn at most once per key per process so under-provisioning is visible in
-// logs without spamming.
-const auditedFallbacks = new Set<string>();
-
 const ENV_FOR_KEY: Record<BookKey, string> = {
   koop: "OPENAI_VS_KOOP",
   pfitzingerAM: "OPENAI_VS_PFITZINGER_AM",
@@ -69,30 +65,28 @@ const ENV_FOR_KEY: Record<BookKey, string> = {
 
 /**
  * Resolve a methodology's wanted book stores to concrete vector-store ids
- * (deduped, nulls dropped). Each key falls back to the legacy store, so a
- * not-yet-provisioned book silently uses Koop — but we LOG that the dedicated
- * store is missing, so staging surfaces the exact "a road plan still got Koop"
- * case before it matters in prod.
+ * (deduped). Missing stores fail closed: a plan that says "Faster Road Racing"
+ * must not be grounded in a fallback Koop store.
  */
 export function resolveVectorStore(
   config: OpenAIConfig,
   keys: BookKey[],
 ): string[] {
   const ids: string[] = [];
+  const missing: BookKey[] = [];
   for (const key of keys) {
     const id = config.bookVectorStores[key];
-    if (!id) continue;
-    // A non-koop book that resolved to the legacy (Koop) store means its
-    // dedicated store isn't provisioned yet.
-    if (key !== "koop" && id === config.bookVectorStoreId) {
-      if (!auditedFallbacks.has(key)) {
-        auditedFallbacks.add(key);
-        console.warn(
-          `[methodology] vector store for "${key}" is not provisioned (${ENV_FOR_KEY[key]}); falling back to the legacy Koop store. Plans for this methodology are not yet book-grounded.`,
-        );
-      }
+    if (!id) {
+      missing.push(key);
+      continue;
     }
     ids.push(id);
+  }
+  if (missing.length) {
+    const vars = missing.map((key) => ENV_FOR_KEY[key]).join(", ");
+    throw new Error(
+      `[methodology] Missing vector store configuration for ${missing.join(", ")}. Set ${vars}; refusing to fall back to another book's store.`,
+    );
   }
   return [...new Set(ids)];
 }

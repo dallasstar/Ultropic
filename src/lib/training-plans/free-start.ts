@@ -1,12 +1,11 @@
 // "Free start" days. A freshly (re)generated plan shouldn't hand the runner a
 // must-do session on the very day they built it — at 10pm there's no time, and
 // even a morning generation isn't reliably runnable (heat, evening plans). So
-// every day from today up to the chosen STRUCTURED start is a FREE day: the
-// runner's call — an easy run, a cross-train, or rest. Modeled as a rest-type
-// day, which already (a) never counts as a missed run and (b) isn't pushed to
-// the watch as a session. Default: today is free, structured training starts
-// tomorrow. The runner can choose "today" (start now) or "next_monday" (a clean
-// first week) instead.
+// every day from today up to the chosen STRUCTURED start is kept free of
+// prescribed training. Modeled as a rest-type day, which already (a) never
+// counts as a missed run and (b) isn't pushed to the watch as a session. Default:
+// today is free, structured training starts tomorrow. The runner can choose
+// "today" (start now) or "next_monday" (a clean first week) instead.
 
 import { getUserTimezone } from "@/lib/dashboard/user-settings";
 import { shiftDays, todayInTimeZone } from "@/lib/time";
@@ -45,7 +44,7 @@ function startLabel(today: string, structuredStart: string): string {
 function freeDayPrescription(label: string): WorkoutPrescriptionFields {
   return {
     workoutType: "rest",
-    description: `A free day — your call. Ease in with an easy run, cross-train, or just rest. Your structured plan starts ${label}.`,
+    description: `Free day — no prescribed training. Your structured plan starts ${label}.`,
     plannedDistanceKm: null,
     plannedDurationMin: null,
     targetPaceMinSPerKm: null,

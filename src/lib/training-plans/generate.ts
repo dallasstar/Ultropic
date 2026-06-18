@@ -9,13 +9,11 @@ import {
   methodologyFromTraining,
 } from "@/lib/training-plans/methodology";
 import {
-  clampNonRunFields,
   normalizeStructure,
   sanitizeWindowWorkouts,
 } from "@/lib/training-plans/sanitize";
 import type { GeneratedWorkout } from "@/lib/training-plans/store";
 import {
-  NONRUN_SESSIONS,
   pickWeekSessions,
   renderWeekSessions,
 } from "@/lib/training-plans/workout-library";
@@ -23,7 +21,7 @@ import { getActiveNoRunWindows } from "@/lib/dashboard/no-run-windows";
 import { getAthleteMemory, getRecentDailyState } from "@/lib/coach/agent";
 import { computeFuelingTarget } from "@/lib/training-plans/fueling-targets";
 
-const WORKOUT_TYPES = [
+export const WORKOUT_TYPES = [
   "easy",
   "recovery",
   "long",
@@ -31,9 +29,6 @@ const WORKOUT_TYPES = [
   "threshold",
   "intervals",
   "rest",
-  "strength",
-  "mobility",
-  "cross",
   "race",
 ] as const;
 
@@ -283,7 +278,7 @@ export function enforceAvailability(
     if (w.workoutType === "rest") return w;
     return {
       date: w.date,
-      description: `Rest day — you've marked ${WEEKDAY_FULL[idx]} as unavailable to run. Take the day off; light mobility or stretching only if you feel like it.`,
+      description: `Rest day — you've marked ${WEEKDAY_FULL[idx]} as unavailable to run.`,
       workoutType: "rest",
       plannedDistanceKm: 0,
       plannedDurationMin: null,
@@ -296,10 +291,6 @@ export function enforceAvailability(
         "You marked this weekday as unavailable, so it's kept as a rest day.",
     };
   });
-}
-
-function nextISODate(date: string): string {
-  return toDateString(addDays(new Date(`${date}T00:00:00.000Z`), 1));
 }
 
 function restDay(date: string, description: string, rationale: string): GeneratedWorkout {
@@ -341,45 +332,10 @@ export async function enforceNoRunWindows(
     if (!win) return w;
     return restDay(
       w.date,
-      `Rest — you're in a no-run window${win.reason ? ` (${win.reason})` : ""}. Take the day off; light mobility only if you feel like it.`,
+      `Rest — you're in a no-run window${win.reason ? ` (${win.reason})` : ""}.`,
       "No-run window — kept as rest.",
     );
   });
-}
-
-const HARD_TYPES = new Set(["tempo", "threshold", "intervals", "race"]);
-
-/**
- * Deterministic backstop for the strength-timing rule: a strength day sitting
- * the day BEFORE a hard/quality session is downgraded to rest + optional
- * mobility, so legs stay fresh. This is a CLAMP, not a scheduler — it never
- * invents a new slot or reflows the week (rescheduling needs a solver, which is
- * KILL-listed). A well-prompted LLM rarely trips it; warn so a regression shows.
- */
-export function enforceNonRunTiming(
-  workouts: GeneratedWorkout[],
-): GeneratedWorkout[] {
-  const hardDates = new Set(
-    workouts.filter((w) => HARD_TYPES.has(w.workoutType)).map((w) => w.date),
-  );
-  let downgraded = false;
-  const out = workouts.map((w) => {
-    if (w.workoutType !== "strength") return w;
-    const next = nextISODate(w.date);
-    if (!hardDates.has(next)) return w;
-    downgraded = true;
-    return restDay(
-      w.date,
-      "Moved your strength off this day — it sat the day before a hard session, and the legs stay fresher without it. Light mobility only if you feel like it.",
-      "Strength fell the day before a hard session, so it was dropped to keep the quality day sharp.",
-    );
-  });
-  if (downgraded) {
-    console.warn(
-      "[timing] downgraded a strength day that sat before a hard session — prompt placement regressed",
-    );
-  }
-  return out;
 }
 
 function raceDistanceKmOf(t: TrainingConfiguration): number | null {
@@ -686,10 +642,6 @@ export async function generateWindowWorkouts(values: {
     ? `FLEXIBLE MODE — the runner is in a low-pressure maintenance phase because life is busy. Keep EVERY session easy-to-steady (RPE 2–5); NO hard quality work, intervals, or peaks. In each running day's description make clear it is OPTIONAL and swappable to any day — e.g. "Optional — slot this in whenever suits, skip guilt-free if life gets in the way." The only goal is to keep ticking over with at least ${floor} runs across the week. Tone: warm, encouraging, zero pressure — this mode exists so training survives a hard stretch instead of stopping.`
     : null;
 
-  const windowSupplementalLine = training.includeStrength
-    ? `Supplemental (non-running) sessions: include ONE strength day and ONE body-maintenance day this week if there's room. STRENGTH — type "strength", prescribe EXACTLY: "${NONRUN_SESSIONS.strength.description}"; place it in the PM a few hours after a run and NEVER the day before a hard/quality session; leave distance, pace, and HR zone null. BODY-MAINTENANCE — type "mobility", prescribe EXACTLY: "${NONRUN_SESSIONS.mobility.description}" on an easy or rest day. Never invent new strength routines — use these. Non-running sessions carry an effort/RPE and a duration only — no pace, distance, HR zone, or elevation.${isFlexible ? " In flexible mode, frame these as optional too." : ""}`
-    : null;
-
   // Phase 7 — course simulation: FRAME the macro's already-computed weekly vert
   // as a fraction of the race (the ramp OWNS the budget; the LLM only relates it).
   const weeksToRace = values.weeksToRace ?? null;
@@ -743,11 +695,10 @@ export async function generateWindowWorkouts(values: {
       "Use the retrieved material as private guidance only. Do not mention sources, documents, vector stores, citations, retrieval, or file search.",
       "Sound like a coach talking to the runner, not an encyclopedia or search engine.",
       windowFlexLine,
-      windowSupplementalLine,
       "If this window's weekly plan targets are provided, make the daily workouts add up to each week's volume, long run, and focus.",
       windowElevationLine,
       "If recent training history is provided, calibrate volume, pace, and intensity to it. Respect a safe weekly progression and do not prescribe more than the athlete's recent training supports.",
-      "Create one calendar item for each date in the requested range. Include rest days as short recovery or mobility guidance.",
+      "Create one calendar item for each date in the requested range. Calendar items must be running workouts, rest days, or races only.",
       "Keep descriptions concise but specific enough to execute. Prefer running-specific prescriptions, effort cues, terrain notes, and recovery instructions.",
       courseSimLine,
       `For every workout also fill the structured fields: type, planned_distance_km, planned_duration_min, per-segment effort + rpe, target pace (where useful), target HR zone, ${windowElevationField}, a segment breakdown, and a one-sentence coach_rationale.`,
@@ -758,7 +709,7 @@ export async function generateWindowWorkouts(values: {
       "Durations: set duration_sec (integer seconds) whenever seconds matter — strides, short reps, and the recoveries between them (a 20-second stride is duration_sec 20, a 60-second jog is duration_sec 60); use duration_min for longer steps and set duration_sec to null there. Each segment needs at least one of the two.",
       "CRITICAL — expand every repeated set into ONE segment PER rep AND one segment per recovery; never collapse reps into a single block. For example '5x20s strides with 60s jog recovery' MUST become ten segments: Stride/20s, Easy jog/60s, repeated five times. Every repetition MUST be byte-identical: use the SAME label word for every rep ('Rep', NOT 'Rep 1'/'Rep 2'; 'Recovery', NOT 'Recovery 1'/'Recovery 2'), and the SAME duration and the SAME paces on every rep and on every recovery — so they form one clean repeat on the watch.",
       "Hill repeat work intervals must be 8 minutes or shorter — Singapore's longest continuous climb (the paved Bukit Timah summit road, ~1.2 km) takes about that long. For more hill volume prescribe more reps, never longer ones.",
-      "Express all paces as min/km strings like \"6:15\" (M:SS). For non-running segments (e.g. mobility, rest) set the segment paces to null. For rest days use type \"rest\", planned_distance_km 0, null workout paces, null HR zone, and an empty or minimal structure.",
+      "Express all paces as min/km strings like \"6:15\" (M:SS). For rest days use type \"rest\", planned_distance_km 0, planned_duration_min 0, null workout paces, null HR zone, null elevation, and an empty structure.",
       "target_hr_zone is 1-5. Do not include markdown citations or footnotes.",
     ]
       .filter(Boolean)
@@ -820,13 +771,12 @@ export async function generateWindowWorkouts(values: {
     structure: normalizeStructure(w.structure),
   }));
   // Availability first (force rest on off-days), then no-run windows (force rest
-  // on travel/illness/injury-pause days), then the strength-timing clamp, then
-  // races on top — a race wins even on a normally-unavailable / paused day.
+  // on travel/illness/injury-pause days), then races on top — a race wins even
+  // on a normally-unavailable / paused day.
   const available = enforceAvailability(normalized, training.availableDays);
   const withNoRun = await enforceNoRunWindows(available, values.userId, startDate);
-  const timed = enforceNonRunTiming(withNoRun);
   const calendarRaces = values.races ?? [];
-  let withRaces = injectRaceFromCalendar(timed, calendarRaces);
+  let withRaces = injectRaceFromCalendar(withNoRun, calendarRaces);
   // Fallback: an anchor race not yet represented in the calendar (legacy).
   if (
     training.raceDate &&
@@ -843,12 +793,9 @@ export async function generateWindowWorkouts(values: {
     raceGainPerKm: raceVertM != null && raceKm ? raceVertM / raceKm : null,
     macroWeekVertM: weekVertM,
   });
-  // Non-run field clamp LAST: a strength/mobility/cross day can never carry a
-  // pace, HR, distance, or elevation — effort + duration only.
-  const clamped = clampNonRunFields(sanitized);
   return {
     responseId: response.id,
     vectorStoreId: storeIds[0] ?? null,
-    workouts: clamped,
+    workouts: sanitized,
   };
 }

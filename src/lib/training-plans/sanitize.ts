@@ -14,7 +14,6 @@ import type {
   GeneratedWorkout,
   WorkoutSegment,
 } from "@/lib/training-plans/store";
-import { NON_RUN_TYPES } from "@/lib/training-plans/workout-types";
 
 // Standalone elevation tokens that are pure noise on a flat goal and safe to drop
 // (they only ever appear as climbing call-outs): "↑250 m", "250 m of climbing",
@@ -135,37 +134,6 @@ export function sanitizeWindowWorkouts(
     );
   }
   return cleaned;
-}
-
-/**
- * Clamp the run-only fields off a NON-RUNNING session (strength / mobility /
- * cross). The LLM can slip a pace, HR zone, distance, or elevation onto a
- * strength day; this guarantees it can never persist — a strength session is
- * effort + duration only. `rest` is left alone (it already carries distance 0 /
- * empty structure from the availability + no-run-window passes). plannedDuration
- * and per-segment effort/rpe/duration are PRESERVED. Pure; runs LAST in the
- * generate pipeline so nothing fabricated survives.
- */
-export function clampNonRunFields(
-  workouts: GeneratedWorkout[],
-): GeneratedWorkout[] {
-  return workouts.map((w) => {
-    const type = (w.workoutType ?? "").toLowerCase();
-    if (type === "rest" || !NON_RUN_TYPES.has(type)) return w;
-    const structure = w.structure.map((s) => {
-      if (s.targetPaceMinSPerKm == null && s.targetPaceMaxSPerKm == null) return s;
-      return { ...s, targetPaceMinSPerKm: null, targetPaceMaxSPerKm: null };
-    });
-    return {
-      ...w,
-      plannedDistanceKm: null,
-      targetPaceMinSPerKm: null,
-      targetPaceMaxSPerKm: null,
-      targetHrZone: null,
-      targetElevationGainM: null,
-      structure,
-    };
-  });
 }
 
 // ── Structured-workout normalization ──────────────────────────────────────────
