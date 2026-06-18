@@ -1,4 +1,4 @@
-import { NextResponse } from "next/server";
+import { after, NextResponse } from "next/server";
 
 import { apiEntitlementGate } from "@/lib/billing/entitlement";
 import { parseAthleteState } from "@/lib/coach/state-parser";
@@ -56,9 +56,10 @@ export async function PATCH(
       return NextResponse.json({ error: "Workout not found." }, { status: 404 });
     }
     // Background: mine any free-text note for subjective state + durable facts
-    // (best-effort, swallows its own errors).
+    // (best-effort, swallows its own errors). after() ties it to the request
+    // lifecycle — more durable than a bare floating promise.
     if (metrics.notes?.trim()) {
-      void parseAthleteState(userId, metrics.notes, "run-note");
+      after(() => parseAthleteState(userId, metrics.notes ?? "", "run-note"));
     }
     return NextResponse.json({ ok: true, status });
   }

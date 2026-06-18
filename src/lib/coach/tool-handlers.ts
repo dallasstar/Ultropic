@@ -11,6 +11,7 @@ import {
 } from "@/lib/coach/adapt";
 import { recordCoachAction } from "@/lib/coach/agent";
 import { classifyMissedRunDisposition } from "@/lib/coach/missed-run";
+import { switchPlanMode } from "@/lib/coach/plan-mode";
 import type { CoachAdaptation } from "@/lib/coach/store";
 import { getUserTimezone } from "@/lib/dashboard/user-settings";
 import { todayInTimeZone, shiftDays } from "@/lib/time";
@@ -172,8 +173,40 @@ async function handleEaseOrPause(userId: string, args: unknown): Promise<ToolRes
   }
 }
 
+async function handleSwitchPlanMode(userId: string, args: unknown): Promise<ToolResult> {
+  try {
+    const a = asRecord(args);
+    const mode =
+      a.mode === "flexible" ? "flexible" : a.mode === "structured" ? "structured" : null;
+    if (!mode) {
+      return { output: "Ask the runner whether they'd like flexible or structured mode." };
+    }
+    const result = await switchPlanMode(userId, mode);
+    if (!result.ok) {
+      return {
+        output: `Couldn't switch modes (${result.error}). Tell the runner to finish setting up their training first.`,
+      };
+    }
+    if (result.unchanged) {
+      return { output: `The runner is already in ${mode} mode — acknowledge warmly, nothing to change.` };
+    }
+    // Applied immediately + plan rebuilding; no Accept/Dismiss card (it's done).
+    return {
+      output:
+        `Switched the runner to ${mode} mode and started rebuilding their plan. ` +
+        (mode === "flexible"
+          ? "Reassure them sessions are now optional and easy with zero pressure — they can switch back any time."
+          : "Tell them you've rebuilt the goal-paced structured plan.") +
+        " Tell them it's done.",
+    };
+  } catch {
+    return { output: "Couldn't switch the plan mode; suggest the runner use the toggle on their dashboard." };
+  }
+}
+
 export const TOOL_HANDLERS: Record<string, ToolHandler> = {
   adjust_plan: handleAdjustPlan,
   handle_missed_run: handleMissedRun,
   ease_or_pause_plan: handleEaseOrPause,
+  switch_plan_mode: handleSwitchPlanMode,
 };

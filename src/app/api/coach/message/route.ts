@@ -1,4 +1,4 @@
-import { NextResponse } from "next/server";
+import { after, NextResponse } from "next/server";
 
 import { apiEntitlementGate } from "@/lib/billing/entitlement";
 import {
@@ -38,6 +38,7 @@ const COACH_INSTRUCTIONS = [
   "If you are unsure whether it is soreness or injury, ask one clarifying question (sharp or dull? any swelling? can you run at all?) before offering anything.",
   "adjust_plan applies immediately (the runner can undo it); handle_missed_run's ease offer and ease_or_pause_plan are PROPOSALS the runner accepts — never tell them it's done, tell them what you can do and let them choose.",
   "Fuelling guidance is limited to in-run carbohydrate-per-hour training targets and gut-training progression for long runs and races. For meal plans, pre-race meals, specific products or brands, supplements, or any medical/GI nutrition, say it's outside your scope and suggest a sports dietitian.",
+  "If the runner asks to switch to flexible mode (or back to structured), use switch_plan_mode — it applies immediately and rebuilds the plan, so just confirm it's done rather than telling them to use the dashboard.",
   "Never open with generic praise like 'Great job'. Plain text only — no markdown.",
 ].join("\n");
 
@@ -119,6 +120,22 @@ const EASE_OR_PAUSE_TOOL = {
       notes: { type: ["string", "null"] },
     },
     required: ["reason", "action", "start_date", "end_date", "notes"],
+  },
+};
+
+const SWITCH_PLAN_MODE_TOOL = {
+  type: "function" as const,
+  name: "switch_plan_mode",
+  description:
+    "Switch the runner's plan mode when they ask. 'flexible' = the low-pressure off-ramp (sessions optional + easy, the ramp paused) for when life is busy; 'structured' = the full goal-paced plan. Both rebuild the plan immediately. Use when the runner asks to switch to flexible / ease right off / go back to structured training.",
+  strict: true,
+  parameters: {
+    type: "object",
+    additionalProperties: false,
+    properties: {
+      mode: { type: "string", description: "flexible | structured" },
+    },
+    required: ["mode"],
   },
 };
 
@@ -212,7 +229,13 @@ export async function POST(request: Request) {
         },
       ]
     : [];
-  const tools = [...fileSearch, ADJUST_TOOL, MISSED_RUN_TOOL, EASE_OR_PAUSE_TOOL];
+  const tools = [
+    ...fileSearch,
+    ADJUST_TOOL,
+    MISSED_RUN_TOOL,
+    EASE_OR_PAUSE_TOOL,
+    SWITCH_PLAN_MODE_TOOL,
+  ];
   const instructions = workoutContext
     ? `${COACH_INSTRUCTIONS}\n\nAthlete context:\n${context}\n\n${workoutContext}`
     : `${COACH_INSTRUCTIONS}\n\nAthlete context:\n${context}`;
@@ -313,7 +336,10 @@ export async function POST(request: Request) {
         // Background: mine the runner's prose for subjective state + durable
         // facts. Best-effort and self-contained (swallows its own errors), so
         // it never blocks or breaks the reply we just streamed.
-        void parseAthleteState(userId, message, "chat");
+        // after() ties this to the request lifecycle (runs post-response, even on
+        // error) — more durable than a bare floating promise on Render's
+        // persistent process. Still best-effort in-process, not a queue.
+        after(() => parseAthleteState(userId, message, "chat"));
         await addCoachMessage(
           userId,
           "coach",
