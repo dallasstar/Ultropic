@@ -3125,6 +3125,87 @@ test("setupTraining: validates + creates a plannable config (custom distance)", 
   await pool.query(`DELETE FROM "user" WHERE id = $1`, [uid]);
 });
 
+// The coach can manage the race calendar through chat: add / update (merging
+// onto the current race) / complete / remove, each via the manage_races tool.
+test("manage_races tool: add, update (merge), complete, remove", async () => {
+  const { pool } = await import("@/lib/db");
+  const { TOOL_HANDLERS } = await import("@/lib/coach/tool-handlers");
+  const uid = "races-tool";
+  await pool.query(`DELETE FROM "user" WHERE id = $1`, [uid]);
+  await pool.query(
+    `INSERT INTO "user" (id, name, email, "emailVerified", "createdAt", "updatedAt")
+     VALUES ($1, 'Races', $2, true, NOW(), NOW())`,
+    [uid, `${uid}@example.com`],
+  );
+  await pool.query(`INSERT INTO training_configurations (user_id) VALUES ($1)`, [uid]);
+  const today = await p4Today();
+
+  // ADD an A (goal) race.
+  await TOOL_HANDLERS.manage_races(uid, {
+    action: "add",
+    race_date: addUTC(today, 90),
+    priority: "A",
+    distance_km: 42.2,
+    name: "City Marathon",
+    target_time_minutes: 240,
+  });
+  const added = await pool.query<{ race_id: string; distance: string; name: string }>(
+    `SELECT race_id, distance, name FROM races WHERE user_id = $1`,
+    [uid],
+  );
+  assert.equal(added.rowCount, 1, "race added");
+  const raceId = added.rows[0].race_id;
+  assert.equal(Number(added.rows[0].distance), 42.2);
+  assert.equal(added.rows[0].name, "City Marathon");
+
+  // UPDATE just the time — name + distance must be preserved by the merge.
+  await TOOL_HANDLERS.manage_races(uid, {
+    action: "update",
+    race_id: raceId,
+    target_time_minutes: 225,
+  });
+  const updated = await pool.query<{ t: number; name: string; distance: string }>(
+    `SELECT target_time_minutes AS t, name, distance FROM races WHERE race_id = $1`,
+    [raceId],
+  );
+  assert.equal(updated.rows[0].t, 225, "time updated");
+  assert.equal(updated.rows[0].name, "City Marathon", "name preserved on merge");
+  assert.equal(Number(updated.rows[0].distance), 42.2, "distance preserved on merge");
+
+  // COMPLETE it.
+  await TOOL_HANDLERS.manage_races(uid, {
+    action: "complete",
+    race_id: raceId,
+    status: "completed",
+    result_time_minutes: 230,
+  });
+  const done = await pool.query<{ status: string }>(
+    `SELECT status FROM races WHERE race_id = $1`,
+    [raceId],
+  );
+  assert.equal(done.rows[0].status, "completed", "marked completed");
+
+  // ADD a B race, then REMOVE it.
+  await TOOL_HANDLERS.manage_races(uid, {
+    action: "add",
+    race_date: addUTC(today, 30),
+    priority: "B",
+    distance_km: 10,
+  });
+  const b = await pool.query<{ race_id: string }>(
+    `SELECT race_id FROM races WHERE user_id = $1 AND priority = 'B'`,
+    [uid],
+  );
+  await TOOL_HANDLERS.manage_races(uid, { action: "remove", race_id: b.rows[0].race_id });
+  const gone = await pool.query<{ n: number }>(
+    `SELECT COUNT(*)::int AS n FROM races WHERE race_id = $1`,
+    [b.rows[0].race_id],
+  );
+  assert.equal(gone.rows[0].n, 0, "race removed");
+
+  await pool.query(`DELETE FROM "user" WHERE id = $1`, [uid]);
+});
+
 // Resetting an account must wipe ALL training data AND the coach's history +
 // MEMORY (chat, actions, daily state, durable facts, races, no-run windows) —
 // while keeping the user, profile, and billing. The bug: athlete_memory survived,

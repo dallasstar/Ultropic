@@ -13,8 +13,18 @@ import { recordCoachAction } from "@/lib/coach/agent";
 import { classifyMissedRunDisposition } from "@/lib/coach/missed-run";
 import { switchPlanMode } from "@/lib/coach/plan-mode";
 import type { CoachAdaptation } from "@/lib/coach/store";
-import { getUserTimezone } from "@/lib/dashboard/user-settings";
+import {
+  completeRace,
+  createRace,
+  deleteRace,
+  getRaceById,
+  getUserTimezone,
+  updateRace,
+  type RaceInput,
+  type RacePriority,
+} from "@/lib/dashboard/user-settings";
 import { todayInTimeZone, shiftDays } from "@/lib/time";
+import { regeneratePlanInBackground } from "@/lib/training-plans/regen";
 import {
   setupTraining,
   type Ambition,
@@ -22,6 +32,20 @@ import {
   type Surface,
 } from "@/lib/training-plans/setup";
 import { WINDOW_DAYS } from "@/lib/training-plans/window";
+
+const SURFACE_VALUES = new Set<Surface>([
+  "technical_trail",
+  "runnable_trail",
+  "pavement",
+]);
+const AMBITION_VALUES = new Set<Ambition>(["finish", "finish_strong", "personal_best"]);
+
+function asSurface(v: unknown): Surface | null {
+  return typeof v === "string" && SURFACE_VALUES.has(v as Surface) ? (v as Surface) : null;
+}
+function asAmbition(v: unknown): Ambition | null {
+  return typeof v === "string" && AMBITION_VALUES.has(v as Ambition) ? (v as Ambition) : null;
+}
 
 function asNumber(v: unknown): number | null {
   const n = typeof v === "number" ? v : Number.parseFloat(String(v));
@@ -262,10 +286,136 @@ async function handleSetupTraining(userId: string, args: unknown): Promise<ToolR
   }
 }
 
+async function regenIfAnchorChanged(userId: string, anchorChanged: boolean): Promise<void> {
+  if (!anchorChanged) return;
+  // Best-effort: the race is already committed; the plan rebuild is a side effect.
+  try {
+    await regeneratePlanInBackground(userId);
+  } catch {
+    // e.g. no request scope; the plan regenerates on next dashboard load.
+  }
+}
+
+async function handleManageRaces(userId: string, args: unknown): Promise<ToolResult> {
+  try {
+    const a = asRecord(args);
+    const action = a.action;
+    const priority: RacePriority | null =
+      a.priority === "A" || a.priority === "B" || a.priority === "C" ? a.priority : null;
+    const distance = asNumber(a.distance_km);
+    const elevation = asNumber(a.elevation_gain_m);
+
+    if (action === "add") {
+      const raceDate = typeof a.race_date === "string" ? a.race_date.trim() : "";
+      if (!raceDate || !priority) {
+        return {
+          output:
+            "Ask the runner for the race date and whether it's their main goal race (A) or a tune-up (B/C) before adding it.",
+        };
+      }
+      const input: RaceInput = {
+        name: typeof a.name === "string" ? a.name : null,
+        raceDate,
+        priority,
+        distance,
+        distanceUnit: distance != null ? "km" : null,
+        elevationGain: elevation,
+        elevationUnit: elevation != null ? "m" : null,
+        targetSurface: asSurface(a.surface),
+        targetTimeMinutes: asNumber(a.target_time_minutes),
+        ambition: asAmbition(a.ambition),
+        notes: typeof a.notes === "string" ? a.notes : null,
+      };
+      const { anchorChanged } = await createRace(userId, input);
+      await regenIfAnchorChanged(userId, anchorChanged);
+      return {
+        output: anchorChanged
+          ? "Added it as their goal race and rebuilt the plan around it — tell them the plan is regenerating and recap the goal."
+          : "Added the race to their calendar — confirm it's noted (B/C races don't reshape the plan yet).",
+      };
+    }
+
+    const raceId = typeof a.race_id === "string" ? a.race_id : "";
+    if (!raceId) {
+      return { output: "Ask which race they mean — use the race id from their calendar in the context." };
+    }
+
+    if (action === "remove") {
+      const anchorChanged = await deleteRace(raceId, userId);
+      await regenIfAnchorChanged(userId, anchorChanged);
+      return {
+        output: anchorChanged
+          ? "Removed it. It was the goal race, so the plan is rebuilding around their next race (or general fitness) — let them know."
+          : "Removed the race from their calendar — confirm it's gone.",
+      };
+    }
+
+    if (action === "complete") {
+      const status = a.status === "skipped" ? "skipped" : "completed";
+      const { race, anchorChanged } = await completeRace(raceId, userId, {
+        status,
+        resultTimeMinutes: asNumber(a.result_time_minutes),
+      });
+      if (!race) {
+        return { output: "Couldn't find that race to mark done — ask them to confirm which one." };
+      }
+      await regenIfAnchorChanged(userId, anchorChanged);
+      return {
+        output:
+          status === "completed"
+            ? "Marked the race done — congratulate them warmly. " +
+              (anchorChanged ? "Re-anchored to their next goal and rebuilt the plan." : "")
+            : "Marked the race as skipped. " +
+              (anchorChanged ? "Re-anchored to their next goal and rebuilt the plan." : "Acknowledge it without judgement."),
+      };
+    }
+
+    if (action === "update") {
+      const current = await getRaceById(raceId);
+      if (!current || current.userId !== userId) {
+        return { output: "Couldn't find that race — ask them to confirm which one from their calendar." };
+      }
+      // Full-replace update, so merge the runner's changes onto the current race.
+      const input: RaceInput = {
+        name: typeof a.name === "string" ? a.name : current.name,
+        raceDate:
+          typeof a.race_date === "string" && a.race_date.trim() ? a.race_date.trim() : current.raceDate,
+        priority: priority ?? current.priority,
+        distance: distance ?? current.distance,
+        distanceUnit: distance != null ? "km" : current.distanceUnit,
+        elevationGain: elevation ?? current.elevationGain,
+        elevationUnit: elevation != null ? "m" : current.elevationUnit,
+        targetSurface: asSurface(a.surface) ?? current.targetSurface,
+        targetTimeMinutes: asNumber(a.target_time_minutes) ?? current.targetTimeMinutes,
+        ambition: asAmbition(a.ambition) ?? current.ambition,
+        notes: typeof a.notes === "string" ? a.notes : current.notes,
+      };
+      const { race, anchorChanged } = await updateRace(raceId, userId, input);
+      if (!race) {
+        return { output: "Couldn't update that race — ask them to confirm which one." };
+      }
+      await regenIfAnchorChanged(userId, anchorChanged);
+      return {
+        output: anchorChanged
+          ? "Updated the race — it changed their goal, so the plan is rebuilding. Recap what changed."
+          : "Updated the race on their calendar — confirm the change.",
+      };
+    }
+
+    return {
+      output:
+        "Clarify what they want with their races — you can add one, change its date/priority/details, remove it, or mark it done.",
+    };
+  } catch {
+    return { output: "Couldn't update the race calendar just now; suggest the races page on their dashboard." };
+  }
+}
+
 export const TOOL_HANDLERS: Record<string, ToolHandler> = {
   adjust_plan: handleAdjustPlan,
   handle_missed_run: handleMissedRun,
   ease_or_pause_plan: handleEaseOrPause,
   switch_plan_mode: handleSwitchPlanMode,
   set_up_training: handleSetupTraining,
+  manage_races: handleManageRaces,
 };

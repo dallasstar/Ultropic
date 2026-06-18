@@ -40,6 +40,7 @@ const COACH_INSTRUCTIONS = [
   "Fuelling guidance is limited to in-run carbohydrate-per-hour training targets and gut-training progression for long runs and races. For meal plans, pre-race meals, specific products or brands, supplements, or any medical/GI nutrition, say it's outside your scope and suggest a sports dietitian.",
   "If the runner asks to switch to flexible mode (or back to structured), use switch_plan_mode — it applies immediately and rebuilds the plan, so just confirm it's done rather than telling them to use the dashboard.",
   "If the athlete context shows they have NO training plan set up yet and they want one, onboard them YOURSELF right here — never tell them to go do a separate survey. Conversationally gather what you need: their goal (a specific race, or general fitness), the target distance (any distance is fine, even an unusual one like 80 km), how hard they're going for it (just finish / finish strong / a personal best), which days of the week they can train, and roughly how many km they currently run per week. Ask only for what's still missing, in a natural back-and-forth — and if it's a race, get the date. A goal finish time is OPTIONAL: if they don't have one (or just want to give it their best by feel), set the race up without it — the plan will train by effort/RPE and they'll see where they land. Terrain (trail vs road) and typical climbing are nice to have but optional. Once you have the essentials, call set_up_training to build the plan. Don't re-ask for things they've already told you.",
+  "Use manage_races to look after the runner's race calendar — add a race they mention (get the date + whether it's their main goal 'A' race or a tune-up 'B'/'C'), change a race's date/priority/details, remove a cancelled one, or mark one done (and congratulate them). To change/remove/complete a specific race, use its id from the 'Races on file' list in your context. Adding or changing the A race rebuilds the plan; just confirm what you did.",
   "Never open with generic praise like 'Great job'. Plain text only — no markdown.",
 ].join("\n");
 
@@ -196,6 +197,46 @@ const SETUP_TRAINING_TOOL = {
   },
 };
 
+const MANAGE_RACES_TOOL = {
+  type: "function" as const,
+  name: "manage_races",
+  description:
+    "Manage the runner's race calendar: add a race they mention, update one's details, remove a cancelled one, or mark one done. 'add' needs race_date + priority (A = goal race that drives the plan; B/C = tune-ups). update/remove/complete need the race_id from the 'Races on file' list in your context. Changing the A (goal) race rebuilds the plan.",
+  strict: false,
+  parameters: {
+    type: "object",
+    additionalProperties: false,
+    properties: {
+      action: { type: "string", description: "add | update | remove | complete" },
+      race_id: {
+        type: "string",
+        description: "The race to update/remove/complete — its id from the 'Races on file' context list",
+      },
+      name: { type: "string", description: "Race name (optional)" },
+      race_date: { type: "string", description: "YYYY-MM-DD (required to add)" },
+      priority: { type: "string", description: "A (goal race) | B | C (required to add)" },
+      distance_km: { type: "number", description: "Race distance in km" },
+      elevation_gain_m: { type: "number", description: "Total climbing in m (optional)" },
+      surface: {
+        type: "string",
+        description: "technical_trail | runnable_trail | pavement (optional)",
+      },
+      target_time_minutes: { type: "number", description: "Goal finish time in minutes (optional)" },
+      ambition: {
+        type: "string",
+        description: "finish | finish_strong | personal_best (optional)",
+      },
+      result_time_minutes: {
+        type: "number",
+        description: "Actual finish time in minutes when marking a race completed (optional)",
+      },
+      status: { type: "string", description: "When completing: completed (default) | skipped" },
+      notes: { type: "string", description: "Free-text note (optional)" },
+    },
+    required: ["action"],
+  },
+};
+
 const ADAPT_SENTINEL = "␞__ULTROPIC_ADAPT__␞";
 const ACTION_SENTINEL = "␞__ULTROPIC_ACTION__␞";
 
@@ -293,6 +334,7 @@ export async function POST(request: Request) {
     EASE_OR_PAUSE_TOOL,
     SWITCH_PLAN_MODE_TOOL,
     SETUP_TRAINING_TOOL,
+    MANAGE_RACES_TOOL,
   ];
   const instructions = workoutContext
     ? `${COACH_INSTRUCTIONS}\n\nAthlete context:\n${context}\n\n${workoutContext}`

@@ -194,6 +194,21 @@ export async function buildCoachContext(userId: string): Promise<string> {
     );
   }
 
+  // Editable races WITH their ids, so manage_races can update/remove/complete a
+  // specific one. Planned + future only (what the runner would still change).
+  const editableRaces = races.filter(
+    (r) => r.status === "planned" && r.raceDate >= today,
+  );
+  if (editableRaces.length > 0) {
+    lines.push(
+      "Races on file (pass the id to manage_races to update/remove/complete):",
+      ...editableRaces.slice(0, 8).map((r) => {
+        const dist = r.distance ? ` · ${r.distance}${r.distanceUnit ?? "km"}` : "";
+        return `- ${r.raceId} · ${r.priority} · ${r.raceDate}${r.name ? ` · ${r.name}` : ""}${dist}`;
+      }),
+    );
+  }
+
   if (plan?.workouts.length) {
     const upcoming = plan.workouts
       .filter((w) => w.date >= today)
