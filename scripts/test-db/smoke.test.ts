@@ -3125,6 +3125,107 @@ test("setupTraining: validates + creates a plannable config (custom distance)", 
   await pool.query(`DELETE FROM "user" WHERE id = $1`, [uid]);
 });
 
+// Resetting an account must wipe ALL training data AND the coach's history +
+// MEMORY (chat, actions, daily state, durable facts, races, no-run windows) —
+// while keeping the user, profile, and billing. The bug: athlete_memory survived,
+// so the coach kept "remembering" the plan a runner described before resetting.
+test("account reset: clears training data + coach memory, keeps user/billing", async () => {
+  const { pool } = await import("@/lib/db");
+  const { resetAccount } = await import("@/lib/account/reset");
+  const { recordCoachAction, getAthleteMemory } = await import("@/lib/coach/agent");
+  const { addCoachMessage } = await import("@/lib/coach/store");
+  const { createRace } = await import("@/lib/dashboard/user-settings");
+  const { createNoRunWindow } = await import("@/lib/dashboard/no-run-windows");
+  const uid = "reset-user";
+  await pool.query(`DELETE FROM "user" WHERE id = $1`, [uid]);
+  await pool.query(
+    `INSERT INTO "user" (id, name, email, "emailVerified", "createdAt", "updatedAt")
+     VALUES ($1, 'Reset', $2, true, NOW(), NOW())`,
+    [uid, `${uid}@example.com`],
+  );
+  await pool.query(
+    `INSERT INTO user_profiles (user_id, name, email, timezone, onboarding_completed)
+     VALUES ($1, 'Reset', $2, 'Asia/Singapore', true)`,
+    [uid, `${uid}@example.com`],
+  );
+  await pool.query(
+    `INSERT INTO user_billing (user_id, subscription_status, trial_ends_at)
+     VALUES ($1, 'none', CURRENT_DATE + 14)`,
+    [uid],
+  );
+  await pool.query(`INSERT INTO training_configurations (user_id) VALUES ($1)`, [uid]);
+  await pool.query(
+    `INSERT INTO intervals_connections (user_id, athlete_id, access_token, refresh_token, expires_at)
+     VALUES ($1, 'ath-reset', 'tok', 'ref', NOW() + INTERVAL '1 day')`,
+    [uid],
+  );
+  // The coach's memory + history — the bit that was leaking.
+  await pool.query(
+    `INSERT INTO athlete_memory (user_id, key, value, kind)
+     VALUES ($1, 'plan_preference', 'wants a flat road marathon build', 'preference')`,
+    [uid],
+  );
+  await pool.query(
+    `INSERT INTO athlete_daily_state (user_id, date, fatigue_level)
+     VALUES ($1, CURRENT_DATE, 'high')`,
+    [uid],
+  );
+  await recordCoachAction(uid, { tool: "adjust_plan", tier: 1, status: "applied" });
+  await addCoachMessage(uid, "coach", "How's training going?", null, null);
+  await createRace(uid, { raceDate: addUTC(await p4Today(), 60), priority: "A", distance: 42.2 });
+  await createNoRunWindow(uid, {
+    startDate: await p4Today(),
+    endDate: addUTC(await p4Today(), 5),
+  });
+
+  const cleared = [
+    "coach_messages",
+    "coach_actions",
+    "athlete_daily_state",
+    "athlete_memory",
+    "training_plans",
+    "intervals_activities",
+    "intervals_wellness",
+    "intervals_connections",
+    "onboarding_inputs",
+    "no_run_windows",
+    "training_configurations",
+    "races",
+  ];
+  const count = async (table: string) => {
+    const r = await pool.query<{ n: number }>(
+      `SELECT COUNT(*)::int AS n FROM ${table} WHERE user_id = $1`,
+      [uid],
+    );
+    return r.rows[0].n;
+  };
+  // Sanity: we actually seeded the leaky ones.
+  assert.ok((await getAthleteMemory(uid)).length > 0, "seeded a durable memory");
+  assert.ok((await count("races")) > 0 && (await count("coach_actions")) > 0, "seeded coach state");
+
+  await resetAccount(uid);
+
+  for (const table of cleared) {
+    assert.equal(await count(table), 0, `${table} not cleared by reset`);
+  }
+  assert.deepEqual(await getAthleteMemory(uid), [], "coach memory wiped — no lingering preferences");
+
+  // Kept: the account itself, billing/trial, and the profile (onboarding reset).
+  const kept = await pool.query<{ n: number }>(
+    `SELECT COUNT(*)::int AS n FROM "user" WHERE id = $1`,
+    [uid],
+  );
+  assert.equal(kept.rows[0].n, 1, "user account preserved");
+  assert.equal(await count("user_billing"), 1, "billing/trial preserved");
+  const prof = await pool.query<{ done: boolean }>(
+    `SELECT onboarding_completed AS done FROM user_profiles WHERE user_id = $1`,
+    [uid],
+  );
+  assert.equal(prof.rows[0]?.done, false, "profile kept, onboarding flipped back to not-done");
+
+  await pool.query(`DELETE FROM "user" WHERE id = $1`, [uid]);
+});
+
 // Deleting the user row must wipe ALL of their data via ON DELETE CASCADE — the
 // guarantee behind the account-deletion flow. Runs LAST: it destroys the seed.
 test("account deletion: removing the user row cascades to every table", async () => {
