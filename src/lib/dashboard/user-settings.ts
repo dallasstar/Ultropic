@@ -899,6 +899,10 @@ export function isTrainingConfigurationComplete(training: {
   raceAmbition: "finish" | "finish_strong" | "personal_best" | null;
   raceDate: string | null;
 }) {
+  // A goal time is OPTIONAL: a runner can train for a dated race to "see where
+  // they land", paced by effort/RPE. The pace model already falls back to a
+  // Zone-2 seed or pure effort when there's no race time (generate-zones.ts), so
+  // requiring one here only blocked a legitimate, RPE-first race goal.
   return Boolean(
     training.goalsDescription?.trim() &&
       training.targetDistance !== null &&
@@ -907,8 +911,6 @@ export function isTrainingConfigurationComplete(training: {
       training.targetElevationGain !== null &&
       training.targetElevationGain >= 0 &&
       training.targetElevationUnit &&
-      training.targetRaceTimeMinutes !== null &&
-      training.targetRaceTimeMinutes > 0 &&
       training.targetSurface &&
       training.raceAmbition &&
       training.raceDate,

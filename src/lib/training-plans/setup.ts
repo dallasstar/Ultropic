@@ -120,24 +120,22 @@ export async function setupTraining(
   const raceDate =
     typeof input.raceDate === "string" && input.raceDate ? input.raceDate : null;
 
-  // PLANNABILITY GUARANTEE. A config counts as a RACE plan only when fully
-  // specified — the engine's race periodization needs a date AND a target time
-  // (surface/elevation we can default). Anything short of that is set up as
-  // GENERAL fitness at the target distance, which is always plannable (distance +
-  // ambition). So neither chat- nor form-onboarding can ever leave the runner
-  // with a non-generating plan — the failure that prompted this path.
-  const fullyDatedRace =
+  // PLANNABILITY GUARANTEE. A config counts as a RACE plan when it has a date +
+  // distance (surface/elevation we default; a goal TIME is optional — without one
+  // the plan paces by effort/RPE, so the runner can just "see where they land").
+  // Anything short of a dated race is set up as GENERAL fitness at the target
+  // distance, which is always plannable (distance + ambition). So neither chat-
+  // nor form-onboarding can ever leave the runner with a non-generating plan.
+  const datedRace =
     goalType === "race" &&
     raceDistanceKm != null &&
     raceDistanceKm > 0 &&
-    raceDate != null &&
-    raceTargetTimeMinutes != null &&
-    raceTargetTimeMinutes > 0;
-  const effectiveGoalType: "race" | "general" = fullyDatedRace ? "race" : "general";
-  // For a full race, default the soft fields so the completeness check passes;
+    raceDate != null;
+  const effectiveGoalType: "race" | "general" = datedRace ? "race" : "general";
+  // For a dated race, default the soft fields so the completeness check passes;
   // for general keep whatever terrain was given (the vert ramp uses it) or null.
-  const resolvedSurface: Surface | null = fullyDatedRace ? surface ?? "pavement" : surface;
-  const resolvedElevationGainM = fullyDatedRace ? elevationGainM ?? 0 : elevationGainM;
+  const resolvedSurface: Surface | null = datedRace ? surface ?? "pavement" : surface;
+  const resolvedElevationGainM = datedRace ? elevationGainM ?? 0 : elevationGainM;
 
   await upsertOnboardingInputs(userId, {
     goalType: effectiveGoalType,
@@ -148,11 +146,11 @@ export async function setupTraining(
     weeklyVolumeKmSource: useDeviceVolume ? "device" : "self_reported",
     zone2PaceSPerKm,
     zone2PaceSource: useDevicePace ? "device" : zone2PaceSPerKm != null ? "self_reported" : null,
-    upcomingRaceDistanceKm: fullyDatedRace ? raceDistanceKm : null,
-    upcomingRaceElevationGainM: fullyDatedRace ? resolvedElevationGainM : null,
-    upcomingRaceSurface: fullyDatedRace ? resolvedSurface : null,
-    upcomingRaceTargetTimeMinutes: fullyDatedRace ? raceTargetTimeMinutes : null,
-    upcomingRaceDate: fullyDatedRace ? raceDate : null,
+    upcomingRaceDistanceKm: datedRace ? raceDistanceKm : null,
+    upcomingRaceElevationGainM: datedRace ? resolvedElevationGainM : null,
+    upcomingRaceSurface: datedRace ? resolvedSurface : null,
+    upcomingRaceTargetTimeMinutes: datedRace ? raceTargetTimeMinutes : null,
+    upcomingRaceDate: datedRace ? raceDate : null,
   });
 
   await setTrainingConfigSurveyFields(userId, {
@@ -160,22 +158,22 @@ export async function setupTraining(
     priorityRaceDistanceKm,
     availableDays,
     raceAmbition: ambition,
-    goalsDescription: fullyDatedRace
+    goalsDescription: datedRace
       ? goalsDescription ?? `${Math.round(raceDistanceKm ?? 0)} km race`
       : goalsDescription,
     targetSurface: resolvedSurface,
     targetElevationGain: resolvedElevationGainM,
     targetElevationUnit: resolvedElevationGainM != null ? "m" : null,
-    targetDistance: fullyDatedRace ? raceDistanceKm : null,
-    targetDistanceUnit: fullyDatedRace ? "km" : null,
-    targetRaceTimeMinutes: fullyDatedRace ? raceTargetTimeMinutes : null,
-    raceDate: fullyDatedRace ? raceDate : null,
+    targetDistance: datedRace ? raceDistanceKm : null,
+    targetDistanceUnit: datedRace ? "km" : null,
+    targetRaceTimeMinutes: datedRace ? raceTargetTimeMinutes : null,
+    raceDate: datedRace ? raceDate : null,
   });
 
   // Mirror the race into the calendar (the anchor model's source of truth) so a
   // chat- or survey-created runner is first-class on the races system; the
   // general path clears any prior survey race. Both recompute the anchor.
-  if (fullyDatedRace) {
+  if (datedRace) {
     await upsertSurveyRace(userId, {
       raceDate: raceDate as string,
       distanceKm: raceDistanceKm,

@@ -3096,8 +3096,8 @@ test("setupTraining: validates + creates a plannable config (custom distance)", 
   assert.ok(raceCfg && isPlannableConfiguration(raceCfg), "full race is plannable");
   assert.equal(raceCfg?.goalType, "race", "fully-dated race stays a race");
 
-  // PLANNABILITY GUARANTEE: a race intent with a date but NO target time is
-  // downgraded to general so it's still plannable (never the stuck state).
+  // A dated race with NO target time is STILL a plannable race — the plan paces
+  // by effort/RPE so the runner can "see where they land" (goal time optional).
   await setupTraining(uid, {
     ...base,
     goalType: "race",
@@ -3106,8 +3106,21 @@ test("setupTraining: validates + creates a plannable config (custom distance)", 
     raceDate: "2026-12-06", // no target time
   });
   const noTimeCfg = await getTrainingConfigurationByUserId(uid);
-  assert.ok(noTimeCfg && isPlannableConfiguration(noTimeCfg), "incomplete race still plannable");
-  assert.equal(noTimeCfg?.goalType, "general", "downgraded to general, not stuck");
+  assert.ok(noTimeCfg && isPlannableConfiguration(noTimeCfg), "dated race is plannable without a time");
+  assert.equal(noTimeCfg?.goalType, "race", "stays a race, paced by effort");
+  assert.equal(noTimeCfg?.targetRaceTimeMinutes ?? null, null, "no goal time stored");
+
+  // But a race with no DATE is still general fitness at the distance (no race to
+  // periodize toward) — and always plannable.
+  await setupTraining(uid, {
+    ...base,
+    goalType: "race",
+    priorityRaceDistanceKm: 42.2,
+    raceDistanceKm: 42.2, // no date
+  });
+  const noDateCfg = await getTrainingConfigurationByUserId(uid);
+  assert.ok(noDateCfg && isPlannableConfiguration(noDateCfg), "dateless race → plannable general");
+  assert.equal(noDateCfg?.goalType, "general", "no date → general fitness at the distance");
 
   await pool.query(`DELETE FROM "user" WHERE id = $1`, [uid]);
 });
