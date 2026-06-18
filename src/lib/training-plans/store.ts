@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 
-import { pool } from "@/lib/db";
+import { pool, type Queryable } from "@/lib/db";
 
 export type WorkoutSegment = {
   label: string;
@@ -544,8 +544,9 @@ export async function getWorkoutsInRange(
   userId: string,
   start: string,
   end: string,
+  db: Queryable = pool,
 ): Promise<StoredTrainingPlanWorkout[]> {
-  const result = await pool.query<TrainingPlanWorkoutRow>(
+  const result = await db.query<TrainingPlanWorkoutRow>(
     `SELECT ${WORKOUT_COLUMNS}
      FROM training_plan_workouts
      WHERE user_id = $1 AND workout_date BETWEEN $2 AND $3
@@ -727,8 +728,9 @@ export async function getPublishedBeyond(
 export async function getWorkoutByDate(
   userId: string,
   date: string,
+  db: Queryable = pool,
 ): Promise<StoredTrainingPlanWorkout | null> {
-  const result = await pool.query<TrainingPlanWorkoutRow>(
+  const result = await db.query<TrainingPlanWorkoutRow>(
     `SELECT ${WORKOUT_COLUMNS}
      FROM training_plan_workouts
      WHERE user_id = $1 AND workout_date = $2
@@ -764,8 +766,9 @@ export async function updateWorkoutFields(
     plannedDistanceKm: number | null;
     plannedDurationMin: number | null;
   },
+  db: Queryable = pool,
 ) {
-  await pool.query(
+  await db.query(
     `UPDATE training_plan_workouts
      SET workout_type = COALESCE($2, workout_type),
          description = COALESCE($3, description),
@@ -807,8 +810,9 @@ export type WorkoutPrescriptionFields = {
 export async function overwriteWorkoutPrescription(
   id: string,
   p: WorkoutPrescriptionFields,
+  db: Queryable = pool,
 ) {
-  await pool.query(
+  await db.query(
     `UPDATE training_plan_workouts
      SET workout_type = $2,
          description = $3,

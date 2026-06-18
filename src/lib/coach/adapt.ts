@@ -1,6 +1,11 @@
 import type { CoachAdaptation } from "@/lib/coach/store";
+import { pool, type Queryable } from "@/lib/db";
+import {
+  createNoRunWindow,
+  deleteNoRunWindow,
+} from "@/lib/dashboard/no-run-windows";
 import { getUserTimezone } from "@/lib/dashboard/user-settings";
-import { withUserLock } from "@/lib/locks";
+import { withUserLockAndTransaction } from "@/lib/locks";
 import { todayInTimeZone } from "@/lib/time";
 import { getPlanRollState } from "@/lib/training-plans/macro-store";
 import {
@@ -76,20 +81,44 @@ function snapshot(w: StoredTrainingPlanWorkout): WorkoutSnapshot {
  * faithful snapshot even if the mutation is still in flight or fails. A superset
  * of the rows the mutation touches is fine: restoring an unchanged row is a no-op.
  */
+/**
+ * Clamp a requested [start, end] to the actionable range: no earlier than today,
+ * no later than the rolling 2-week window end (athlete-local).
+ */
+function clampToWindow(today: string, start: string, end: string) {
+  const from = start < today ? today : start;
+  const windowEnd = addDays(today, WINDOW_DAYS - 1);
+  const to = end > windowEnd ? windowEnd : end;
+  return { from, to, windowEnd };
+}
+
+/**
+ * snapshotRange against a specific executor — the caller's transaction client
+ * (so the before-image is read under the same lock that does the mutation) or
+ * the pool. `today` is passed in so it's consistent with the caller's clamps.
+ */
+export async function snapshotRangeTx(
+  db: Queryable,
+  userId: string,
+  start: string,
+  end: string,
+  today: string,
+): Promise<WorkoutSnapshot[]> {
+  const { from, to } = clampToWindow(today, start, end);
+  if (to < from) return [];
+  const days = (await getWorkoutsInRange(userId, from, to, db)).filter(
+    (w) => w.status !== "completed",
+  );
+  return days.map(snapshot);
+}
+
 export async function snapshotRange(
   userId: string,
   start: string,
   end: string,
 ): Promise<WorkoutSnapshot[]> {
   const today = todayInTimeZone(await getUserTimezone(userId));
-  const from = start < today ? today : start;
-  const windowEnd = addDays(today, WINDOW_DAYS - 1);
-  const to = end > windowEnd ? windowEnd : end;
-  if (to < from) return [];
-  const days = (await getWorkoutsInRange(userId, from, to)).filter(
-    (w) => w.status !== "completed",
-  );
-  return days.map(snapshot);
+  return snapshotRangeTx(pool, userId, start, end, today);
 }
 
 function isRest(type: string | null) {
@@ -124,6 +153,10 @@ function round1(n: number) {
 }
 
 /** Republish the rolling window to Intervals; best-effort (edits are saved regardless). */
+export async function republishUserWindow(userId: string): Promise<void> {
+  return republish(userId);
+}
+
 async function republish(userId: string) {
   const state = await getPlanRollState(userId);
   if (state) {
@@ -147,49 +180,60 @@ export async function applyPlanAdjustments(
   changes: ProposedChange[],
 ): Promise<AdaptResult> {
   const today = todayInTimeZone(await getUserTimezone(userId));
-  const result = await withUserLock(userId, { blocking: true }, async () => {
-    const windowEnd = addDays(today, WINDOW_DAYS - 1);
-    const applied: CoachAdaptation[] = [];
-    const before: WorkoutSnapshot[] = [];
+  const windowEnd = addDays(today, WINDOW_DAYS - 1);
+  const result = await withUserLockAndTransaction(
+    userId,
+    { blocking: true },
+    async (client) => {
+      const applied: CoachAdaptation[] = [];
+      const before: WorkoutSnapshot[] = [];
 
-    for (const change of changes.slice(0, 10)) {
-      if (!change?.date || change.date < today || change.date > windowEnd) {
-        continue;
+      for (const change of changes.slice(0, 10)) {
+        if (!change?.date || change.date < today || change.date > windowEnd) {
+          continue;
+        }
+        const workout = await getWorkoutByDate(userId, change.date, client);
+        if (!workout || workout.status === "completed") {
+          continue;
+        }
+
+        before.push(snapshot(workout));
+
+        const beforeLabel = label(workout.workoutType, workout.plannedDistanceKm);
+        const afterLabel = label(
+          change.type ?? workout.workoutType,
+          change.planned_distance_km ?? workout.plannedDistanceKm,
+        );
+
+        await updateWorkoutFields(
+          workout.id,
+          {
+            workoutType: change.type,
+            description: change.description,
+            plannedDistanceKm: change.planned_distance_km,
+            plannedDurationMin: change.planned_duration_min,
+          },
+          client,
+        );
+
+        applied.push({
+          date: change.date,
+          summary:
+            beforeLabel === afterLabel
+              ? `${weekday(change.date)}: ${afterLabel}`
+              : `${weekday(change.date)}: ${beforeLabel} → ${afterLabel}`,
+        });
       }
-      const workout = await getWorkoutByDate(userId, change.date);
-      if (!workout || workout.status === "completed") {
-        continue;
-      }
 
-      before.push(snapshot(workout));
+      return { adaptations: applied, beforeSnapshot: { workouts: before } };
+    },
+  );
 
-      const beforeLabel = label(workout.workoutType, workout.plannedDistanceKm);
-      const afterLabel = label(
-        change.type ?? workout.workoutType,
-        change.planned_distance_km ?? workout.plannedDistanceKm,
-      );
-
-      await updateWorkoutFields(workout.id, {
-        workoutType: change.type,
-        description: change.description,
-        plannedDistanceKm: change.planned_distance_km,
-        plannedDurationMin: change.planned_duration_min,
-      });
-
-      applied.push({
-        date: change.date,
-        summary:
-          beforeLabel === afterLabel
-            ? `${weekday(change.date)}: ${afterLabel}`
-            : `${weekday(change.date)}: ${beforeLabel} → ${afterLabel}`,
-      });
-    }
-
-    if (applied.length > 0) await republish(userId);
-    return { adaptations: applied, beforeSnapshot: { workouts: before } };
-  });
-
-  return result ?? EMPTY;
+  const final = result ?? EMPTY;
+  // Republish AFTER the transaction commits and the lock is released — the
+  // Intervals round-trip must never run while holding the pooled connection.
+  if (final.adaptations.length > 0) await republish(userId);
+  return final;
 }
 
 /**
@@ -207,48 +251,53 @@ export async function delayByRewrite(
   reason: string,
 ): Promise<AdaptResult> {
   const today = todayInTimeZone(await getUserTimezone(userId));
-  const result = await withUserLock(userId, { blocking: true }, async () => {
-    const missed = await getWorkoutByDate(userId, missedDate);
-    if (!missed || isRest(missed.workoutType)) return EMPTY;
+  const windowEnd = addDays(today, WINDOW_DAYS - 1);
+  const result = await withUserLockAndTransaction(
+    userId,
+    { blocking: true },
+    async (client) => {
+      const missed = await getWorkoutByDate(userId, missedDate, client);
+      if (!missed || isRest(missed.workoutType)) return EMPTY;
 
-    const windowEnd = addDays(today, WINDOW_DAYS - 1);
-    const slots = (await getWorkoutsInRange(userId, today, windowEnd)).filter(
-      (w) =>
-        w.status !== "completed" &&
-        !isRest(w.workoutType) &&
-        // Exclude the missed day itself (if it's today/future) so its prescription
-        // isn't both the inserted content AND a slot — which would duplicate it.
-        w.date !== missedDate,
-    );
-    if (slots.length === 0) return EMPTY;
+      const slots = (await getWorkoutsInRange(userId, today, windowEnd, client)).filter(
+        (w) =>
+          w.status !== "completed" &&
+          !isRest(w.workoutType) &&
+          // Exclude the missed day itself (if it's today/future) so its prescription
+          // isn't both the inserted content AND a slot — which would duplicate it.
+          w.date !== missedDate,
+      );
+      if (slots.length === 0) return EMPTY;
 
-    const before = slots.map(snapshot);
-    // Contents to write, front-loaded with the missed session: each slot takes
-    // the previous slot's old prescription; the last slot's old content drops.
-    const incoming: WorkoutPrescriptionFields[] = [
-      presc(missed),
-      ...slots.slice(0, -1).map(presc),
-    ];
-    for (let i = 0; i < slots.length; i += 1) {
-      await overwriteWorkoutPrescription(slots[i].id, incoming[i]);
-    }
+      const before = slots.map(snapshot);
+      // Contents to write, front-loaded with the missed session: each slot takes
+      // the previous slot's old prescription; the last slot's old content drops.
+      const incoming: WorkoutPrescriptionFields[] = [
+        presc(missed),
+        ...slots.slice(0, -1).map(presc),
+      ];
+      for (let i = 0; i < slots.length; i += 1) {
+        await overwriteWorkoutPrescription(slots[i].id, incoming[i], client);
+      }
 
-    await republish(userId);
-    const front = slots[0];
-    return {
-      adaptations: [
-        {
-          date: front.date,
-          summary: `Plan shifted forward a day — ${label(
-            missed.workoutType,
-            missed.plannedDistanceKm,
-          )} picked up ${weekday(front.date)}.`,
-        },
-      ],
-      beforeSnapshot: { workouts: before },
-    } satisfies AdaptResult;
-  });
-  return result ?? EMPTY;
+      const front = slots[0];
+      return {
+        adaptations: [
+          {
+            date: front.date,
+            summary: `Plan shifted forward a day — ${label(
+              missed.workoutType,
+              missed.plannedDistanceKm,
+            )} picked up ${weekday(front.date)}.`,
+          },
+        ],
+        beforeSnapshot: { workouts: before },
+      } satisfies AdaptResult;
+    },
+  );
+  const final = result ?? EMPTY;
+  if (final.adaptations.length > 0) await republish(userId);
+  return final;
 }
 
 export type EaseMode = "quality_to_easy" | "half_volume" | "deload";
@@ -326,109 +375,166 @@ function easedPrescription(
 }
 
 /**
- * Ease the plan over a date range — turn quality work into easy running (or
- * halve the volume) for the demotivated/under-pressure runner. Future,
- * not-yet-completed, non-rest days only. Snapshots each touched day for Undo.
+ * Ease-the-plan CORE: runs every read + write through the caller's transaction
+ * client (NO lock, NO republish of its own). The accept path calls this inside
+ * the SAME locked transaction that claims the action, so the claim, the
+ * before-image, and the edits all commit or roll back together. Future,
+ * not-yet-completed, non-rest days only; snapshots each touched day for Undo.
  */
-export async function easePlanInRange(
+export async function easePlanInRangeTx(
+  client: Queryable,
   userId: string,
   start: string,
   end: string,
   mode: EaseMode,
   _reason: string,
+  today: string,
 ): Promise<AdaptResult> {
-  const today = todayInTimeZone(await getUserTimezone(userId));
-  const from = start < today ? today : start;
-  const windowEnd = addDays(today, WINDOW_DAYS - 1);
-  const to = end > windowEnd ? windowEnd : end;
+  const { from, to } = clampToWindow(today, start, end);
   if (to < from) return EMPTY;
 
-  const result = await withUserLock(userId, { blocking: true }, async () => {
-    const days = (await getWorkoutsInRange(userId, from, to)).filter(
-      (w) => w.status !== "completed",
-    );
-    const before: WorkoutSnapshot[] = [];
-    const applied: CoachAdaptation[] = [];
+  const days = (await getWorkoutsInRange(userId, from, to, client)).filter(
+    (w) => w.status !== "completed",
+  );
+  const before: WorkoutSnapshot[] = [];
+  const applied: CoachAdaptation[] = [];
 
-    for (const w of days) {
-      const next = easedPrescription(w, mode);
-      if (!next) continue;
-      before.push(snapshot(w));
-      await overwriteWorkoutPrescription(w.id, next);
-      applied.push({
-        date: w.date,
-        summary: `${weekday(w.date)}: ${label(
-          w.workoutType,
-          w.plannedDistanceKm,
-        )} → ${label(next.workoutType, next.plannedDistanceKm)}`,
-      });
-    }
+  for (const w of days) {
+    const next = easedPrescription(w, mode);
+    if (!next) continue;
+    before.push(snapshot(w));
+    await overwriteWorkoutPrescription(w.id, next, client);
+    applied.push({
+      date: w.date,
+      summary: `${weekday(w.date)}: ${label(
+        w.workoutType,
+        w.plannedDistanceKm,
+      )} → ${label(next.workoutType, next.plannedDistanceKm)}`,
+    });
+  }
 
-    if (applied.length > 0) await republish(userId);
-    return { adaptations: applied, beforeSnapshot: { workouts: before } };
-  });
-  return result ?? EMPTY;
+  return { adaptations: applied, beforeSnapshot: { workouts: before } };
+}
+
+/** Standalone ease: own lock+tx, then republish. */
+export async function easePlanInRange(
+  userId: string,
+  start: string,
+  end: string,
+  mode: EaseMode,
+  reason: string,
+): Promise<AdaptResult> {
+  const today = todayInTimeZone(await getUserTimezone(userId));
+  const result = await withUserLockAndTransaction(
+    userId,
+    { blocking: true },
+    (client) => easePlanInRangeTx(client, userId, start, end, mode, reason, today),
+  );
+  const final = result ?? EMPTY;
+  if (final.adaptations.length > 0) await republish(userId);
+  return final;
 }
 
 /**
- * Pause running over a date range — set the days to rest. Used by the injury
- * "pause" path (the no-run-window row is created alongside by the caller).
+ * Pause running over a date range — set the days to rest AND record the no-run
+ * window, both in ONE transaction so a paused stretch and its exclusion window
+ * commit together (or not at all). The rest-conversions are clamped to the
+ * rolling 2-week window; the no-run window spans the full requested [start, end]
+ * (an injury pause can legitimately run longer than the published window).
+ * Pass `noRunWindowId` (pre-minted by the caller so it lives in the Undo
+ * snapshot before the row exists) to create the window.
  */
+export async function pausePlanInRangeTx(
+  client: Queryable,
+  userId: string,
+  start: string,
+  end: string,
+  reason: string,
+  noRunWindowId: string | undefined,
+  today: string,
+): Promise<AdaptResult> {
+  const { from, to } = clampToWindow(today, start, end);
+  const before: WorkoutSnapshot[] = [];
+  const applied: CoachAdaptation[] = [];
+
+  if (to >= from) {
+    const days = (await getWorkoutsInRange(userId, from, to, client)).filter(
+      (w) => w.status !== "completed" && !isRest(w.workoutType),
+    );
+    for (const w of days) {
+      before.push(snapshot(w));
+      await overwriteWorkoutPrescription(
+        w.id,
+        {
+          workoutType: "rest",
+          description: reason
+            ? `Rest — recovering. ${reason}`.slice(0, 240)
+            : "Rest — recovering.",
+          plannedDistanceKm: null,
+          plannedDurationMin: null,
+          targetPaceMinSPerKm: null,
+          targetPaceMaxSPerKm: null,
+          targetHrZone: null,
+          targetElevationGainM: null,
+          structure: [],
+          coachRationale: "Paused for recovery.",
+        },
+        client,
+      );
+      applied.push({ date: w.date, summary: `${weekday(w.date)}: rest` });
+    }
+  }
+
+  // The no-run window joins the SAME transaction (ON CONFLICT DO NOTHING, so
+  // a racing Undo that deleted it first can't be resurrected here).
+  if (noRunWindowId) {
+    await createNoRunWindow(
+      userId,
+      { id: noRunWindowId, startDate: start, endDate: end, reason },
+      client,
+    );
+  }
+
+  return { adaptations: applied, beforeSnapshot: { workouts: before } };
+}
+
+/** Standalone pause: own lock+tx, then republish. */
 export async function pausePlanInRange(
   userId: string,
   start: string,
   end: string,
   reason: string,
+  noRunWindowId?: string,
 ): Promise<AdaptResult> {
   const today = todayInTimeZone(await getUserTimezone(userId));
-  const from = start < today ? today : start;
-  const windowEnd = addDays(today, WINDOW_DAYS - 1);
-  const to = end > windowEnd ? windowEnd : end;
-  if (to < from) return EMPTY;
-
-  const result = await withUserLock(userId, { blocking: true }, async () => {
-    const days = (await getWorkoutsInRange(userId, from, to)).filter(
-      (w) => w.status !== "completed" && !isRest(w.workoutType),
-    );
-    const before: WorkoutSnapshot[] = [];
-    const applied: CoachAdaptation[] = [];
-
-    for (const w of days) {
-      before.push(snapshot(w));
-      await overwriteWorkoutPrescription(w.id, {
-        workoutType: "rest",
-        description: reason
-          ? `Rest — recovering. ${reason}`.slice(0, 240)
-          : "Rest — recovering.",
-        plannedDistanceKm: null,
-        plannedDurationMin: null,
-        targetPaceMinSPerKm: null,
-        targetPaceMaxSPerKm: null,
-        targetHrZone: null,
-        targetElevationGainM: null,
-        structure: [],
-        coachRationale: "Paused for recovery.",
-      });
-      applied.push({ date: w.date, summary: `${weekday(w.date)}: rest` });
-    }
-
-    if (applied.length > 0) await republish(userId);
-    return { adaptations: applied, beforeSnapshot: { workouts: before } };
-  });
-  return result ?? EMPTY;
+  const result = await withUserLockAndTransaction(
+    userId,
+    { blocking: true },
+    (client) =>
+      pausePlanInRangeTx(client, userId, start, end, reason, noRunWindowId, today),
+  );
+  const final = result ?? EMPTY;
+  if (final.adaptations.length > 0) await republish(userId);
+  return final;
 }
 
-/** Restore a before-snapshot exactly (one-tap Undo). */
-export async function restoreWorkoutSnapshots(
+/**
+ * Restore a before-snapshot exactly (one-tap Undo) — all the workout rows AND
+ * (for a paused stretch) the no-run window deletion in ONE transaction, so Undo
+ * is all-or-nothing. Returns the number of workouts restored.
+ */
+export async function restoreWorkoutSnapshotsTx(
+  client: Queryable,
   userId: string,
   snapshots: WorkoutSnapshot[],
+  noRunWindowId?: string,
 ): Promise<number> {
-  if (!Array.isArray(snapshots) || snapshots.length === 0) return 0;
-  const result = await withUserLock(userId, { blocking: true }, async () => {
-    let n = 0;
-    for (const s of snapshots) {
-      if (!s?.id) continue;
-      await overwriteWorkoutPrescription(s.id, {
+  const valid = Array.isArray(snapshots) ? snapshots.filter((s) => s?.id) : [];
+  let n = 0;
+  for (const s of valid) {
+    await overwriteWorkoutPrescription(
+      s.id,
+      {
         workoutType: s.workoutType,
         description: s.description,
         plannedDistanceKm: s.plannedDistanceKm,
@@ -439,11 +545,30 @@ export async function restoreWorkoutSnapshots(
         targetElevationGainM: s.targetElevationGainM,
         structure: s.structure ?? [],
         coachRationale: s.coachRationale,
-      });
-      n += 1;
-    }
-    if (n > 0) await republish(userId);
-    return n;
-  });
-  return result ?? 0;
+      },
+      client,
+    );
+    n += 1;
+  }
+  if (noRunWindowId) await deleteNoRunWindow(userId, noRunWindowId, client);
+  return n;
+}
+
+/** Standalone Undo: own lock+tx, then republish. */
+export async function restoreWorkoutSnapshots(
+  userId: string,
+  snapshots: WorkoutSnapshot[],
+  noRunWindowId?: string,
+): Promise<number> {
+  const valid = Array.isArray(snapshots) ? snapshots.filter((s) => s?.id) : [];
+  if (valid.length === 0 && !noRunWindowId) return 0;
+  const result = await withUserLockAndTransaction(
+    userId,
+    { blocking: true },
+    (client) => restoreWorkoutSnapshotsTx(client, userId, valid, noRunWindowId),
+  );
+  const n = result ?? 0;
+  // Re-sync the restored prescriptions to Intervals after the tx commits.
+  if (n > 0) await republish(userId);
+  return n;
 }

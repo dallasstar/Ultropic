@@ -1,4 +1,9 @@
-import { Pool, types } from "pg";
+import { Pool, type PoolClient, types } from "pg";
+
+// Anything you can run a query on: the shared pool OR a checked-out client held
+// open for a transaction. DB helpers accept `db: Queryable = pool` so the same
+// function works standalone (pool) or enlisted in a caller's transaction (client).
+export type Queryable = Pool | PoolClient;
 
 // DATE columns (oid 1082) come back as the literal 'YYYY-MM-DD' string, not a
 // JS Date. node-postgres otherwise parses DATE at *server-local* midnight, so

@@ -7,7 +7,7 @@
 
 import { randomUUID } from "node:crypto";
 
-import { pool } from "@/lib/db";
+import { pool, type Queryable } from "@/lib/db";
 
 export type NoRunWindow = {
   id: string;
@@ -65,9 +65,10 @@ export async function getActiveNoRunWindows(
 export async function createNoRunWindow(
   userId: string,
   w: { startDate: string; endDate: string; reason?: string | null; id?: string },
+  db: Queryable = pool,
 ): Promise<string> {
   const id = w.id ?? randomUUID();
-  await pool.query(
+  await db.query(
     `INSERT INTO no_run_windows (id, user_id, start_date, end_date, reason)
      VALUES ($1, $2, $3::date, $4::date, $5)
      ON CONFLICT (id) DO NOTHING`,
@@ -79,8 +80,9 @@ export async function createNoRunWindow(
 export async function deleteNoRunWindow(
   userId: string,
   windowId: string,
+  db: Queryable = pool,
 ): Promise<void> {
-  await pool.query(
+  await db.query(
     `DELETE FROM no_run_windows WHERE id = $1 AND user_id = $2`,
     [windowId, userId],
   );

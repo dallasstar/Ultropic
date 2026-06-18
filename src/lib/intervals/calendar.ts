@@ -12,6 +12,12 @@ import type {
 } from "@/lib/training-plans/store";
 import { isRunningType } from "@/lib/training-plans/workout-types";
 
+// Bound the Intervals calendar calls. These run during republish (now OUTSIDE
+// the per-user lock), but a hung Intervals API would otherwise pin the
+// republish worker — and under the background sweep, many at once. fetch() has
+// no default timeout, so cap each call.
+const INTERVALS_CALENDAR_TIMEOUT_MS = 10_000;
+
 type IntervalsEventResponse = {
   id?: string;
   external_id?: string;
@@ -114,6 +120,7 @@ export async function deleteFutureUltropicWorkoutsFromIntervals(values: {
           external_id: workout.intervalsExternalId,
         })),
       ),
+      signal: AbortSignal.timeout(INTERVALS_CALENDAR_TIMEOUT_MS),
     },
   );
 
@@ -244,6 +251,7 @@ export async function pushTrainingPlanWorkoutsToIntervals(values: {
           external_id: workout.intervalsExternalId,
         })),
       ),
+      signal: AbortSignal.timeout(INTERVALS_CALENDAR_TIMEOUT_MS),
     },
   );
 

@@ -1,35 +1,36 @@
 // Phase 4 — resolve a proposed/applied coach_action when the runner taps
 // Accept / Dismiss / Undo on its thread card.
 //
-// Accept ordering matters for the "you can always undo" guarantee: we capture
-// the before-snapshot as a pure READ first, then flip proposed→applied AND
-// persist that snapshot in ONE atomic UPDATE, and only then mutate the plan. So
-// a racing Undo can never observe status='applied' with an empty snapshot (the
-// old bug), and a mutation that fails mid-way is still fully undo-able. The
-// status flip doubles as the concurrency claim — only one accept wins, so the
-// plan is never mutated twice. resolveAction must NOT hold withUserLock (the
-// mutators take it themselves; nesting would deadlock per-connection locks).
+// Accept does the WHOLE thing in ONE locked transaction: capture the
+// before-image, claim proposed→applied (the status flip doubles as the
+// concurrency claim — only one accept wins), and run the (transactional)
+// mutation. Because the claim and the mutation share the same advisory-locked
+// transaction, there is NO unlocked gap a racing undo or a background
+// roll-forward could slip through, the before-snapshot is read under the same
+// lock that mutates (so it always matches what changed), and any throw rolls
+// the claim, the snapshot, and the writes back together — the action stays
+// 'proposed', reported honestly as `error: 'mutation_failed'` so the card is a
+// tappable retry rather than a false "done". Undo is symmetric: claim
+// applied→undone AND restore the snapshot in one locked transaction. The slow
+// Intervals republish runs AFTER the transaction commits (never under the lock).
 
 import { randomUUID } from "node:crypto";
 
 import {
-  getCoachAction,
-  type CoachActionStatus,
-} from "@/lib/coach/agent";
-import {
-  easePlanInRange,
-  pausePlanInRange,
-  restoreWorkoutSnapshots,
-  snapshotRange,
+  easePlanInRangeTx,
+  pausePlanInRangeTx,
+  restoreWorkoutSnapshotsTx,
+  republishUserWindow,
+  snapshotRangeTx,
   type EaseMode,
   type WorkoutSnapshot,
 } from "@/lib/coach/adapt";
+import { getCoachAction, type CoachActionStatus } from "@/lib/coach/agent";
 import type { CoachAdaptation } from "@/lib/coach/store";
-import {
-  createNoRunWindow,
-  deleteNoRunWindow,
-} from "@/lib/dashboard/no-run-windows";
-import { pool } from "@/lib/db";
+import { getUserTimezone } from "@/lib/dashboard/user-settings";
+import { pool, type Queryable } from "@/lib/db";
+import { withUserLockAndTransaction } from "@/lib/locks";
+import { todayInTimeZone } from "@/lib/time";
 
 export type ResolveVerb = "accept" | "dismiss" | "undo";
 
@@ -37,6 +38,9 @@ export type ResolveResult = {
   status: CoachActionStatus;
   adaptations?: CoachAdaptation[];
   noop?: boolean;
+  // The mutation threw and rolled back — nothing changed, the action is still in
+  // its prior state, and the client should offer a retry.
+  error?: "mutation_failed";
 };
 
 type BeforeSnapshot = {
@@ -44,7 +48,7 @@ type BeforeSnapshot = {
   noRunWindowId?: string;
 };
 
-/** Atomic claim: flip status from→to iff it's still `from`. Returns whether we won. */
+/** Atomic claim on the pool: flip status from→to iff it's still `from`. */
 async function claim(
   userId: string,
   id: string,
@@ -59,13 +63,14 @@ async function claim(
   return (r.rowCount ?? 0) > 0;
 }
 
-/** Atomic claim that ALSO persists the before-snapshot in the same UPDATE. */
-async function claimWithSnapshot(
+/** Claim proposed→applied AND persist the before-snapshot, on the tx client. */
+async function claimWithSnapshotInTx(
+  db: Queryable,
   userId: string,
   id: string,
   snapshot: BeforeSnapshot,
 ): Promise<boolean> {
-  const r = await pool.query(
+  const r = await db.query(
     `UPDATE coach_actions
      SET status = 'applied', resolved_at = NOW(), before_snapshot = $3::jsonb
      WHERE id = $1 AND user_id = $2 AND status = 'proposed'`,
@@ -74,8 +79,28 @@ async function claimWithSnapshot(
   return (r.rowCount ?? 0) > 0;
 }
 
-/** Run the plan mutation a PROPOSED action describes (the accept winner only). */
-async function runMutation(
+/** Atomic claim on the tx client: flip status from→to iff it's still `from`. */
+async function claimInTx(
+  db: Queryable,
+  userId: string,
+  id: string,
+  from: CoachActionStatus,
+  to: CoachActionStatus,
+): Promise<boolean> {
+  const r = await db.query(
+    `UPDATE coach_actions SET status = $4, resolved_at = NOW()
+     WHERE id = $1 AND user_id = $2 AND status = $3`,
+    [id, userId, from, to],
+  );
+  return (r.rowCount ?? 0) > 0;
+}
+
+/**
+ * Run the plan mutation a PROPOSED action describes, on the caller's tx client
+ * (so it commits/rolls back with the claim). The accept winner only.
+ */
+async function runMutationTx(
+  db: Queryable,
   userId: string,
   tool: string,
   params: Record<string, unknown>,
@@ -83,23 +108,47 @@ async function runMutation(
   endDate: string,
   reason: string,
   noRunWindowId: string | undefined,
+  today: string,
 ): Promise<CoachAdaptation[]> {
   if (tool === "ease_or_pause_plan" && params.action === "pause") {
-    const r = await pausePlanInRange(userId, startDate, endDate, reason);
-    // Pre-generated id is already in the snapshot, so Undo can delete the window
-    // even if this create lands after a racing undo (ON CONFLICT DO NOTHING).
-    await createNoRunWindow(userId, { id: noRunWindowId, startDate, endDate, reason });
+    // The no-run window is created INSIDE the same tx (its id is pre-minted into
+    // the Undo snapshot), so the rest-days + the window commit together.
+    const r = await pausePlanInRangeTx(
+      db,
+      userId,
+      startDate,
+      endDate,
+      reason,
+      noRunWindowId,
+      today,
+    );
     return r.adaptations;
   }
   if (tool === "offer_deload") {
     // A state-driven recovery week: strip intensity + cut volume. No no-run
     // window (it's scaled-down running, not a pause). Undo reuses the snapshot.
-    const r = await easePlanInRange(userId, startDate, endDate, "deload", reason);
+    const r = await easePlanInRangeTx(
+      db,
+      userId,
+      startDate,
+      endDate,
+      "deload",
+      reason,
+      today,
+    );
     return r.adaptations;
   }
   const mode: EaseMode =
     params.mode === "half_volume" ? "half_volume" : "quality_to_easy";
-  const r = await easePlanInRange(userId, startDate, endDate, mode, reason);
+  const r = await easePlanInRangeTx(
+    db,
+    userId,
+    startDate,
+    endDate,
+    mode,
+    reason,
+    today,
+  );
   return r.adaptations;
 }
 
@@ -132,49 +181,103 @@ export async function resolveAction(
       typeof params.reason === "string" ? params.reason : action.reason ?? "";
     const isPause =
       action.tool === "ease_or_pause_plan" && params.action === "pause";
-
-    // 1. Capture the before-image (pure read). For a pause, mint the window id
-    //    up front so it lives in the snapshot before the window is created.
-    const workouts =
-      startDate && endDate ? await snapshotRange(userId, startDate, endDate) : [];
+    // For a pause, mint the window id up front so it lives in the snapshot before
+    // the window is created (Undo can delete it even if the create lands late).
     const noRunWindowId = isPause ? randomUUID() : undefined;
-    const snapshot: BeforeSnapshot = {
-      workouts,
-      ...(noRunWindowId ? { noRunWindowId } : {}),
-    };
+    const today = todayInTimeZone(await getUserTimezone(userId));
 
-    // 2. Atomically claim proposed→applied AND store the snapshot.
-    const won = await claimWithSnapshot(userId, actionId, snapshot);
-    if (!won) return { status: "applied", noop: true };
-
-    // 3. Mutate (winner only). On failure the action stays applied with a valid
-    //    snapshot, so the runner can still undo.
-    let adaptations: CoachAdaptation[] = [];
-    if (startDate && endDate) {
-      try {
-        adaptations = await runMutation(
-          userId,
-          action.tool,
-          params,
-          startDate,
-          endDate,
-          reason,
-          noRunWindowId,
-        );
-      } catch {
-        adaptations = [];
-      }
+    let outcome:
+      | { kind: "applied"; adaptations: CoachAdaptation[] }
+      | { kind: "lost" }
+      | null;
+    try {
+      outcome = await withUserLockAndTransaction(
+        userId,
+        { blocking: true },
+        async (client) => {
+          const workouts =
+            startDate && endDate
+              ? await snapshotRangeTx(client, userId, startDate, endDate, today)
+              : [];
+          const snap: BeforeSnapshot = {
+            workouts,
+            ...(noRunWindowId ? { noRunWindowId } : {}),
+          };
+          const won = await claimWithSnapshotInTx(client, userId, actionId, snap);
+          if (!won) return { kind: "lost" as const };
+          const adaptations =
+            startDate && endDate
+              ? await runMutationTx(
+                  client,
+                  userId,
+                  action.tool,
+                  params,
+                  startDate,
+                  endDate,
+                  reason,
+                  noRunWindowId,
+                  today,
+                )
+              : [];
+          return { kind: "applied" as const, adaptations };
+        },
+      );
+    } catch {
+      // The whole tx rolled back — the claim never committed, so the action is
+      // still 'proposed'. Report honestly; the card stays a tappable retry.
+      return { status: "proposed", error: "mutation_failed" };
     }
-    return { status: "applied", adaptations };
+    if (!outcome) return { status: "proposed", error: "mutation_failed" };
+    if (outcome.kind === "lost") {
+      // Another verb won the race — usually a competing accept (→ 'applied'),
+      // but a same-instant dismiss leaves it 'rejected'. Report the real status.
+      const cur = await getCoachAction(userId, actionId);
+      return { status: cur?.status ?? "applied", noop: true };
+    }
+    // Re-sync to Intervals AFTER the tx commits + the lock releases. A pause can
+    // create a no-run window with zero workout conversions — that still changes
+    // which days publishWindow excludes, so republish on the window too.
+    if (outcome.adaptations.length > 0 || noRunWindowId) {
+      await republishUserWindow(userId);
+    }
+    return { status: "applied", adaptations: outcome.adaptations };
   }
 
-  // undo
-  const won = await claim(userId, actionId, "applied", "undone");
-  if (!won) return { status: action.status, noop: true };
-  const snap = (action.beforeSnapshot ?? {}) as BeforeSnapshot;
-  await restoreWorkoutSnapshots(userId, snap.workouts ?? []);
-  if (snap.noRunWindowId) {
-    await deleteNoRunWindow(userId, snap.noRunWindowId);
+  // undo — claim applied→undone AND restore the snapshot in ONE locked tx. A
+  // throw rolls both back, leaving the card 'applied' (still undo-able) rather
+  // than a false "undone".
+  if (action.status !== "applied") {
+    return { status: action.status, noop: true };
   }
+  const snap = (action.beforeSnapshot ?? {}) as BeforeSnapshot;
+  let undo: { kind: "undone"; n: number } | { kind: "lost" } | null;
+  try {
+    undo = await withUserLockAndTransaction(
+      userId,
+      { blocking: true },
+      async (client) => {
+        const won = await claimInTx(client, userId, actionId, "applied", "undone");
+        if (!won) return { kind: "lost" as const };
+        const n = await restoreWorkoutSnapshotsTx(
+          client,
+          userId,
+          snap.workouts ?? [],
+          snap.noRunWindowId,
+        );
+        return { kind: "undone" as const, n };
+      },
+    );
+  } catch {
+    return { status: "applied", error: "mutation_failed" };
+  }
+  if (!undo) return { status: "applied", error: "mutation_failed" };
+  if (undo.kind === "lost") {
+    // A concurrent undo already terminalized the row — report its real status.
+    const cur = await getCoachAction(userId, actionId);
+    return { status: cur?.status ?? "undone", noop: true };
+  }
+  // Republish if workouts were restored OR a no-run window was deleted (the
+  // deletion re-opens those days for publishWindow).
+  if (undo.n > 0 || snap.noRunWindowId) await republishUserWindow(userId);
   return { status: "undone" };
 }

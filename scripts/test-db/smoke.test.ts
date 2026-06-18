@@ -2522,6 +2522,262 @@ test("getRaceCalendarForPlanning — A+B+C block from the DB", async () => {
   assert.equal(cal.conflictingAnchors.length, 0);
 });
 
+// ── Phase 2: coach-action atomicity ────────────────────────────────────────
+// The propose→accept→undo mutators now run inside withUserLockAndTransaction so
+// a partway failure leaves NOTHING behind (no half-applied plan, no orphaned
+// no-run window). These exercise the real primitive + the pause/restore path.
+
+// The transaction primitive: a throw inside the callback rolls back every write
+// done through the client; a clean return commits. createNoRunWindow is the
+// canary — if it ignored the passed client, the throw case would leak a row.
+test("withUserLockAndTransaction: throw rolls back, return commits", async () => {
+  const { pool } = await import("@/lib/db");
+  const { withUserLockAndTransaction } = await import("@/lib/locks");
+  const { createNoRunWindow, deleteNoRunWindow } = await import(
+    "@/lib/dashboard/no-run-windows"
+  );
+  const uid = "p2-tx";
+  await pool.query(`DELETE FROM "user" WHERE id = $1`, [uid]);
+  await pool.query(
+    `INSERT INTO "user" (id, name, email, "emailVerified", "createdAt", "updatedAt")
+     VALUES ($1, 'P2 Tx', $2, true, NOW(), NOW())`,
+    [uid, `${uid}@example.com`],
+  );
+
+  const countWindows = async () => {
+    const r = await pool.query<{ n: number }>(
+      `SELECT COUNT(*)::int AS n FROM no_run_windows WHERE user_id = $1`,
+      [uid],
+    );
+    return r.rows[0].n;
+  };
+
+  // Throw after a write → rolled back.
+  await assert.rejects(
+    withUserLockAndTransaction(uid, { blocking: true }, async (client) => {
+      await createNoRunWindow(
+        uid,
+        { startDate: "2030-01-01", endDate: "2030-01-07", reason: "boom" },
+        client,
+      );
+      throw new Error("boom");
+    }),
+  );
+  assert.equal(await countWindows(), 0, "rolled-back insert must not persist");
+
+  // Clean return → committed.
+  const ret = await withUserLockAndTransaction(
+    uid,
+    { blocking: true },
+    async (client) => {
+      await createNoRunWindow(
+        uid,
+        { id: "p2-w1", startDate: "2030-02-01", endDate: "2030-02-07" },
+        client,
+      );
+      return "ok";
+    },
+  );
+  assert.equal(ret, "ok");
+  assert.equal(await countWindows(), 1, "committed insert must persist");
+
+  // A throw AFTER a delete rolls the delete back too (row survives).
+  await assert.rejects(
+    withUserLockAndTransaction(uid, { blocking: true }, async (client) => {
+      await deleteNoRunWindow(uid, "p2-w1", client);
+      throw new Error("boom");
+    }),
+  );
+  assert.equal(await countWindows(), 1, "rolled-back delete must not persist");
+
+  await pool.query(`DELETE FROM "user" WHERE id = $1`, [uid]);
+});
+
+// The xact-level lock shares Postgres's advisory-lock key space with the
+// session-level withUserLock, so a non-blocking attempt skips its callback while
+// another holder has the lock — the concurrency claim the accept path relies on.
+test("withUserLockAndTransaction: non-blocking yields to a held lock", async () => {
+  const { pool } = await import("@/lib/db");
+  const { withUserLockAndTransaction } = await import("@/lib/locks");
+  const uid = "p2-lock";
+
+  const holder = await pool.connect();
+  try {
+    await holder.query("SELECT pg_advisory_lock(hashtext($1))", [uid]);
+    let ran = false;
+    const result = await withUserLockAndTransaction(
+      uid,
+      { blocking: false },
+      async () => {
+        ran = true;
+        return "ran";
+      },
+    );
+    assert.equal(result, null, "should not acquire a held lock");
+    assert.equal(ran, false, "callback must not run when the lock is held");
+  } finally {
+    await holder.query("SELECT pg_advisory_unlock(hashtext($1))", [uid]);
+    holder.release();
+  }
+});
+
+// The injury pause: rest-days + the no-run window commit together; Undo restores
+// both; and a window-create failure (bad date) rolls the rest-days back too.
+test("pause + restore are atomic (rest-days and no-run window together)", async () => {
+  const { pool } = await import("@/lib/db");
+  const { pausePlanInRange, restoreWorkoutSnapshots, snapshotRange } =
+    await import("@/lib/coach/adapt");
+  const uid = "p2-pause";
+  await pool.query(`DELETE FROM "user" WHERE id = $1`, [uid]);
+  await pool.query(
+    `INSERT INTO "user" (id, name, email, "emailVerified", "createdAt", "updatedAt")
+     VALUES ($1, 'P2 Pause', $2, true, NOW(), NOW())`,
+    [uid, `${uid}@example.com`],
+  );
+  await pool.query(
+    `INSERT INTO training_plans (id, user_id, status, plan_start_date, total_weeks, published_through)
+     VALUES ('p2-plan', $1, 'generated', CURRENT_DATE, 4, CURRENT_DATE + 13)`,
+    [uid],
+  );
+  // Two future quality days, no Intervals event id (so republish makes no network
+  // call). Dates +2/+3 stay inside the window under any ±1d timezone skew.
+  await pool.query(
+    `INSERT INTO training_plan_workouts
+       (id, plan_id, user_id, workout_date, description, intervals_external_id,
+        workout_type, planned_distance_km, planned_duration_min, structure, status, week_number)
+     VALUES
+       ('p2-wo-a', 'p2-plan', $1, CURRENT_DATE + 2, 'Tempo 8k', 'p2-ext-a',
+        'tempo', 8, 45, '[]'::jsonb, 'planned', 1),
+       ('p2-wo-b', 'p2-plan', $1, CURRENT_DATE + 3, 'Long 20k', 'p2-ext-b',
+        'long', 20, 130, '[]'::jsonb, 'planned', 1)`,
+    [uid],
+  );
+
+  const start = "2000-01-01"; // clamps up to today inside the mutator
+  const wideEnd = "2099-01-01"; // clamps down to the window end
+  const typesById = async () => {
+    const r = await pool.query<{ id: string; t: string }>(
+      `SELECT id, workout_type AS t FROM training_plan_workouts WHERE user_id = $1 ORDER BY id`,
+      [uid],
+    );
+    return Object.fromEntries(r.rows.map((x) => [x.id, x.t]));
+  };
+  const windowCount = async (id: string) => {
+    const r = await pool.query<{ n: number }>(
+      `SELECT COUNT(*)::int AS n FROM no_run_windows WHERE user_id = $1 AND id = $2`,
+      [uid, id],
+    );
+    return r.rows[0].n;
+  };
+
+  const before = await snapshotRange(uid, start, wideEnd);
+  assert.equal(before.length, 2, "both future days captured for undo");
+
+  // Pause → both days rest AND the window exists.
+  await pausePlanInRange(uid, start, wideEnd, "knee niggle", "p2-win");
+  const paused = await typesById();
+  assert.equal(paused["p2-wo-a"], "rest");
+  assert.equal(paused["p2-wo-b"], "rest");
+  assert.equal(await windowCount("p2-win"), 1, "no-run window committed with the pause");
+
+  // Undo → both days restored AND the window deleted, in one transaction.
+  await restoreWorkoutSnapshots(uid, before, "p2-win");
+  const restored = await typesById();
+  assert.equal(restored["p2-wo-a"], "tempo");
+  assert.equal(restored["p2-wo-b"], "long");
+  assert.equal(await windowCount("p2-win"), 0, "no-run window removed on undo");
+
+  // A bad window end date makes createNoRunWindow throw mid-transaction → the
+  // rest-day conversions must roll back with it (no half-applied pause).
+  await assert.rejects(
+    pausePlanInRange(uid, start, "not-a-date", "boom", "p2-win2"),
+  );
+  const afterFail = await typesById();
+  assert.equal(afterFail["p2-wo-a"], "tempo", "pause rolled back — still tempo");
+  assert.equal(afterFail["p2-wo-b"], "long", "pause rolled back — still long");
+  assert.equal(await windowCount("p2-win2"), 0, "no window from the failed pause");
+
+  await pool.query(`DELETE FROM "user" WHERE id = $1`, [uid]);
+});
+
+// resolveAction does the claim (proposed→applied) AND the mutation in ONE locked
+// transaction, so a mutation failure rolls the CLAIM back too — the action stays
+// 'proposed' and the runner can retry. A clean accept applies + lets undo revert.
+test("resolveAction accept is atomic with its claim (fail → stays proposed)", async () => {
+  const { pool } = await import("@/lib/db");
+  const { recordCoachAction, getCoachAction } = await import("@/lib/coach/agent");
+  const { resolveAction } = await import("@/lib/coach/action-resolve");
+  const uid = "p2-resolve";
+  await pool.query(`DELETE FROM "user" WHERE id = $1`, [uid]);
+  await pool.query(
+    `INSERT INTO "user" (id, name, email, "emailVerified", "createdAt", "updatedAt")
+     VALUES ($1, 'P2 Resolve', $2, true, NOW(), NOW())`,
+    [uid, `${uid}@example.com`],
+  );
+  await pool.query(
+    `INSERT INTO training_plans (id, user_id, status, plan_start_date, total_weeks, published_through)
+     VALUES ('p2r-plan', $1, 'generated', CURRENT_DATE, 4, CURRENT_DATE + 13)`,
+    [uid],
+  );
+  await pool.query(
+    `INSERT INTO training_plan_workouts
+       (id, plan_id, user_id, workout_date, description, intervals_external_id,
+        workout_type, planned_distance_km, planned_duration_min, structure, status, week_number)
+     VALUES
+       ('p2r-wo', 'p2r-plan', $1, CURRENT_DATE + 2, 'Tempo 8k', 'p2r-ext',
+        'tempo', 8, 45, '[]'::jsonb, 'planned', 1)`,
+    [uid],
+  );
+  const woType = async () => {
+    const r = await pool.query<{ t: string }>(
+      `SELECT workout_type AS t FROM training_plan_workouts WHERE id = 'p2r-wo'`,
+    );
+    return r.rows[0].t;
+  };
+
+  // A proposed pause whose params carry a BAD end date → createNoRunWindow throws
+  // mid-transaction, so the whole accept (claim + rest-conversion + window) rolls
+  // back. The action must remain 'proposed', the workout untouched.
+  const badId = await recordCoachAction(uid, {
+    tool: "ease_or_pause_plan",
+    tier: 2,
+    status: "proposed",
+    reason: "knee",
+    params: { action: "pause", startDate: "2000-01-01", endDate: "not-a-date", reason: "knee" },
+  });
+  const failed = await resolveAction(uid, badId, "accept");
+  assert.equal(failed.status, "proposed");
+  assert.equal(failed.error, "mutation_failed");
+  assert.equal((await getCoachAction(uid, badId))?.status, "proposed", "claim rolled back");
+  assert.equal(await woType(), "tempo", "no half-applied mutation");
+
+  // A clean proposed pause → accept applies (workout becomes rest, action applied).
+  const okId = await recordCoachAction(uid, {
+    tool: "ease_or_pause_plan",
+    tier: 2,
+    status: "proposed",
+    reason: "knee",
+    params: { action: "pause", startDate: "2000-01-01", endDate: "2099-01-01", reason: "knee" },
+  });
+  const ok = await resolveAction(uid, okId, "accept");
+  assert.equal(ok.status, "applied");
+  assert.equal(ok.error, undefined);
+  assert.equal((await getCoachAction(uid, okId))?.status, "applied");
+  assert.equal(await woType(), "rest", "accept applied the pause");
+
+  // Undo reverts the workout AND flips the action to undone.
+  const undone = await resolveAction(uid, okId, "undo");
+  assert.equal(undone.status, "undone");
+  assert.equal((await getCoachAction(uid, okId))?.status, "undone");
+  assert.equal(await woType(), "tempo", "undo restored the workout");
+
+  // Re-accepting an already-resolved action is a no-op.
+  const again = await resolveAction(uid, okId, "accept");
+  assert.equal(again.noop, true);
+
+  await pool.query(`DELETE FROM "user" WHERE id = $1`, [uid]);
+});
+
 // Deleting the user row must wipe ALL of their data via ON DELETE CASCADE — the
 // guarantee behind the account-deletion flow. Runs LAST: it destroys the seed.
 test("account deletion: removing the user row cascades to every table", async () => {

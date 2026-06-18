@@ -252,8 +252,17 @@ export function CoachPanelProvider({
         const data = (await res.json()) as {
           status?: CoachActionStatus;
           adaptations?: Adaptation[];
+          error?: "mutation_failed";
         };
-        patch(data.status ?? optimistic, verb === "accept" ? data.adaptations : undefined);
+        // The mutation rolled back: the server reverted the card to 'proposed'.
+        // Reflect that and tell the runner so they can tap to retry — never leave
+        // a phantom "applied/Undo" for a change that didn't land.
+        if (data.error === "mutation_failed") {
+          patch(data.status ?? "proposed");
+          setError("That didn't go through — tap to try again.");
+        } else {
+          patch(data.status ?? optimistic, verb === "accept" ? data.adaptations : undefined);
+        }
       } catch {
         patch(prior);
       } finally {
