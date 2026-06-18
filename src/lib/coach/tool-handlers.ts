@@ -284,6 +284,8 @@ async function handleSetupTraining(userId: string, args: unknown): Promise<ToolR
       raceDistanceKm: goalType === "race" ? distanceKm : null,
       raceTargetTimeMinutes: asNumber(a.race_target_time_minutes),
       raceDate,
+      startChoice:
+        a.start === "today" || a.start === "next_monday" ? a.start : "tomorrow",
     };
 
     const result = await setupTraining(userId, input);

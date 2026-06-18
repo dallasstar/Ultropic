@@ -84,6 +84,7 @@ export default function OnboardingModal({
   const [elev, setElev] = useState(initial?.elev ?? "");
   const [raceTime, setRaceTime] = useState(initial?.raceTime ?? "");
   const [raceDate, setRaceDate] = useState(initial?.raceDate ?? "");
+  const [start, setStart] = useState<"tomorrow" | "today" | "next_monday">("tomorrow");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
@@ -128,6 +129,7 @@ export default function OnboardingModal({
           weeklyVolumeKm: useDeviceVolume ? null : Number(volume),
           useDevicePace,
           zone2PaceSeconds: useDevicePace ? null : paceToSeconds(pace),
+          start,
           // A race date makes this a race; the SAME distance is the race
           // distance (one source — no second field to contradict it).
           ...(goalType === "race"
@@ -329,6 +331,20 @@ export default function OnboardingModal({
             rows={3}
             value={goalsNote}
           />
+        </label>
+
+        <label className="ob-q">
+          When should training start?
+          <select
+            onChange={(e) =>
+              setStart(e.target.value as "tomorrow" | "today" | "next_monday")
+            }
+            value={start}
+          >
+            <option value="tomorrow">Tomorrow — today’s a free day to settle in</option>
+            <option value="today">Today — I want to start now</option>
+            <option value="next_monday">Next Monday — start with a clean week</option>
+          </select>
         </label>
 
         {error ? <p className="ob-modal-err">{error}</p> : null}

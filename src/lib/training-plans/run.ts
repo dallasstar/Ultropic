@@ -3,6 +3,7 @@ import { startTrial } from "@/lib/billing/store";
 import { getTrainingConfigurationByUserId } from "@/lib/dashboard/user-settings";
 import { syncIntervalsData } from "@/lib/intervals/sync";
 import { withUserLock } from "@/lib/locks";
+import { applyFreeStartDays } from "@/lib/training-plans/free-start";
 import { buildMacroPlan } from "@/lib/training-plans/generate-macro";
 import {
   markTrainingPlanGenerating,
@@ -21,7 +22,13 @@ import { detailWindow, publishWindow } from "@/lib/training-plans/window";
  * preserves completed days. Past calendar entries are never touched.
  * Never throws — failures are recorded on the plan row for the UI.
  */
-export async function runPlanGeneration(userId: string, planId: string) {
+export async function runPlanGeneration(
+  userId: string,
+  planId: string,
+  // When structured training begins. Days before it are FREE days (the runner's
+  // call). Defaults to tomorrow — so the generation day is never a must-do.
+  structuredStartDate?: string,
+) {
   // Serialize with opportunistic roll-forward so they can't both publish.
   await withUserLock(userId, { blocking: true }, async () => {
     try {
@@ -47,6 +54,10 @@ export async function runPlanGeneration(userId: string, planId: string) {
 
       // Detail the next two weeks from the macro targets + recent actuals.
       await detailWindow(userId, planId);
+
+      // Free-start: blank the day(s) before structured training begins (default:
+      // today) to free days, BEFORE the publish below reflects them on the watch.
+      await applyFreeStartDays(userId, structuredStartDate);
     } catch (error) {
       const message =
         error instanceof Error

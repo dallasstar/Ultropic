@@ -47,6 +47,8 @@ export async function POST(request: Request) {
     raceDistanceKm: num(body.raceDistanceKm),
     raceTargetTimeMinutes: num(body.raceTargetTimeMinutes),
     raceDate: typeof body.raceDate === "string" ? body.raceDate : null,
+    startChoice:
+      body.start === "today" || body.start === "next_monday" ? body.start : "tomorrow",
   };
 
   const result = await setupTraining(userId, input);

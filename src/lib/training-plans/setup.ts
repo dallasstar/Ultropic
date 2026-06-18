@@ -7,11 +7,17 @@
 
 import {
   clearSurveyRace,
+  getUserTimezone,
   markOnboardingCompleted,
   setTrainingConfigSurveyFields,
   upsertOnboardingInputs,
   upsertSurveyRace,
 } from "@/lib/dashboard/user-settings";
+import { todayInTimeZone } from "@/lib/time";
+import {
+  resolveStructuredStart,
+  type StartChoice,
+} from "@/lib/training-plans/free-start";
 import { regeneratePlanInBackground } from "@/lib/training-plans/regen";
 
 export type Ambition = "finish" | "finish_strong" | "personal_best";
@@ -48,6 +54,9 @@ export type SetupTrainingInput = {
   raceDistanceKm?: number | null;
   raceTargetTimeMinutes?: number | null;
   raceDate?: string | null;
+  // When structured training begins: 'tomorrow' (default, today is free), 'today',
+  // or 'next_monday' (a clean first week).
+  startChoice?: StartChoice;
 };
 
 export type SetupTrainingResult = { ok: true } | { ok: false; error: string };
@@ -187,10 +196,12 @@ export async function setupTraining(
   }
 
   await markOnboardingCompleted(userId);
-  // Kick off generation. Best-effort: the config is already committed (ok means
-  // "set up"), and the dashboard's empty-state lets them retry if the kick fails.
+  // Kick off generation with the chosen start. Best-effort: the config is already
+  // committed (ok means "set up"), and the dashboard's empty-state lets them retry.
   try {
-    await regeneratePlanInBackground(userId);
+    const today = todayInTimeZone(await getUserTimezone(userId));
+    const structuredStart = resolveStructuredStart(today, input.startChoice);
+    await regeneratePlanInBackground(userId, structuredStart);
   } catch {
     // e.g. called outside a request scope — the plan can still be generated on
     // next dashboard load; don't unwind a completed setup over the kick.

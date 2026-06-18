@@ -10,9 +10,14 @@ import { enqueuePlan } from "@/lib/training-plans/store";
  * race-passed lifecycle path. The enqueue's in-flight guard collapses
  * concurrent triggers to one. Call from a request handler (needs after-context).
  */
-export async function regeneratePlanInBackground(userId: string): Promise<void> {
+export async function regeneratePlanInBackground(
+  userId: string,
+  // When structured training should begin (free days fill the gap before it).
+  // Omitted by regens → defaults to tomorrow (so the generation day is free).
+  structuredStartDate?: string,
+): Promise<void> {
   const { planId, alreadyInFlight } = await enqueuePlan(userId);
   if (!alreadyInFlight) {
-    after(() => runPlanGeneration(userId, planId));
+    after(() => runPlanGeneration(userId, planId, structuredStartDate));
   }
 }

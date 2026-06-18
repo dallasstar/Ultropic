@@ -3414,6 +3414,70 @@ test("update_training tool: partial change merges, preserves the rest", async ()
   await pool.query(`DELETE FROM "user" WHERE id = $1`, [uid]);
 });
 
+// Free start: resolveStructuredStart maps the choice to a date, and the
+// generation guardrail turns the day(s) before structured training into free
+// (rest) days — so a plan built at 10pm never serves a must-do session today.
+test("free-start: start resolution + today becomes a free day", async () => {
+  const { pool } = await import("@/lib/db");
+  const { resolveStructuredStart, applyFreeStartDays } = await import(
+    "@/lib/training-plans/free-start"
+  );
+  const { getUserTimezone } = await import("@/lib/dashboard/user-settings");
+  const { todayInTimeZone, shiftDays } = await import("@/lib/time");
+
+  // Pure resolution.
+  const t = "2026-06-17";
+  assert.equal(resolveStructuredStart(t, "today"), t, "today → today");
+  assert.equal(resolveStructuredStart(t, undefined), "2026-06-18", "default → tomorrow");
+  assert.equal(resolveStructuredStart(t, "tomorrow"), "2026-06-18");
+  const nm = resolveStructuredStart(t, "next_monday");
+  assert.ok(nm > t, "next monday is in the future");
+  assert.equal(new Date(`${nm}T00:00:00.000Z`).getUTCDay(), 1, "next monday lands on a Monday");
+
+  // The guardrail.
+  const uid = "free-start";
+  await pool.query(`DELETE FROM "user" WHERE id = $1`, [uid]);
+  await pool.query(
+    `INSERT INTO "user" (id, name, email, "emailVerified", "createdAt", "updatedAt")
+     VALUES ($1, 'Free', $2, true, NOW(), NOW())`,
+    [uid, `${uid}@example.com`],
+  );
+  await pool.query(
+    `INSERT INTO training_plans (id, user_id, status, plan_start_date, total_weeks, published_through)
+     VALUES ('fs-plan', $1, 'generated', CURRENT_DATE, 4, CURRENT_DATE + 13)`,
+    [uid],
+  );
+  const today = todayInTimeZone(await getUserTimezone(uid));
+  const tomorrow = shiftDays(today, 1);
+  await pool.query(
+    `INSERT INTO training_plan_workouts
+       (id, plan_id, user_id, workout_date, description, intervals_external_id,
+        workout_type, planned_distance_km, structure, status, week_number)
+     VALUES
+       ('fs-today', 'fs-plan', $1, $2::date, 'Long 20k', 'fs-a', 'long', 20, '[]'::jsonb, 'planned', 1),
+       ('fs-tmrw', 'fs-plan', $1, $3::date, 'Tempo 8k', 'fs-b', 'tempo', 8, '[]'::jsonb, 'planned', 1)`,
+    [uid, today, tomorrow],
+  );
+  const typeOf = async (id: string) => {
+    const r = await pool.query<{ t: string }>(
+      `SELECT workout_type AS t FROM training_plan_workouts WHERE id = $1`,
+      [id],
+    );
+    return r.rows[0].t;
+  };
+
+  // Default (tomorrow): today is freed, tomorrow untouched.
+  await applyFreeStartDays(uid);
+  assert.equal(await typeOf("fs-today"), "rest", "today became a free day");
+  assert.equal(await typeOf("fs-tmrw"), "tempo", "tomorrow's session is untouched");
+
+  // A later structured start frees more days.
+  await applyFreeStartDays(uid, shiftDays(today, 2));
+  assert.equal(await typeOf("fs-tmrw"), "rest", "tomorrow also freed when start is +2");
+
+  await pool.query(`DELETE FROM "user" WHERE id = $1`, [uid]);
+});
+
 // The coach can manage the race calendar through chat: add / update (merging
 // onto the current race) / complete / remove, each via the manage_races tool.
 test("manage_races tool: add, update (merge), complete, remove", async () => {
