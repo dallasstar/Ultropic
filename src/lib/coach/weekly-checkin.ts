@@ -16,7 +16,7 @@ import {
 } from "@/lib/dashboard/user-settings";
 import { pool } from "@/lib/db";
 import { withUserLock } from "@/lib/locks";
-import { todayInTimeZone } from "@/lib/time";
+import { startOfLocalDayInUtc, todayInTimeZone } from "@/lib/time";
 
 const CONTACT_QUIET_DAYS = 7; // ≥7d since ANY coach-initiated message
 const COOLDOWN_WEEKLY = 7;
@@ -45,14 +45,17 @@ export async function maybePostWeeklyCheckIn(userId: string): Promise<boolean> {
 
       const tz = await getUserTimezone(userId);
       const today = todayInTimeZone(tz);
+      const dayStart = startOfLocalDayInUtc(tz);
       const now = Date.now();
 
       // GATE 1 — something already spoke to the athlete today → stay quiet.
+      // Bound "today" by the athlete-local day start in UTC, not `today::date`
+      // (which is UTC midnight and leaves an offset-sized hole at day start).
       const todayMsg = await pool.query(
         `SELECT 1 FROM coach_messages
-         WHERE user_id = $1 AND role = 'coach' AND created_at >= $2::date
+         WHERE user_id = $1 AND role = 'coach' AND created_at >= $2
          LIMIT 1`,
-        [userId, today],
+        [userId, dayStart],
       );
       if ((todayMsg.rowCount ?? 0) > 0) return false;
 

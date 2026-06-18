@@ -129,3 +129,67 @@ export async function addCoachMessage(
   );
   return mapRow(result.rows[0]);
 }
+
+/**
+ * Mark every still-unseen coach message for a user as delivered (notified). Call
+ * when the runner is demonstrably looking at the app (a page load) — they have
+ * the messages in-app, so the sweep must NOT also email them. Returns the count.
+ */
+export async function markCoachMessagesSeen(userId: string): Promise<number> {
+  const r = await pool.query(
+    `UPDATE coach_messages SET delivered_at = NOW()
+     WHERE user_id = $1 AND role = 'coach' AND delivered_at IS NULL`,
+    [userId],
+  );
+  return r.rowCount ?? 0;
+}
+
+/** The newest coach message the runner hasn't been notified of yet, if any. */
+export async function getNewestUndeliveredCoachMessage(
+  userId: string,
+): Promise<{ id: string; content: string } | null> {
+  const r = await pool.query<{ id: string; content: string }>(
+    `SELECT id, content FROM coach_messages
+     WHERE user_id = $1 AND role = 'coach' AND delivered_at IS NULL
+     ORDER BY created_at DESC LIMIT 1`,
+    [userId],
+  );
+  return r.rowCount ? r.rows[0] : null;
+}
+
+/**
+ * Atomically CLAIM the newest unseen coach message (stamp delivered_at) and
+ * return it — the single statement closes the race with a concurrent page-load
+ * markCoachMessagesSeen: whichever UPDATE commits first wins the row, the other
+ * sees delivered_at no longer NULL and claims nothing. The sweep uses this so it
+ * never emails a message the runner just saw in-app. Reverted if the send fails.
+ */
+export async function claimNewestUndeliveredCoachMessage(
+  userId: string,
+): Promise<{ id: string; content: string } | null> {
+  const r = await pool.query<{ id: string; content: string }>(
+    `UPDATE coach_messages SET delivered_at = NOW()
+     WHERE id = (
+       SELECT id FROM coach_messages
+       WHERE user_id = $1 AND role = 'coach' AND delivered_at IS NULL
+       ORDER BY created_at DESC LIMIT 1
+     )
+     AND delivered_at IS NULL
+     RETURNING id, content`,
+    [userId],
+  );
+  return r.rowCount ? r.rows[0] : null;
+}
+
+/** Undo a claim (e.g. the email send failed) so the message is retried later. */
+export async function revertCoachMessageDelivery(id: string): Promise<void> {
+  await pool.query(
+    `UPDATE coach_messages SET delivered_at = NULL WHERE id = $1`,
+    [id],
+  );
+}
+
+/** Mark a user's remaining undelivered coach messages delivered (backlog clear). */
+export async function markCoachMessagesDelivered(userId: string): Promise<number> {
+  return markCoachMessagesSeen(userId);
+}

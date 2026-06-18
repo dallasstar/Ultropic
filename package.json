@@ -8,7 +8,8 @@
     "auth:migrate": "npx auth@latest migrate --config src/lib/auth.ts --yes",
     "db:migrate": "node scripts/run-migrations.mjs",
     "test:db": "node scripts/test-db/run.mjs",
-    "send-trial-emails": "tsx scripts/send-trial-emails.ts"
+    "send-trial-emails": "tsx scripts/send-trial-emails.ts",
+    "proactive-sweep": "tsx scripts/proactive-sweep.ts"
   },
   "dependencies": {
     "better-auth": "^1.6.11",

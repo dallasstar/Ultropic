@@ -13,17 +13,21 @@ function button(label: string, href: string): string {
   return `<a href="${href}" style="display:inline-block;background:${NAVY};color:#ffffff;text-decoration:none;font-size:15px;font-weight:500;padding:13px 26px;border-radius:10px;">${label}</a>`;
 }
 
+const DEFAULT_FOOTER =
+  "You're receiving this because you started a free trial of Ultropic, the AI running coach for Southeast Asia.";
+
 function wrap(opts: {
   preview: string;
   heading: string;
   bodyHtml: string;
   ctaLabel: string;
   ctaHref: string;
+  footerHtml?: string;
 }): string {
   return `<!doctype html>
 <html><head><meta charset="utf-8"/><meta name="viewport" content="width=device-width,initial-scale=1"/></head>
 <body style="margin:0;background:${PAGE};font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:${TEXT};">
-  <span style="display:none;max-height:0;overflow:hidden;opacity:0;">${opts.preview}</span>
+  <span style="display:none;max-height:0;overflow:hidden;opacity:0;">${escapeHtml(opts.preview)}</span>
   <div style="max-width:520px;margin:0 auto;padding:24px 16px;">
     <div style="background:linear-gradient(135deg,#14152b 0%,#1f2348 60%,#2a2550 100%);border-radius:16px 16px 0 0;padding:22px 28px;color:#ffffff;font-size:18px;font-weight:500;">
       <span style="display:inline-block;width:22px;height:11px;background:#F4A15D;border-radius:11px 11px 0 0;vertical-align:middle;margin-right:8px;"></span>Ultropic
@@ -34,10 +38,19 @@ function wrap(opts: {
       <div style="margin:24px 0 8px;">${button(opts.ctaLabel, opts.ctaHref)}</div>
     </div>
     <p style="color:${MUTED};font-size:12px;text-align:center;margin:18px 0 0;line-height:1.5;">
-      You're receiving this because you started a free trial of Ultropic, the AI running coach for Southeast Asia.
+      ${opts.footerHtml ?? DEFAULT_FOOTER}
     </p>
   </div>
 </body></html>`;
+}
+
+function escapeHtml(s: string): string {
+  return s
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
 }
 
 function p(text: string): string {
@@ -99,6 +112,35 @@ export function trialEndingEmail(o: {
         p('<strong>SGD 20/month.</strong> Cancel anytime — your plan picks up right where you left off.'),
       ctaLabel: "Subscribe now",
       ctaHref: `${o.appUrl}/dashboard`,
+    }),
+  };
+}
+
+/**
+ * NOTIFICATION-ONLY email: tells the runner a coach message is waiting, shows a
+ * short preview, and links back INTO the app (the in-app chat is the source of
+ * truth — they do not reply by email). Carries a visible unsubscribe link; the
+ * caller also sets the List-Unsubscribe header to the same URL.
+ */
+export function coachNotificationEmail(o: {
+  name: string | null;
+  preview: string;
+  appUrl: string;
+  unsubscribeUrl: string;
+}): Email {
+  const snippet = escapeHtml(o.preview.trim().slice(0, 180));
+  return {
+    subject: "Your coach left you a message",
+    html: wrap({
+      preview: o.preview.trim().slice(0, 90),
+      heading: `${firstName(o.name)}, your coach checked in`,
+      bodyHtml:
+        p("You have a new message waiting in Ultropic:") +
+        `<blockquote style="margin:0 0 12px;padding:12px 16px;border-left:3px solid ${TEAL};background:${PAGE};border-radius:8px;font-size:15px;line-height:1.6;color:${TEXT};">${snippet}${o.preview.length > 180 ? "…" : ""}</blockquote>` +
+        p("Open the app to read it and reply to your coach there."),
+      ctaLabel: "Open the conversation",
+      ctaHref: `${o.appUrl}/coach`,
+      footerHtml: `You're getting this because Ultropic is coaching you. <a href="${o.unsubscribeUrl}" style="color:${MUTED};text-decoration:underline;">Turn off these emails</a>.`,
     }),
   };
 }

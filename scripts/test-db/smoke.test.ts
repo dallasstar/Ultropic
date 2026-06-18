@@ -2796,6 +2796,175 @@ test("resolveAction accept is atomic with its claim (fail → stays proposed)", 
   await pool.query(`DELETE FROM "user" WHERE id = $1`, [uid]);
 });
 
+// ── P1a: proactive email-notify MVP ────────────────────────────────────────
+
+// startOfLocalDayInUtc must land on LOCAL midnight (not UTC midnight) — the bug
+// behind the offer same-day gates leaking by the tz offset.
+test("time: startOfLocalDayInUtc is local midnight; localHourInTimeZone in range", async () => {
+  const { startOfLocalDayInUtc, localHourInTimeZone, todayInTimeZone } =
+    await import("@/lib/time");
+  const hourIn = (d: Date, tz: string) =>
+    Number(
+      new Intl.DateTimeFormat("en-US", { timeZone: tz, hour: "2-digit", hour12: false })
+        .formatToParts(d)
+        .find((p) => p.type === "hour")?.value ?? "99",
+    ) % 24;
+  const dateIn = (d: Date, tz: string) =>
+    new Intl.DateTimeFormat("en-CA", {
+      timeZone: tz,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    }).format(d);
+
+  // No-DST + non-midnight-DST zones land exactly on local midnight.
+  assert.equal(hourIn(startOfLocalDayInUtc("Asia/Singapore"), "Asia/Singapore"), 0);
+  assert.equal(hourIn(startOfLocalDayInUtc("America/New_York"), "America/New_York"), 0);
+  // Invalid zone falls back to Singapore (still a valid local midnight there).
+  assert.equal(hourIn(startOfLocalDayInUtc("Not/AZone"), "Asia/Singapore"), 0);
+
+  // Invariant that holds for EVERY zone every day (incl. fractional offsets and
+  // midnight-DST zones where 00:00 may not exist): the bound is within today's
+  // local calendar day — the same-day lower bound the gates rely on.
+  for (const tz of [
+    "Asia/Singapore",
+    "America/New_York",
+    "Asia/Kolkata",
+    "Asia/Kathmandu",
+    "America/Havana",
+    "America/Santiago",
+    "Pacific/Chatham",
+  ]) {
+    assert.equal(
+      dateIn(startOfLocalDayInUtc(tz), tz),
+      todayInTimeZone(tz),
+      `${tz}: bound lands on today's local date`,
+    );
+  }
+
+  const h = localHourInTimeZone("Asia/Singapore");
+  assert.ok(h >= 0 && h <= 23, "local hour in range");
+});
+
+// The unsubscribe token must round-trip and reject tampering / garbage.
+test("email-token: signs, verifies, rejects tampering", async () => {
+  const { signUnsubToken, verifyUnsubToken } = await import("@/lib/coach/email-token");
+  const token = signUnsubToken("user-xyz-123");
+  assert.equal(verifyUnsubToken(token), "user-xyz-123");
+  assert.equal(verifyUnsubToken(token + "a"), null, "tampered mac rejected");
+  assert.equal(verifyUnsubToken("garbage"), null);
+  assert.equal(verifyUnsubToken(""), null);
+  assert.notEqual(signUnsubToken("a"), signUnsubToken("b"), "distinct users → distinct tokens");
+});
+
+// Delivery bookkeeping: undelivered lookup, mark-seen, the atomic one-per-day
+// email claim, and the unsubscribe pause flag.
+test("delivery: undelivered/seen, daily-cap claim, pause flag", async () => {
+  const { pool } = await import("@/lib/db");
+  const {
+    addCoachMessage,
+    markCoachMessagesSeen,
+    getNewestUndeliveredCoachMessage,
+    claimNewestUndeliveredCoachMessage,
+    revertCoachMessageDelivery,
+  } = await import("@/lib/coach/store");
+  const { setCoachEmailPaused } = await import("@/lib/dashboard/user-settings");
+  const { startOfLocalDayInUtc } = await import("@/lib/time");
+  const uid = "p1a-deliver";
+  await pool.query(`DELETE FROM "user" WHERE id = $1`, [uid]);
+  await pool.query(
+    `INSERT INTO "user" (id, name, email, "emailVerified", "createdAt", "updatedAt")
+     VALUES ($1, 'P1a', $2, true, NOW(), NOW())`,
+    [uid, `${uid}@example.com`],
+  );
+  await pool.query(`INSERT INTO training_configurations (user_id) VALUES ($1)`, [uid]);
+
+  await addCoachMessage(uid, "coach", "first message", null, null);
+  await addCoachMessage(uid, "coach", "second message", null, null);
+  assert.equal(
+    (await getNewestUndeliveredCoachMessage(uid))?.content,
+    "second message",
+    "newest undelivered surfaces",
+  );
+
+  assert.equal(await markCoachMessagesSeen(uid), 2, "marks both seen");
+  assert.equal(await getNewestUndeliveredCoachMessage(uid), null, "nothing undelivered now");
+
+  // Atomic message claim (the race guard vs a concurrent in-app mark-seen): a
+  // fresh message is claimed once; a second claim sees nothing; revert re-exposes.
+  await addCoachMessage(uid, "coach", "third message", null, null);
+  const claimed = await claimNewestUndeliveredCoachMessage(uid);
+  assert.equal(claimed?.content, "third message", "claims the newest unseen");
+  assert.equal(await claimNewestUndeliveredCoachMessage(uid), null, "second claim gets nothing");
+  await revertCoachMessageDelivery(claimed!.id);
+  assert.equal(
+    (await claimNewestUndeliveredCoachMessage(uid))?.content,
+    "third message",
+    "revert re-exposes the message for retry",
+  );
+  await markCoachMessagesSeen(uid); // tidy back to all-delivered
+
+  // Atomic daily-cap claim (exactly what notify runs): first wins, second no-ops.
+  const dayStart = startOfLocalDayInUtc("Asia/Singapore");
+  const claimSql = `UPDATE training_configurations SET last_coach_email_at = NOW()
+     WHERE user_id = $1 AND (last_coach_email_at IS NULL OR last_coach_email_at < $2)`;
+  assert.equal((await pool.query(claimSql, [uid, dayStart])).rowCount, 1, "first claim wins");
+  assert.equal((await pool.query(claimSql, [uid, dayStart])).rowCount, 0, "second same-day claim no-ops");
+
+  await setCoachEmailPaused(uid, true);
+  const paused = await pool.query<{ p: boolean }>(
+    `SELECT coach_email_paused AS p FROM training_configurations WHERE user_id = $1`,
+    [uid],
+  );
+  assert.equal(paused.rows[0].p, true, "pause flag set");
+
+  await pool.query(`DELETE FROM "user" WHERE id = $1`, [uid]);
+});
+
+// The sweep enumerates eligible users (onboarded + config + access) and runs
+// without throwing; with no email configured it sends nothing.
+test("proactive sweep: enumerates eligible users, sends nothing without email", async () => {
+  const { pool } = await import("@/lib/db");
+  const { runProactiveSweep } = await import("@/lib/coach/proactive-sweep");
+  const eligible = "p1a-elig";
+  const expired = "p1a-expired";
+  for (const u of [eligible, expired]) {
+    await pool.query(`DELETE FROM "user" WHERE id = $1`, [u]);
+    await pool.query(
+      `INSERT INTO "user" (id, name, email, "emailVerified", "createdAt", "updatedAt")
+       VALUES ($1, 'Sweep', $2, true, NOW(), NOW())`,
+      [u, `${u}@example.com`],
+    );
+    await pool.query(
+      `INSERT INTO user_profiles (user_id, name, email, timezone, onboarding_completed)
+       VALUES ($1, 'Sweep', $2, 'Asia/Singapore', true)`,
+      [u, `${u}@example.com`],
+    );
+    await pool.query(`INSERT INTO training_configurations (user_id) VALUES ($1)`, [u]);
+  }
+  // Eligible: trialing (access). Expired: trial ended, no subscription (no access).
+  await pool.query(
+    `INSERT INTO user_billing (user_id, subscription_status, trial_ends_at)
+     VALUES ($1, 'none', CURRENT_DATE + 14)`,
+    [eligible],
+  );
+  await pool.query(
+    `INSERT INTO user_billing (user_id, subscription_status, trial_ends_at)
+     VALUES ($1, 'none', CURRENT_DATE - 30)`,
+    [expired],
+  );
+
+  const result = await runProactiveSweep();
+  assert.ok(result.scanned >= 1, "scanned at least the eligible user");
+  assert.ok(result.eligible >= 1, "counted at least one eligible user");
+  assert.equal(result.emailed, 0, "no email configured → nothing sent");
+  assert.equal(result.budgetHit, false, "comfortably within the wall-clock budget");
+
+  for (const u of [eligible, expired]) {
+    await pool.query(`DELETE FROM "user" WHERE id = $1`, [u]);
+  }
+});
+
 // Deleting the user row must wipe ALL of their data via ON DELETE CASCADE — the
 // guarantee behind the account-deletion flow. Runs LAST: it destroys the seed.
 test("account deletion: removing the user row cascades to every table", async () => {

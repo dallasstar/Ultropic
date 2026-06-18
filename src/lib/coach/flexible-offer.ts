@@ -14,7 +14,8 @@ import {
   getUserTimezone,
 } from "@/lib/dashboard/user-settings";
 import { pool } from "@/lib/db";
-import { todayInTimeZone } from "@/lib/time";
+import { withUserLock } from "@/lib/locks";
+import { startOfLocalDayInUtc, todayInTimeZone } from "@/lib/time";
 
 const MISSED_THRESHOLD = 2; // missed sessions in the window
 const MISSED_WINDOW_DAYS = 10;
@@ -142,45 +143,64 @@ export async function maybeOfferFlexibleMode(
   userId: string,
   planMode?: string | null,
 ): Promise<boolean> {
-  try {
-    // Cheap gate first: tz + a single missed-run count. Most loads stop here.
-    const tz = await getUserTimezone(userId);
-    const today = todayInTimeZone(tz);
-    const decision = await shouldOfferFlexible(userId, today);
-    if (!decision.offer) return false;
+  // A non-blocking per-user lock so the hourly sweep and a concurrent page load
+  // can't both pass the gates and double-post (mirrors weekly-checkin/deload).
+  const result = await withUserLock(userId, { blocking: false }, async () => {
+    try {
+      // Cheap gate first: tz + a single missed-run count. Most loads stop here.
+      const tz = await getUserTimezone(userId);
+      const today = todayInTimeZone(tz);
+      const decision = await shouldOfferFlexible(userId, today);
+      if (!decision.offer) return false;
 
-    // Already in flexible mode → nothing to offer. Resolve the mode lazily so
-    // the healthy path above never pays for this fetch.
-    const mode =
-      planMode ??
-      (await getTrainingConfigurationByUserId(userId))?.planMode ??
-      "structured";
-    if (mode === "flexible") return false;
+      // Already in flexible mode → nothing to offer. Resolve the mode lazily so
+      // the healthy path above never pays for this fetch.
+      const mode =
+        planMode ??
+        (await getTrainingConfigurationByUserId(userId))?.planMode ??
+        "structured";
+      if (mode === "flexible") return false;
 
-    // Don't re-offer within the cooldown (idempotent across page loads).
-    const recent = await pool.query(
-      `SELECT 1 FROM coach_actions
-       WHERE user_id = $1 AND tool = 'offer_flexible'
-         AND created_at >= NOW() - ($2 || ' days')::interval
-       LIMIT 1`,
-      [userId, REOFFER_COOLDOWN_DAYS],
-    );
-    if ((recent.rowCount ?? 0) > 0) return false;
+      // Don't stack on another coach-initiated message today — one coach message
+      // per day (bounded by the athlete-local day start, not UTC midnight).
+      const dayStart = startOfLocalDayInUtc(tz);
+      const spokeToday = await pool.query(
+        `SELECT 1 FROM coach_messages
+         WHERE user_id = $1 AND role = 'coach' AND created_at >= $2
+         LIMIT 1`,
+        [userId, dayStart],
+      );
+      if ((spokeToday.rowCount ?? 0) > 0) return false;
 
-    await addCoachMessage(userId, "coach", offerMessage(decision), null, null);
-    await recordCoachAction(userId, {
-      tool: "offer_flexible",
-      tier: 0,
-      status: "proposed",
-      reason: decision.reason,
-      params: {
-        missedCount: decision.missedCount,
-        stressSignals: decision.stressSignals,
-      },
-    });
-    return true;
-  } catch {
-    // Best-effort: never break a page load over a proactive nicety.
-    return false;
-  }
+      // Don't re-offer within the cooldown (idempotent across page loads).
+      const recent = await pool.query(
+        `SELECT 1 FROM coach_actions
+         WHERE user_id = $1 AND tool = 'offer_flexible'
+           AND created_at >= NOW() - ($2 || ' days')::interval
+         LIMIT 1`,
+        [userId, REOFFER_COOLDOWN_DAYS],
+      );
+      if ((recent.rowCount ?? 0) > 0) return false;
+
+      // Record the action BEFORE posting the message: the action drives the
+      // cooldown, so if the message write fails the offer still won't re-fire
+      // (silent miss, never a duplicate).
+      await recordCoachAction(userId, {
+        tool: "offer_flexible",
+        tier: 0,
+        status: "proposed",
+        reason: decision.reason,
+        params: {
+          missedCount: decision.missedCount,
+          stressSignals: decision.stressSignals,
+        },
+      });
+      await addCoachMessage(userId, "coach", offerMessage(decision), null, null);
+      return true;
+    } catch {
+      // Best-effort: never break a page load over a proactive nicety.
+      return false;
+    }
+  });
+  return result ?? false;
 }

@@ -16,7 +16,7 @@ import {
   getUserTimezone,
 } from "@/lib/dashboard/user-settings";
 import { pool } from "@/lib/db";
-import { shiftDays, todayInTimeZone } from "@/lib/time";
+import { shiftDays, startOfLocalDayInUtc, todayInTimeZone } from "@/lib/time";
 import { getPlanWeeks } from "@/lib/training-plans/macro-store";
 import { weeksToRace } from "@/lib/training-plans/views";
 
@@ -103,16 +103,18 @@ export async function maybeOfferDeload(userId: string): Promise<boolean> {
   try {
     const tz = await getUserTimezone(userId);
     const today = todayInTimeZone(tz);
+    const dayStart = startOfLocalDayInUtc(tz);
 
     // Don't stack on another coach-initiated message today (post-run feedback,
     // the flexible-mode offer that runs just before this, a plan milestone) —
     // one coach message per day. A suppressed deload simply waits for the next
     // quiet day (the 14-day cooldown is unaffected since no action was recorded).
+    // Bound by the athlete-local day start in UTC (not `today::date` = UTC midnight).
     const spokeToday = await pool.query(
       `SELECT 1 FROM coach_messages
-       WHERE user_id = $1 AND role = 'coach' AND created_at >= $2::date
+       WHERE user_id = $1 AND role = 'coach' AND created_at >= $2
        LIMIT 1`,
-      [userId, today],
+      [userId, dayStart],
     );
     if ((spokeToday.rowCount ?? 0) > 0) return false;
 

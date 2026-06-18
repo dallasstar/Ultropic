@@ -52,6 +52,29 @@ services:
           name: ultropic-db
           property: connectionString
 
+  # Hourly proactive coach sweep: cheap DB-gated offers + weekly check-in, then
+  # email-notify any unseen message. Self-throttles (per-user one-email-per-local
+  # -day cap + local quiet-hours), so the hourly cadence is safe.
+  - type: cron
+    name: ultropic-proactive-sweep
+    runtime: node
+    region: oregon
+    plan: starter
+    branch: production
+    schedule: "0 * * * *" # top of every hour (UTC)
+    buildCommand: npm ci
+    startCommand: npm run proactive-sweep
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: APP_ENV
+        value: production
+      - fromGroup: ultropic-prod
+      - key: DATABASE_URL
+        fromDatabase:
+          name: ultropic-db
+          property: connectionString
+
   # ------------------------------ Staging --------------------------------
   - type: web
     name: ultropic-staging
@@ -85,6 +108,26 @@ services:
     schedule: "30 0 * * *"
     buildCommand: npm ci
     startCommand: npm run send-trial-emails
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: APP_ENV
+        value: staging
+      - fromGroup: ultropic-staging
+      - key: DATABASE_URL
+        fromDatabase:
+          name: ultropic-staging-db
+          property: connectionString
+
+  - type: cron
+    name: ultropic-staging-proactive-sweep
+    runtime: node
+    region: oregon
+    plan: starter
+    branch: main
+    schedule: "0 * * * *"
+    buildCommand: npm ci
+    startCommand: npm run proactive-sweep
     envVars:
       - key: NODE_ENV
         value: production

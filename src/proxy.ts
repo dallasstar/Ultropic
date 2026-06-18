@@ -8,9 +8,10 @@ import { type NextRequest, NextResponse } from "next/server";
 
 const REALM = "Ultropic Staging";
 
-// Server-to-server callers that can't present Basic Auth must stay reachable.
-// The Stripe webhook is already secured by signature verification.
-const OPEN_PATHS = ["/api/billing/webhook"];
+// Server-to-server callers / email recipients that can't present Basic Auth must
+// stay reachable. The Stripe webhook is secured by signature verification; the
+// unsubscribe route is secured by its HMAC token.
+const OPEN_PATHS = ["/api/billing/webhook", "/api/coach/email/unsubscribe"];
 
 const NOINDEX = "noindex, nofollow";
 

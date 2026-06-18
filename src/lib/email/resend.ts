@@ -26,6 +26,8 @@ export async function sendEmail(params: {
   to: string;
   subject: string;
   html: string;
+  /** Extra SMTP headers, e.g. List-Unsubscribe on notification emails. */
+  headers?: Record<string, string>;
 }): Promise<boolean> {
   if (!isEmailConfigured()) {
     return false;
@@ -36,6 +38,7 @@ export async function sendEmail(params: {
       to: params.to,
       subject: params.subject,
       html: params.html,
+      ...(params.headers ? { headers: params.headers } : {}),
     });
     if (error) {
       console.error("Resend send error", error);

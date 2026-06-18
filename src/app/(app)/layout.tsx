@@ -6,7 +6,7 @@ import { getEntitlement } from "@/lib/billing/entitlement";
 import { maybeOfferDeload } from "@/lib/coach/deload-offer";
 import { maybeOfferFlexibleMode } from "@/lib/coach/flexible-offer";
 import { maybePostWeeklyCheckIn } from "@/lib/coach/weekly-checkin";
-import { getCoachMessages } from "@/lib/coach/store";
+import { getCoachMessages, markCoachMessagesSeen } from "@/lib/coach/store";
 import {
   getUserProfileByUserId,
   recomputeAnchor,
@@ -72,6 +72,10 @@ export default async function AppLayout({
     // LAST: a ≥weekly check-in, but ONLY if nothing above already spoke today
     // (its "no coach message today" gate sees feedback / offer / milestone).
     await maybePostWeeklyCheckIn(session.user.id);
+    // The runner is active in-app right now, so any coach message (incl. one
+    // just posted above) is delivered here — the hourly email sweep then skips
+    // them and only nudges genuinely dormant users.
+    await markCoachMessagesSeen(session.user.id);
   });
 
   return (

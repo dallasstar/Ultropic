@@ -741,6 +741,18 @@ export async function setPlanMode(
   );
 }
 
+/** Mute (or re-enable) notification emails for a user — the one-click unsubscribe. */
+export async function setCoachEmailPaused(
+  userId: string,
+  paused: boolean,
+): Promise<void> {
+  await pool.query(
+    `UPDATE training_configurations SET coach_email_paused = $2, updated_at = NOW()
+     WHERE user_id = $1`,
+    [userId, paused],
+  );
+}
+
 export async function getTrainingConfigurationByUserId(userId: string) {
   const result = await pool.query<TrainingConfigurationRow>(
     `SELECT
