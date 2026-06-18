@@ -22,6 +22,7 @@ export default function DeviceConnectModal({
   onClose,
   alreadyConnected,
   runsSeen,
+  deviceConnected,
   returnPath,
 }: {
   open: boolean;
@@ -30,13 +31,17 @@ export default function DeviceConnectModal({
   // Whether the runner's workouts are actually arriving. undefined = unknown
   // (we don't show a runs verdict). Only meaningful when alreadyConnected.
   runsSeen?: boolean;
+  // Whether the CONNECTED_SERVICE webhook confirmed a watch is linked to
+  // Intervals (even before any run). Lets us reassure rather than nag.
+  deviceConnected?: boolean;
   returnPath: "onboarding" | "settings";
 }) {
   if (!open) return null;
 
-  // Connected but nothing has synced yet → the watch probably isn't linked to
-  // intervals.icu. Nudge gently toward the watch step rather than the sign-up.
+  // Connected to Ultropic but nothing has synced yet. If the webhook confirmed a
+  // watch is linked, reassure; otherwise nudge gently toward the watch step.
   const waitingForRuns = alreadyConnected && runsSeen === false;
+  const watchLinked = waitingForRuns && deviceConnected === true;
 
   const oauthHref = OAUTH_HREFS[returnPath];
 
@@ -110,14 +115,20 @@ export default function DeviceConnectModal({
           </button>
         </div>
         <p className="ob-modal-sub">
-          {waitingForRuns
-            ? "You're connected — let's get your runs coming through."
-            : alreadyConnected
-              ? "You're all set. Switched watches? Here's how to add a new one."
-              : "Three quick steps to sync your runs to Ultropic."}
+          {watchLinked
+            ? "Your watch is connected — your first run will come through automatically."
+            : waitingForRuns
+              ? "You're connected — let's get your runs coming through."
+              : alreadyConnected
+                ? "You're all set. Switched watches? Here's how to add a new one."
+                : "Three quick steps to sync your runs to Ultropic."}
         </p>
 
-        {waitingForRuns ? (
+        {watchLinked ? (
+          <p className="dc-banner">
+            ✓ Your watch is linked to intervals.icu — just go for a run.
+          </p>
+        ) : waitingForRuns ? (
           <p className="dc-banner wait">
             Connected, but no runs yet — make sure your watch is linked below.
           </p>

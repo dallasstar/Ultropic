@@ -1,6 +1,9 @@
 import { after, NextResponse } from "next/server";
 
-import { getUserIdsByAthleteId } from "@/lib/intervals/connections";
+import {
+  getUserIdsByAthleteId,
+  recordDeviceConnected,
+} from "@/lib/intervals/connections";
 import { syncIntervalsData } from "@/lib/intervals/sync";
 import { generatePendingFeedback } from "@/lib/training-plans/feedback";
 import { matchCompletedActivities } from "@/lib/training-plans/match-activities";
@@ -17,12 +20,31 @@ import { matchCompletedActivities } from "@/lib/training-plans/match-activities"
 
 export const dynamic = "force-dynamic";
 
-// The events we act on. ACTIVITY_ANALYZED is "existing activity re-analyzed", so
-// it would just reprocess; ACTIVITY_UPLOADED is the new-run trigger.
-const TRIGGER_TYPES = new Set(["ACTIVITY_UPLOADED"]);
-
 type WebhookEvent = { athlete_id?: string | number; type?: string };
 type WebhookBody = { secret?: string; events?: WebhookEvent[] };
+
+/** Distinct athlete ids in `body` with an event of `type`. */
+function athleteIdsForType(body: WebhookBody, type: string): string[] {
+  const ids = new Set<string>();
+  for (const e of body.events ?? []) {
+    if (e?.type === type && e.athlete_id != null) {
+      ids.add(String(e.athlete_id));
+    }
+  }
+  return [...ids];
+}
+
+// A new run → refresh the runner (sync → match → judge for feedback). The
+// other types are ignored (ACTIVITY_ANALYZED is just a re-analysis).
+export function triggerAthleteIds(body: WebhookBody): string[] {
+  return athleteIdsForType(body, "ACTIVITY_UPLOADED");
+}
+
+// Athlete linked a watch to Intervals → record it so the UI can show "connected,
+// waiting for your first run" before any activity has arrived.
+export function connectedServiceAthleteIds(body: WebhookBody): string[] {
+  return athleteIdsForType(body, "CONNECTED_SERVICE");
+}
 
 function isAuthorized(req: Request, body: WebhookBody): boolean {
   const secret = process.env.INTERVALS_WEBHOOK_SECRET;
@@ -37,32 +59,31 @@ function isAuthorized(req: Request, body: WebhookBody): boolean {
   return true;
 }
 
-/** The distinct athlete ids that have a triggering event in this payload. */
-export function triggerAthleteIds(body: WebhookBody): string[] {
-  const ids = new Set<string>();
-  for (const e of body.events ?? []) {
-    if (e?.type && TRIGGER_TYPES.has(e.type) && e.athlete_id != null) {
-      ids.add(String(e.athlete_id));
-    }
-  }
-  return [...ids];
-}
-
 export async function POST(req: Request): Promise<NextResponse> {
   const body = (await req.json().catch(() => null)) as WebhookBody | null;
   if (!body || !isAuthorized(req, body)) {
     return NextResponse.json({ ok: false }, { status: 401 });
   }
 
-  const athleteIds = triggerAthleteIds(body);
-  if (athleteIds.length > 0) {
-    // Do the slow work (Intervals fetch + LLM feedback) AFTER acking, so Intervals
-    // gets a fast 2xx and doesn't retry. Best-effort + idempotent: syncIntervalsData
-    // is forced (the webhook means there's fresh data), matchCompletedActivities is
-    // a no-op for already-matched runs, and generatePendingFeedback judges each run
-    // exactly once (feedback_considered_at), so a duplicate delivery is harmless.
+  const uploads = triggerAthleteIds(body);
+  const connects = connectedServiceAthleteIds(body);
+
+  if (uploads.length > 0 || connects.length > 0) {
+    // Do everything AFTER acking, so Intervals gets a fast 2xx and doesn't retry.
     after(async () => {
-      for (const athleteId of athleteIds) {
+      // CONNECTED_SERVICE: cheap — just stamp that a watch is now linked.
+      for (const athleteId of connects) {
+        const userIds = await getUserIdsByAthleteId(athleteId).catch(() => []);
+        for (const userId of userIds) {
+          await recordDeviceConnected(userId).catch(() => {});
+        }
+      }
+      // ACTIVITY_UPLOADED: refresh the runner. Best-effort + idempotent —
+      // syncIntervalsData is forced (the webhook means there's fresh data),
+      // matchCompletedActivities no-ops on already-matched runs, and
+      // generatePendingFeedback judges each run once (feedback_considered_at), so
+      // a duplicate delivery is harmless.
+      for (const athleteId of uploads) {
         const userIds = await getUserIdsByAthleteId(athleteId).catch(() => []);
         for (const userId of userIds) {
           try {

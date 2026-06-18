@@ -195,6 +195,13 @@ export default function DashboardClient({
   // Are the runner's workouts actually arriving? (server snapshot; refreshed by
   // "Check for runs"). Drives the friendly connected / waiting-for-runs states.
   const runsSeen = watchStatus.linked && watchStatus.runsSeen === true;
+  // Did the CONNECTED_SERVICE webhook confirm a watch is linked to Intervals?
+  // Only meaningful while waiting for the first run — it lets us reassure
+  // ("connected, waiting") instead of nudging them to re-check their watch.
+  const deviceConnected =
+    watchStatus.linked && watchStatus.runsSeen === false
+      ? watchStatus.deviceConnected
+      : false;
   const [connectionMessage, setConnectionMessage] = useState(
     initialConnectionMessage,
   );
@@ -430,7 +437,9 @@ export default function DashboardClient({
             ? "Not connected"
             : runsSeen
               ? "Connected"
-              : "Connected — waiting for your first run"}
+              : deviceConnected
+                ? "Connected — waiting for your first run"
+                : "Waiting for your first run"}
         </p>
 
         {connection.linked && runsSeen && watchStatus.linked && watchStatus.runsSeen ? (
@@ -444,9 +453,9 @@ export default function DashboardClient({
         {connection.linked && !runsSeen ? (
           <div className="conn-flow wait">
             <p>
-              We haven’t seen any runs come in yet. They’ll appear here
-              automatically after your next run. If you’ve already run,
-              double-check your watch is set up to send your runs.
+              {deviceConnected
+                ? "✓ Your watch is connected to intervals.icu. Your runs will appear here automatically after your next one — nothing else to do."
+                : "We haven’t seen any runs come in yet. They’ll appear here automatically after your next run. If you’ve already run, double-check your watch is set up to send your runs."}
             </p>
             <div className="conn-flow-actions">
               <button
@@ -722,6 +731,7 @@ export default function DashboardClient({
           onClose={() => setDeviceModalOpen(false)}
           alreadyConnected={connection.linked}
           runsSeen={connection.linked ? runsSeen : undefined}
+          deviceConnected={deviceConnected}
           returnPath="settings"
         />
       ) : null}

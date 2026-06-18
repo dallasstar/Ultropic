@@ -15,6 +15,9 @@ export type IntervalsConnection = {
   expiresAt: Date;
   createdAt: Date;
   updatedAt: Date;
+  // When we last saw a CONNECTED_SERVICE webhook for this athlete — i.e. they
+  // linked a watch to Intervals. null until that fires (pre-webhook connections).
+  deviceConnectedAt: Date | null;
 };
 
 type ConnectionRow = {
@@ -27,7 +30,11 @@ type ConnectionRow = {
   expires_at: Date;
   created_at: Date;
   updated_at: Date;
+  device_connected_at: Date | null;
 };
+
+const CONNECTION_COLUMNS = `user_id, athlete_id, access_token, refresh_token,
+  token_type, scope, expires_at, created_at, updated_at, device_connected_at`;
 
 function mapRow(row: ConnectionRow): IntervalsConnection {
   return {
@@ -40,12 +47,13 @@ function mapRow(row: ConnectionRow): IntervalsConnection {
     expiresAt: row.expires_at,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
+    deviceConnectedAt: row.device_connected_at,
   };
 }
 
 export async function getConnectionByUserId(userId: string) {
   const result = await pool.query<ConnectionRow>(
-    `SELECT user_id, athlete_id, access_token, refresh_token, token_type, scope, expires_at, created_at, updated_at
+    `SELECT ${CONNECTION_COLUMNS}
      FROM intervals_connections
      WHERE user_id = $1`,
     [userId],
@@ -71,6 +79,16 @@ export async function getUserIdsByAthleteId(athleteId: string): Promise<string[]
   return result.rows.map((r) => r.user_id);
 }
 
+/** Stamp that the runner linked a watch to Intervals (CONNECTED_SERVICE webhook). */
+export async function recordDeviceConnected(userId: string): Promise<void> {
+  await pool.query(
+    `UPDATE intervals_connections
+     SET device_connected_at = NOW(), updated_at = NOW()
+     WHERE user_id = $1`,
+    [userId],
+  );
+}
+
 export async function upsertConnection(
   userId: string,
   athleteId: string,
@@ -89,7 +107,7 @@ export async function upsertConnection(
        scope = EXCLUDED.scope,
        expires_at = EXCLUDED.expires_at,
        updated_at = NOW()
-     RETURNING user_id, athlete_id, access_token, refresh_token, token_type, scope, expires_at, created_at, updated_at`,
+     RETURNING ${CONNECTION_COLUMNS}`,
     [
       userId,
       athleteId,
@@ -161,20 +179,21 @@ export function toPublicConnection(connection: IntervalsConnection | null) {
  * "Are the runner's workouts actually coming through?" — the friendly signal we
  * surface instead of a bare connected/not-connected.
  *
- * The intervals.icu API exposes NO way to query whether a COROS/Garmin watch is
- * linked to the athlete's account (the connected-services list lives only in
- * intervals.icu's own settings UI). So we infer the only thing that actually
- * matters: activities arriving. Any synced activity ⇒ the
- * watch→intervals.icu→Ultropic pipeline works end to end. `deviceName` (pulled
- * from the activity's FIT metadata, e.g. "COROS PACE 2") is a bonus confidence
- * cue, never the gate.
+ * The intervals.icu API exposes NO way to QUERY whether a COROS/Garmin watch is
+ * linked, but the CONNECTED_SERVICE webhook PUSHES that event (stamped as
+ * deviceConnectedAt). So before any run we can now say "watch connected, waiting
+ * for your first run" (deviceConnected) instead of a vague "are runs coming
+ * through?". Once activities arrive that's the end-to-end proof anyway, and
+ * `deviceName` (from the activity's FIT metadata, e.g. "COROS PACE 2") is a bonus
+ * cue. deviceConnected only covers links made AFTER we subscribed to the webhook;
+ * older connections fall back to activity inference (deviceConnected=false).
  *
  * Reads our own mirror table (cheap, indexed) — callers wanting a fresh answer
  * (e.g. right after connecting) should sync first.
  */
 export type WatchStatus =
   | { linked: false }
-  | { linked: true; runsSeen: false }
+  | { linked: true; runsSeen: false; deviceConnected: boolean }
   | {
       linked: true;
       runsSeen: true;
@@ -210,7 +229,11 @@ export async function getWatchStatus(userId: string): Promise<WatchStatus> {
 
   const row = result.rows[0];
   if (!row || !row.last_date) {
-    return { linked: true, runsSeen: false };
+    return {
+      linked: true,
+      runsSeen: false,
+      deviceConnected: connection.deviceConnectedAt != null,
+    };
   }
   return {
     linked: true,

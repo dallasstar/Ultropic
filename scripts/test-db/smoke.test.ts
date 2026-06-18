@@ -929,8 +929,8 @@ test("getWatchStatus — linked + runs flowing / linked + no runs / not linked",
     const waiting = await getWatchStatus("watch-empty");
     assert.deepEqual(
       waiting,
-      { linked: true, runsSeen: false },
-      "linked but no activities → runsSeen:false",
+      { linked: true, runsSeen: false, deviceConnected: false },
+      "linked but no activities → runsSeen:false, no device signal yet",
     );
   } finally {
     await pool.query(`DELETE FROM "user" WHERE id = 'watch-empty'`);
@@ -2971,8 +2971,9 @@ test("proactive sweep: enumerates eligible users, sends nothing without email", 
 // on ACTIVITY_UPLOADED events.
 test("intervals webhook: athlete-id reverse lookup + trigger extraction", async () => {
   const { pool } = await import("@/lib/db");
-  const { getUserIdsByAthleteId } = await import("@/lib/intervals/connections");
-  const { triggerAthleteIds } = await import(
+  const { getUserIdsByAthleteId, getWatchStatus, recordDeviceConnected } =
+    await import("@/lib/intervals/connections");
+  const { triggerAthleteIds, connectedServiceAthleteIds } = await import(
     "@/app/api/integrations/intervals/webhook/route"
   );
   const uid = "iw-user";
@@ -3004,6 +3005,30 @@ test("intervals webhook: athlete-id reverse lookup + trigger extraction", async 
     ],
   });
   assert.deepEqual(ids.sort(), ["42", "i98765"], "deduped upload-event athletes only");
+
+  const connectIds = connectedServiceAthleteIds({
+    events: [
+      { athlete_id: "i98765", type: "CONNECTED_SERVICE" },
+      { athlete_id: "i98765", type: "ACTIVITY_UPLOADED" },
+    ],
+  });
+  assert.deepEqual(connectIds, ["i98765"], "CONNECTED_SERVICE athletes extracted");
+
+  // Watch status: linked + no runs + no device signal → waiting, deviceConnected
+  // false. After a CONNECTED_SERVICE → deviceConnected true (the new reassuring
+  // "connected, waiting for your first run" state) without any activity.
+  const before = await getWatchStatus(uid);
+  assert.deepEqual(
+    before,
+    { linked: true, runsSeen: false, deviceConnected: false },
+    "no runs, no device signal yet",
+  );
+  await recordDeviceConnected(uid);
+  assert.deepEqual(
+    await getWatchStatus(uid),
+    { linked: true, runsSeen: false, deviceConnected: true },
+    "CONNECTED_SERVICE confirms the watch before any run",
+  );
 
   await pool.query(`DELETE FROM "user" WHERE id = $1`, [uid]);
 });
