@@ -12,7 +12,12 @@ import {
 } from "@/lib/intervals/connections";
 import { getSyncState, syncIntervalsData } from "@/lib/intervals/sync";
 import { requireSession } from "@/lib/session";
+import {
+  resolveStructuredStart,
+  type StartChoice,
+} from "@/lib/training-plans/free-start";
 import { getLatestTrainingPlanByUserId } from "@/lib/training-plans/store";
+import { shiftDays, todayInTimeZone } from "@/lib/time";
 
 import DashboardClient, {
   type PlanStatusView,
@@ -53,6 +58,18 @@ function formatPaceSeconds(s: number | null | undefined) {
 // free-text note was given; treat that as empty so the notes box shows clean.
 function isPlaceholderGoals(s: string | null | undefined) {
   return s != null && /^\d+(\.\d+)? km race$/.test(s.trim());
+}
+
+function startChoiceForPlan(
+  today: string,
+  structuredStartDate: string | null | undefined,
+): StartChoice {
+  if (!structuredStartDate || structuredStartDate <= today) return "today";
+  if (structuredStartDate === shiftDays(today, 1)) return "tomorrow";
+  if (structuredStartDate === resolveStructuredStart(today, "next_monday")) {
+    return "next_monday";
+  }
+  return "tomorrow";
 }
 
 function getConnectionMessage(params: { success?: string; error?: string }) {
@@ -140,6 +157,10 @@ export default async function DashboardPage({
     raceDistance: training?.targetDistance?.toString() ?? "",
     raceTime: formatRaceTime(training?.targetRaceTimeMinutes),
     raceDate: training?.raceDate ?? "",
+    start: startChoiceForPlan(
+      todayInTimeZone(profile?.timezone),
+      plan?.plan.structuredStartDate,
+    ),
   };
 
   const initialPlan: PlanStatusView = plan

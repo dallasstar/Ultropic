@@ -11,7 +11,9 @@ import {
 import { getConnectionByUserId } from "@/lib/intervals/connections";
 import { withUserLock } from "@/lib/locks";
 import { todayInTimeZone } from "@/lib/time";
+import { freeStartWorkout } from "@/lib/training-plans/free-start";
 import { generateWindowWorkouts } from "@/lib/training-plans/generate";
+import { resolveEffectiveStructuredStart } from "@/lib/training-plans/generate-macro";
 import { buildAthleteHistorySummary } from "@/lib/training-plans/history-summary";
 import { isVertGoal } from "@/lib/training-plans/methodology";
 import {
@@ -22,6 +24,7 @@ import {
 import {
   getPublishedBeyond,
   getWorkoutsInRange,
+  getTrainingPlanById,
   markWindowPublished,
   replaceWindowWorkouts,
   unpublishWorkouts,
@@ -40,6 +43,14 @@ function addDays(date: string, days: number) {
   const d = parseUTC(date);
   d.setUTCDate(d.getUTCDate() + days);
   return d.toISOString().slice(0, 10);
+}
+
+function daySpanInclusive(start: string, end: string) {
+  return (
+    Math.round(
+      (parseUTC(end).getTime() - parseUTC(start).getTime()) / 86_400_000,
+    ) + 1
+  );
 }
 
 function weeksOverlapping(weeks: PlanWeek[], start: string, end: string) {
@@ -72,9 +83,14 @@ function macroContext(weeks: PlanWeek[], isVert: boolean): string | null {
 function weekByDate(
   weeks: PlanWeek[],
   dates: string[],
+  structuredStart: string,
 ): Record<string, number | null> {
   const map: Record<string, number | null> = {};
   for (const date of dates) {
+    if (date < structuredStart) {
+      map[date] = null;
+      continue;
+    }
     const week = weeks.find((w) => date >= w.startDate && date <= addDays(w.startDate, 6));
     map[date] = week ? week.weekNumber : null;
   }
@@ -85,7 +101,11 @@ function weekByDate(
  * Generate (or re-detail) the daily workouts for the rolling window, guided by
  * the macro week targets + recent actuals. Non-destructive to completed days.
  */
-export async function detailWindow(userId: string, planId: string) {
+export async function detailWindow(
+  userId: string,
+  planId: string,
+  structuredStartDate?: string,
+) {
   const training = await getTrainingConfigurationByUserId(userId);
   if (!training) {
     throw new Error("Training configuration is missing.");
@@ -93,48 +113,61 @@ export async function detailWindow(userId: string, planId: string) {
 
   const start = todayInTimeZone(await getUserTimezone(userId));
   const end = addDays(start, WINDOW_DAYS - 1);
+  let structuredStart = structuredStartDate;
+  if (!structuredStart) {
+    const plan = await getTrainingPlanById(planId, userId);
+    structuredStart = plan?.structuredStartDate ?? undefined;
+  }
+  structuredStart = resolveEffectiveStructuredStart(start, structuredStart);
+  const detailStart = structuredStart;
+  const detailDays = detailStart <= end ? daySpanInclusive(detailStart, end) : 0;
   const [weeks, history, races] = await Promise.all([
     getPlanWeeks(userId),
     buildAthleteHistorySummary(userId),
     getRacesInRange(userId, start, end),
   ]);
-  const overlapping = weeksOverlapping(weeks, start, end);
-  // The phase of the macro week that contains today, so the window detailer
+  const overlapping = detailDays > 0 ? weeksOverlapping(weeks, detailStart, end) : [];
+  // The phase of the first structured macro week in the window, so the detailer
   // picks phase-appropriate key sessions (e.g. taper → a single sharpener).
   const currentWeek = weeks.find(
-    (w) => start >= w.startDate && start <= addDays(w.startDate, 6),
+    (w) => detailStart >= w.startDate && detailStart <= addDays(w.startDate, 6),
   );
 
-  const generated = await generateWindowWorkouts({
-    userId,
-    training,
-    startDate: start,
-    days: WINDOW_DAYS,
-    macroContext: macroContext(overlapping, isVertGoal(training)),
-    historySummary: history,
-    phaseHint: currentWeek?.phase ?? null,
-    races,
-    // Phase 7: race countdown + this week's macro targets, for course-simulation
-    // framing + the long-run vert floor (the vert ramp still owns the numbers).
-    weeksToRace: weeksToRace(training.raceDate, start),
-    macroWeek: currentWeek
-      ? {
-          targetElevationGainM: currentWeek.targetElevationGainM,
-          targetKm: currentWeek.targetKm,
-          longRunKm: currentWeek.longRunKm,
-          phase: currentWeek.phase,
-        }
-      : null,
-  });
-
   const dates = Array.from({ length: WINDOW_DAYS }, (_, i) => addDays(start, i));
+  const freeWorkouts = dates
+    .filter((date) => date < structuredStart)
+    .map((date) => freeStartWorkout(date, start, structuredStart));
+  const generated =
+    detailDays > 0
+      ? await generateWindowWorkouts({
+          userId,
+          training,
+          startDate: detailStart,
+          days: detailDays,
+          macroContext: macroContext(overlapping, isVertGoal(training)),
+          historySummary: history,
+          phaseHint: currentWeek?.phase ?? null,
+          races: races.filter((r) => r.raceDate >= detailStart),
+          // Phase 7: race countdown + this week's macro targets, for course-simulation
+          // framing + the long-run vert floor (the vert ramp still owns the numbers).
+          weeksToRace: weeksToRace(training.raceDate, detailStart),
+          macroWeek: currentWeek
+            ? {
+                targetElevationGainM: currentWeek.targetElevationGainM,
+                targetKm: currentWeek.targetKm,
+                longRunKm: currentWeek.longRunKm,
+                phase: currentWeek.phase,
+              }
+            : null,
+        })
+      : { workouts: [] };
   await replaceWindowWorkouts({
     planId,
     userId,
     windowStart: start,
     windowEnd: end,
-    workouts: generated.workouts,
-    weekByDate: weekByDate(weeks, dates),
+    workouts: [...freeWorkouts, ...generated.workouts],
+    weekByDate: weekByDate(weeks, dates, structuredStart),
   });
 }
 

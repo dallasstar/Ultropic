@@ -19,6 +19,7 @@ import {
   createRace,
   deleteRace,
   getRaceById,
+  getTrainingConfigurationByUserId,
   getUserTimezone,
   setCheckInFrequency,
   setCoachEmailPaused,
@@ -29,6 +30,10 @@ import {
 } from "@/lib/dashboard/user-settings";
 import { logManualRun } from "@/lib/runs/manual";
 import { todayInTimeZone, shiftDays } from "@/lib/time";
+import {
+  resolveStructuredStart,
+  type StartChoice,
+} from "@/lib/training-plans/free-start";
 import { regeneratePlanInBackground } from "@/lib/training-plans/regen";
 import { getWorkoutByDate } from "@/lib/training-plans/store";
 import {
@@ -444,6 +449,10 @@ async function handleUpdateTraining(userId: string, args: unknown): Promise<Tool
     const vol = inRange(asNumber(a.weekly_volume_km), 0, 250);
     const elev = inRange(asNumber(a.elevation_gain_m), 0, 30000);
     const time = inRange(asNumber(a.target_time_minutes), 1, 100000);
+    const startChoice: StartChoice | null =
+      a.start === "today" || a.start === "tomorrow" || a.start === "next_monday"
+        ? a.start
+        : null;
 
     const partial = {
       availableDays: days && days.length > 0 ? days : null,
@@ -454,13 +463,16 @@ async function handleUpdateTraining(userId: string, args: unknown): Promise<Tool
       priorityRaceDistanceKm: dist,
       weeklyVolumeKm: vol,
     };
-    if (Object.values(partial).every((v) => v == null)) {
+    if (Object.values(partial).every((v) => v == null) && startChoice == null) {
       return {
         output:
-          "Ask the runner what they'd like to change — their training days, goal distance, how hard they're going for it, a target time, terrain, or current weekly mileage.",
+          "Ask the runner what they'd like to change — their training days, goal distance, how hard they're going for it, a target time, terrain, start date, or current weekly mileage.",
       };
     }
-    const updated = await updateTrainingPreferences(userId, partial);
+    const updated =
+      Object.values(partial).every((v) => v == null)
+        ? await getTrainingConfigurationByUserId(userId)
+        : await updateTrainingPreferences(userId, partial);
     if (!updated) {
       return {
         output:
@@ -469,7 +481,13 @@ async function handleUpdateTraining(userId: string, args: unknown): Promise<Tool
     }
     // Any of these reshapes the plan; regen best-effort (the change is committed).
     try {
-      await regeneratePlanInBackground(userId);
+      const structuredStartDate = startChoice
+        ? resolveStructuredStart(
+            todayInTimeZone(await getUserTimezone(userId)),
+            startChoice,
+          )
+        : undefined;
+      await regeneratePlanInBackground(userId, { structuredStartDate });
     } catch {
       // no request scope / in-flight — regenerates on next dashboard load.
     }

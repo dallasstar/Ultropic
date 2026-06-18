@@ -12,12 +12,10 @@ import { enqueuePlan } from "@/lib/training-plans/store";
  */
 export async function regeneratePlanInBackground(
   userId: string,
-  // When structured training should begin (free days fill the gap before it).
-  // Omitted by regens → defaults to tomorrow (so the generation day is free).
-  structuredStartDate?: string,
+  opts: { structuredStartDate?: string } = {},
 ): Promise<void> {
-  const { planId, alreadyInFlight } = await enqueuePlan(userId);
+  const { planId, alreadyInFlight } = await enqueuePlan(userId, opts);
   if (!alreadyInFlight) {
-    after(() => runPlanGeneration(userId, planId, structuredStartDate));
+    after(() => runPlanGeneration(userId, planId));
   }
 }

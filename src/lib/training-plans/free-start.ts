@@ -12,6 +12,7 @@ import { shiftDays, todayInTimeZone } from "@/lib/time";
 import {
   getWorkoutsInRange,
   overwriteWorkoutPrescription,
+  type GeneratedWorkout,
   type WorkoutPrescriptionFields,
 } from "@/lib/training-plans/store";
 
@@ -33,7 +34,7 @@ export function resolveStructuredStart(
   return shiftDays(today, 1); // "tomorrow" — the default
 }
 
-function startLabel(today: string, structuredStart: string): string {
+export function startLabel(today: string, structuredStart: string): string {
   if (structuredStart === shiftDays(today, 1)) return "tomorrow";
   return new Intl.DateTimeFormat("en", {
     weekday: "long",
@@ -53,6 +54,27 @@ function freeDayPrescription(label: string): WorkoutPrescriptionFields {
     targetElevationGainM: null,
     structure: [],
     coachRationale: "Free start day — the runner's choice; structured training begins on the chosen start date.",
+  };
+}
+
+export function freeStartWorkout(
+  date: string,
+  today: string,
+  structuredStart: string,
+): GeneratedWorkout {
+  const p = freeDayPrescription(startLabel(today, structuredStart));
+  return {
+    date,
+    description: p.description,
+    workoutType: p.workoutType ?? "rest",
+    plannedDistanceKm: p.plannedDistanceKm,
+    plannedDurationMin: p.plannedDurationMin,
+    targetPaceMinSPerKm: p.targetPaceMinSPerKm,
+    targetPaceMaxSPerKm: p.targetPaceMaxSPerKm,
+    targetHrZone: p.targetHrZone,
+    targetElevationGainM: p.targetElevationGainM,
+    structure: p.structure,
+    coachRationale: p.coachRationale,
   };
 }
 

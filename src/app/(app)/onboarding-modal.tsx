@@ -8,6 +8,7 @@ import { PRIORITY_DISTANCE_OPTIONS as DISTANCES } from "@/lib/training-plans/dis
 const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 type Ambition = "finish" | "finish_strong" | "personal_best";
 type Surface = "" | "technical_trail" | "runnable_trail" | "pavement";
+type StartChoice = "tomorrow" | "today" | "next_monday";
 
 function paceToSeconds(mmss: string): number | null {
   const m = mmss.trim().match(/^(\d{1,2}):([0-5]\d)$/);
@@ -31,6 +32,7 @@ export type OnboardingInitial = {
   raceDistance: string;
   raceTime: string;
   raceDate: string;
+  start?: StartChoice;
 };
 
 // Seed the single distance control. A re-opened survey uses the race distance if
@@ -84,7 +86,7 @@ export default function OnboardingModal({
   const [elev, setElev] = useState(initial?.elev ?? "");
   const [raceTime, setRaceTime] = useState(initial?.raceTime ?? "");
   const [raceDate, setRaceDate] = useState(initial?.raceDate ?? "");
-  const [start, setStart] = useState<"tomorrow" | "today" | "next_monday">("tomorrow");
+  const [start, setStart] = useState<StartChoice>(initial?.start ?? "tomorrow");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
@@ -337,7 +339,7 @@ export default function OnboardingModal({
           When should training start?
           <select
             onChange={(e) =>
-              setStart(e.target.value as "tomorrow" | "today" | "next_monday")
+              setStart(e.target.value as StartChoice)
             }
             value={start}
           >

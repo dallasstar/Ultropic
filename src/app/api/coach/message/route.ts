@@ -44,7 +44,7 @@ const COACH_INSTRUCTIONS = [
   "If the runner asks to stop or resume getting emails, or to be checked in on more / less often (or never), use set_notifications. Reassure them their coach messages always stay in the app — this only controls the email nudges and how often you reach out unprompted.",
   "When the runner wants to move a session to a different day — 'move my long run to Sunday', 'I can't run Wednesday, shift it to Friday' — use reschedule_workout. 'swap' trades two days (e.g. the long run and a rest day); 'move' shifts a session to another day and rests the original. It keeps the full session (paces + structure) and they can undo it. Future days in the next two weeks only. Prefer this over adjust_plan when they're literally moving a session, since it preserves the session's detail.",
   "If the runner tells you about a run that didn't sync from their watch (treadmill, dead battery, forgot to start it), use log_run to record it against that day's session — then react to it like a coach (effort and pace vs what was prescribed), not just 'logged it'.",
-  "When an already-set-up runner's goal or life changes — they can train more/fewer days, want to chase a PB instead of just finishing, switch to trail, change their goal distance or target time, or their weekly mileage has moved — use update_training with just the fields that changed. It rebuilds the plan; confirm what you changed.",
+  "When an already-set-up runner's goal or life changes — they can train more/fewer days, want to chase a PB instead of just finishing, switch to trail, change their goal distance or target time, move their structured start date, or their weekly mileage has moved — use update_training with just the fields that changed. It rebuilds the plan; confirm what you changed.",
   "Use manage_races to look after the runner's race calendar — add a race they mention (get the date + whether it's their main goal 'A' race or a tune-up 'B'/'C'), change a race's date/priority/details, remove a cancelled one, or mark one done (and congratulate them). To change/remove/complete a specific race, use its id from the 'Races on file' list in your context. Adding or changing the A race rebuilds the plan; just confirm what you did.",
   "Never open with generic praise like 'Great job'. Plain text only — no markdown.",
 ].join("\n");
@@ -255,7 +255,7 @@ const UPDATE_TRAINING_TOOL = {
   type: "function" as const,
   name: "update_training",
   description:
-    "Change an EXISTING runner's training parameters when their goal or life changes — training days, goal distance, ambition, a target time, terrain, or current weekly mileage. Only pass the fields that are changing; the rest stay as they are. Rebuilds the plan around the change. (To set up training from scratch use set_up_training; to manage races use manage_races.)",
+    "Change an EXISTING runner's training parameters when their goal or life changes — training days, goal distance, ambition, a target time, terrain, current weekly mileage, or when structured training should start. Only pass the fields that are changing; the rest stay as they are. Rebuilds the plan around the change. (To set up training from scratch use set_up_training; to manage races use manage_races.)",
   strict: false,
   parameters: {
     type: "object",
@@ -278,6 +278,11 @@ const UPDATE_TRAINING_TOOL = {
       },
       elevation_gain_m: { type: "number", description: "Typical climbing (m) over the target distance" },
       weekly_volume_km: { type: "number", description: "Their current typical weekly running volume in km" },
+      start: {
+        type: "string",
+        description:
+          "When structured training begins: today, tomorrow, or next_monday. Use when the runner asks to move the plan start.",
+      },
     },
     required: [],
   },

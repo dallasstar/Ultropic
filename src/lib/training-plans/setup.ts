@@ -201,7 +201,7 @@ export async function setupTraining(
   try {
     const today = todayInTimeZone(await getUserTimezone(userId));
     const structuredStart = resolveStructuredStart(today, input.startChoice);
-    await regeneratePlanInBackground(userId, structuredStart);
+    await regeneratePlanInBackground(userId, { structuredStartDate: structuredStart });
   } catch {
     // e.g. called outside a request scope — the plan can still be generated on
     // next dashboard load; don't unwind a completed setup over the kick.

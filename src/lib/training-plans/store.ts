@@ -51,6 +51,7 @@ export type StoredTrainingPlan = {
   userId: string;
   openaiResponseId: string | null;
   vectorStoreId: string | null;
+  structuredStartDate: string | null;
   status: TrainingPlanStatus;
   pushError: string | null;
   generationError: string | null;
@@ -96,6 +97,7 @@ type TrainingPlanRow = {
   user_id: string;
   openai_response_id: string | null;
   vector_store_id: string | null;
+  structured_start_date: string | Date | null;
   status: TrainingPlanStatus;
   push_error: string | null;
   generation_error: string | null;
@@ -104,7 +106,7 @@ type TrainingPlanRow = {
   updated_at: Date;
 };
 
-const PLAN_COLUMNS = `id, user_id, openai_response_id, vector_store_id, status, push_error, generation_error, requested_at, created_at, updated_at`;
+const PLAN_COLUMNS = `id, user_id, openai_response_id, vector_store_id, structured_start_date, status, push_error, generation_error, requested_at, created_at, updated_at`;
 
 type TrainingPlanWorkoutRow = {
   id: string;
@@ -147,6 +149,10 @@ function mapPlan(row: TrainingPlanRow): StoredTrainingPlan {
     userId: row.user_id,
     openaiResponseId: row.openai_response_id,
     vectorStoreId: row.vector_store_id,
+    structuredStartDate:
+      row.structured_start_date instanceof Date
+        ? row.structured_start_date.toISOString().slice(0, 10)
+        : row.structured_start_date,
     status: row.status,
     pushError: row.push_error,
     generationError: row.generation_error,
@@ -451,7 +457,10 @@ export type EnqueuePlanResult = {
  * `requested_at` is older than the stall threshold is treated as dead and
  * re-queued so it can recover.
  */
-export async function enqueuePlan(userId: string): Promise<EnqueuePlanResult> {
+export async function enqueuePlan(
+  userId: string,
+  opts: { structuredStartDate?: string } = {},
+): Promise<EnqueuePlanResult> {
   const client = await pool.connect();
 
   try {
@@ -480,6 +489,14 @@ export async function enqueuePlan(userId: string): Promise<EnqueuePlanResult> {
         !requested_at ||
         Date.now() - requested_at.getTime() > STALL_RECOVERY_MS;
       if (isInFlight && !isStalled) {
+        if (opts.structuredStartDate) {
+          await client.query(
+            `UPDATE training_plans
+             SET structured_start_date = $2, updated_at = NOW()
+             WHERE id = $1`,
+            [id, opts.structuredStartDate],
+          );
+        }
         await client.query("COMMIT");
         return { planId: id, alreadyInFlight: true };
       }
@@ -488,11 +505,12 @@ export async function enqueuePlan(userId: string): Promise<EnqueuePlanResult> {
         `UPDATE training_plans
          SET status = 'queued',
              requested_at = NOW(),
+             structured_start_date = COALESCE($2::date, structured_start_date),
              push_error = NULL,
              generation_error = NULL,
              updated_at = NOW()
          WHERE id = $1`,
-        [id],
+        [id, opts.structuredStartDate ?? null],
       );
       await client.query("COMMIT");
       return { planId: id, alreadyInFlight: false };
@@ -500,9 +518,9 @@ export async function enqueuePlan(userId: string): Promise<EnqueuePlanResult> {
 
     const planId = randomUUID();
     await client.query(
-      `INSERT INTO training_plans (id, user_id, status, requested_at)
-       VALUES ($1, $2, 'queued', NOW())`,
-      [planId, userId],
+      `INSERT INTO training_plans (id, user_id, status, requested_at, structured_start_date)
+       VALUES ($1, $2, 'queued', NOW(), $3)`,
+      [planId, userId, opts.structuredStartDate ?? null],
     );
     await client.query("COMMIT");
     return { planId, alreadyInFlight: false };
@@ -512,6 +530,20 @@ export async function enqueuePlan(userId: string): Promise<EnqueuePlanResult> {
   } finally {
     client.release();
   }
+}
+
+export async function getTrainingPlanById(
+  planId: string,
+  userId: string,
+): Promise<StoredTrainingPlan | null> {
+  const result = await pool.query<TrainingPlanRow>(
+    `SELECT ${PLAN_COLUMNS}
+     FROM training_plans
+     WHERE id = $1 AND user_id = $2
+     LIMIT 1`,
+    [planId, userId],
+  );
+  return result.rowCount ? mapPlan(result.rows[0]) : null;
 }
 
 export async function markTrainingPlanGenerating(planId: string) {

@@ -6,6 +6,7 @@ import {
   getUserTimezone,
 } from "@/lib/dashboard/user-settings";
 import { getPlanWeeks } from "@/lib/training-plans/macro-store";
+import { isVertGoal } from "@/lib/training-plans/methodology";
 import { requireSession } from "@/lib/session";
 import { todayInTimeZone } from "@/lib/time";
 
@@ -37,6 +38,7 @@ export default async function PlanPage() {
   ]);
   const today = todayInTimeZone(tz);
   const isRacePlan = Boolean(training?.raceDate);
+  const showClimbingTargets = training ? isVertGoal(training) : false;
   const upcomingRaces = races
     .filter((r) => r.status === "planned" && r.raceDate >= today)
     .sort((a, b) => a.raceDate.localeCompare(b.raceDate));
@@ -123,7 +125,9 @@ export default async function PlanPage() {
                     {w.longRunKm != null
                       ? ` · long ${Math.round(w.longRunKm)} km`
                       : ""}
-                    {w.targetElevationGainM != null && w.targetElevationGainM > 0
+                    {showClimbingTargets &&
+                    w.targetElevationGainM != null &&
+                    w.targetElevationGainM > 0
                       ? ` · ↑${w.targetElevationGainM.toLocaleString()} m`
                       : ""}
                   </span>

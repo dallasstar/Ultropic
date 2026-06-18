@@ -147,6 +147,8 @@ export default function OnboardingClient({
     try {
       const gen = await fetch("/api/dashboard/training/plan/regenerate", {
         method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ start: "tomorrow" }),
       });
       if (!gen.ok) {
         const data = (await gen.json().catch(() => null)) as

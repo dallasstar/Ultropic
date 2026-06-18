@@ -1,11 +1,18 @@
 import { postPlanMilestone } from "@/lib/coach/plan-milestone";
 import { startTrial } from "@/lib/billing/store";
-import { getTrainingConfigurationByUserId } from "@/lib/dashboard/user-settings";
+import {
+  getTrainingConfigurationByUserId,
+  getUserTimezone,
+} from "@/lib/dashboard/user-settings";
 import { syncIntervalsData } from "@/lib/intervals/sync";
 import { withUserLock } from "@/lib/locks";
-import { applyFreeStartDays } from "@/lib/training-plans/free-start";
-import { buildMacroPlan } from "@/lib/training-plans/generate-macro";
+import { todayInTimeZone } from "@/lib/time";
 import {
+  buildMacroPlan,
+  resolveEffectiveStructuredStart,
+} from "@/lib/training-plans/generate-macro";
+import {
+  getTrainingPlanById,
   markTrainingPlanGenerating,
   markTrainingPlanGenerationFailed,
   markTrainingPlanPushFailed,
@@ -22,13 +29,7 @@ import { detailWindow, publishWindow } from "@/lib/training-plans/window";
  * preserves completed days. Past calendar entries are never touched.
  * Never throws — failures are recorded on the plan row for the UI.
  */
-export async function runPlanGeneration(
-  userId: string,
-  planId: string,
-  // When structured training begins. Days before it are FREE days (the runner's
-  // call). Defaults to tomorrow — so the generation day is never a must-do.
-  structuredStartDate?: string,
-) {
+export async function runPlanGeneration(userId: string, planId: string) {
   // Serialize with opportunistic roll-forward so they can't both publish.
   await withUserLock(userId, { blocking: true }, async () => {
     try {
@@ -44,20 +45,25 @@ export async function runPlanGeneration(
           "Training configuration is missing. Complete it before generating a plan.",
         );
       }
+      const plan = await getTrainingPlanById(planId, userId);
+      if (!plan) {
+        throw new Error("Training plan was not found.");
+      }
+      const today = todayInTimeZone(await getUserTimezone(userId));
+      const structuredStartDate = resolveEffectiveStructuredStart(
+        today,
+        plan.structuredStartDate,
+      );
 
       // Refresh history so both the macro plan and the window are calibrated.
       await syncIntervalsData(userId, { force: true });
 
       // Rebuild the weekly periodization (no-op skeleton when there is no race;
       // the window then falls back to a rolling base block).
-      await buildMacroPlan(userId);
+      await buildMacroPlan(userId, structuredStartDate);
 
       // Detail the next two weeks from the macro targets + recent actuals.
-      await detailWindow(userId, planId);
-
-      // Free-start: blank the day(s) before structured training begins (default:
-      // today) to free days, BEFORE the publish below reflects them on the watch.
-      await applyFreeStartDays(userId, structuredStartDate);
+      await detailWindow(userId, planId, structuredStartDate);
     } catch (error) {
       const message =
         error instanceof Error

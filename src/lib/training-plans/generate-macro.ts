@@ -410,6 +410,59 @@ function mondayOf(date: string) {
   return addDays(date, -((d.getUTCDay() + 6) % 7));
 }
 
+export function resolveEffectiveStructuredStart(
+  today: string,
+  structuredStartDate: string | null | undefined,
+): string {
+  return structuredStartDate && structuredStartDate > today
+    ? structuredStartDate
+    : today;
+}
+
+export function macroStartDateForStructuredStart(
+  structuredStartDate: string,
+): string {
+  return mondayOf(structuredStartDate);
+}
+
+function daySpanInclusive(start: string, end: string) {
+  return (
+    Math.round(
+      (parseUTC(end).getTime() - parseUTC(start).getTime()) / 86_400_000,
+    ) + 1
+  );
+}
+
+function prorateNumber(v: number | null, ratio: number): number | null {
+  return v == null ? null : Math.round(v * ratio);
+}
+
+export function proratePartialStartWeek(
+  weeks: PlanWeekInput[],
+  structuredStartDate: string,
+): PlanWeekInput[] {
+  if (weeks.length === 0) return weeks;
+  const first = weeks[0];
+  const firstEnd = addDays(first.startDate, 6);
+  if (
+    structuredStartDate <= first.startDate ||
+    structuredStartDate > firstEnd
+  ) {
+    return weeks;
+  }
+
+  const ratio = daySpanInclusive(structuredStartDate, firstEnd) / 7;
+  return [
+    {
+      ...first,
+      targetKm: prorateNumber(first.targetKm, ratio),
+      longRunKm: prorateNumber(first.longRunKm, ratio),
+      targetElevationGainM: prorateNumber(first.targetElevationGainM, ratio),
+    },
+    ...weeks.slice(1),
+  ];
+}
+
 function formatRaceTime(totalMinutes: number | null) {
   if (totalMinutes === null) return "unspecified";
   const h = Math.floor(totalMinutes / 60);
@@ -631,7 +684,10 @@ async function generateMacroWeeks(opts: {
  * completions, or feedback). Returns { ok: false } only when the config isn't
  * plannable (no race goal and no priority distance).
  */
-export async function buildMacroPlan(userId: string): Promise<MacroResult> {
+export async function buildMacroPlan(
+  userId: string,
+  structuredStartDate?: string,
+): Promise<MacroResult> {
   const config = getOpenAIConfig();
   if (!config) {
     return { ok: false, reason: "OpenAI is not configured." };
@@ -644,7 +700,11 @@ export async function buildMacroPlan(userId: string): Promise<MacroResult> {
   const hasRace = Boolean(training.raceDate);
 
   const today = todayInTimeZone(await getUserTimezone(userId));
-  const startDate = mondayOf(today);
+  const structuredStart = resolveEffectiveStructuredStart(
+    today,
+    structuredStartDate,
+  );
+  const startDate = macroStartDateForStructuredStart(structuredStart);
 
   let totalWeeks: number;
   if (hasRace) {
@@ -682,7 +742,7 @@ export async function buildMacroPlan(userId: string): Promise<MacroResult> {
   const currentWeeklyKm = effectiveVolume.value;
   // Make the numbers reliable rather than trusting the model: the LLM authors
   // phases/focus/notes; applyVolumeRamp + applyVertRamp overwrite the numbers.
-  const ramped = await generateMacroWeeks({
+  const fullWeeks = await generateMacroWeeks({
     userId,
     training,
     startDate,
@@ -693,6 +753,7 @@ export async function buildMacroPlan(userId: string): Promise<MacroResult> {
     currentWeeklyKm,
     config,
   });
+  const ramped = proratePartialStartWeek(fullWeeks, structuredStart);
 
   const planId = await getOrCreatePlanId(userId);
   await setPlanMacro(

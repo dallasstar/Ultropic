@@ -3456,6 +3456,120 @@ test("free-start: start resolution + today becomes a free day", async () => {
   await pool.query(`DELETE FROM "user" WHERE id = $1`, [uid]);
 });
 
+test("structured start policy: next Monday skips current week; partial starts prorate week 1", async () => {
+  const { resolveStructuredStart, freeStartWorkout } = await import(
+    "@/lib/training-plans/free-start"
+  );
+  const {
+    macroStartDateForStructuredStart,
+    proratePartialStartWeek,
+    resolveEffectiveStructuredStart,
+  } = await import("@/lib/training-plans/generate-macro");
+
+  const today = "2026-06-18"; // Thursday.
+  const currentMonday = "2026-06-15";
+  const nextMonday = resolveStructuredStart(today, "next_monday");
+
+  assert.equal(nextMonday, "2026-06-22");
+  assert.equal(
+    macroStartDateForStructuredStart(nextMonday),
+    nextMonday,
+    "next_monday starts the macro plan next week, leaving no current-week macro target",
+  );
+  assert.equal(
+    macroStartDateForStructuredStart(today),
+    currentMonday,
+    "today midweek keeps the current Monday macro anchor",
+  );
+  assert.equal(
+    resolveEffectiveStructuredStart(today, "2026-06-10"),
+    today,
+    "past structured starts are treated as already started",
+  );
+
+  const weeks = [
+    {
+      id: "w1",
+      weekNumber: 1,
+      startDate: currentMonday,
+      phase: "build",
+      targetKm: 70,
+      longRunKm: 28,
+      targetElevationGainM: 700,
+      focus: null,
+      coachNote: null,
+    },
+    {
+      id: "w2",
+      weekNumber: 2,
+      startDate: nextMonday,
+      phase: "build",
+      targetKm: 77,
+      longRunKm: 31,
+      targetElevationGainM: 770,
+      focus: null,
+      coachNote: null,
+    },
+  ];
+
+  const todayStart = proratePartialStartWeek(weeks, today);
+  assert.equal(todayStart[0].targetKm, 40, "Thu-Sun leaves 4/7 of 70 km");
+  assert.equal(todayStart[0].longRunKm, 16, "long run prorated with the week");
+  assert.equal(todayStart[0].targetElevationGainM, 400, "vert target prorated");
+  assert.equal(todayStart[1].targetKm, 77, "future full weeks are untouched");
+
+  const tomorrowStart = proratePartialStartWeek(
+    weeks,
+    resolveStructuredStart(today, "tomorrow"),
+  );
+  assert.equal(tomorrowStart[0].targetKm, 30, "Fri-Sun leaves 3/7 of 70 km");
+  assert.equal(tomorrowStart[0].targetElevationGainM, 300);
+
+  const free = freeStartWorkout(today, today, resolveStructuredStart(today, "tomorrow"));
+  assert.equal(free.workoutType, "rest");
+  assert.equal(free.targetElevationGainM, null, "pre-start free days never carry vert");
+  assert.equal(free.plannedDistanceKm, null);
+  assert.deepEqual(free.structure, []);
+});
+
+test("structured start persistence: no-start regens preserve; explicit in-flight starts update", async () => {
+  const { pool } = await import("@/lib/db");
+  const { enqueuePlan, getTrainingPlanById } = await import(
+    "@/lib/training-plans/store"
+  );
+  const uid = "structured-start";
+  await pool.query(`DELETE FROM "user" WHERE id = $1`, [uid]);
+  await pool.query(
+    `INSERT INTO "user" (id, name, email, "emailVerified", "createdAt", "updatedAt")
+     VALUES ($1, 'Start', $2, true, NOW(), NOW())`,
+    [uid, `${uid}@example.com`],
+  );
+
+  const first = await enqueuePlan(uid, { structuredStartDate: "2026-06-22" });
+  let plan = await getTrainingPlanById(first.planId, uid);
+  assert.equal(plan?.structuredStartDate, "2026-06-22", "initial explicit start persisted");
+
+  const noStart = await enqueuePlan(uid);
+  assert.equal(noStart.alreadyInFlight, true, "fresh queued job is collapsed");
+  plan = await getTrainingPlanById(first.planId, uid);
+  assert.equal(
+    plan?.structuredStartDate,
+    "2026-06-22",
+    "regen without a start preserves the existing structured start",
+  );
+
+  const movedEarlier = await enqueuePlan(uid, { structuredStartDate: "2026-06-18" });
+  assert.equal(movedEarlier.alreadyInFlight, true, "explicit edit also collapses");
+  plan = await getTrainingPlanById(first.planId, uid);
+  assert.equal(
+    plan?.structuredStartDate,
+    "2026-06-18",
+    "new explicit start is persisted even while the job is in flight",
+  );
+
+  await pool.query(`DELETE FROM "user" WHERE id = $1`, [uid]);
+});
+
 // The coach can manage the race calendar through chat: add / update (merging
 // onto the current race) / complete / remove, each via the manage_races tool.
 test("manage_races tool: add, update (merge), complete, remove", async () => {

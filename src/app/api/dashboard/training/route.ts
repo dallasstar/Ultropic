@@ -2,9 +2,15 @@ import { after, NextResponse } from "next/server";
 
 import {
   getTrainingConfigurationByUserId,
+  getUserTimezone,
   upsertTrainingConfiguration,
 } from "@/lib/dashboard/user-settings";
 import { requireSession } from "@/lib/session";
+import { todayInTimeZone } from "@/lib/time";
+import {
+  resolveStructuredStart,
+  type StartChoice,
+} from "@/lib/training-plans/free-start";
 import { runPlanGeneration } from "@/lib/training-plans/run";
 import {
   enqueuePlan,
@@ -116,6 +122,12 @@ function parseRaceTime(value: unknown) {
   return hours * 60 + minutes;
 }
 
+function parseStartChoice(value: unknown): StartChoice | null {
+  return value === "today" || value === "tomorrow" || value === "next_monday"
+    ? value
+    : null;
+}
+
 export async function GET() {
   const session = await requireSession();
   const [training, trainingPlan] = await Promise.all([
@@ -186,6 +198,7 @@ export async function PUT(request: Request) {
     typeof payload?.raceDate === "string" && payload.raceDate
       ? payload.raceDate
       : null;
+  const startChoice = parseStartChoice(payload?.start);
 
   if (
     !goalsDescription ||
@@ -246,7 +259,15 @@ export async function PUT(request: Request) {
 
   // Queue generation and run it in the background so the request returns
   // immediately. The client polls GET for the plan status.
-  const { planId, alreadyInFlight } = await enqueuePlan(session.user.id);
+  const structuredStartDate = startChoice
+    ? resolveStructuredStart(
+        todayInTimeZone(await getUserTimezone(session.user.id)),
+        startChoice,
+      )
+    : undefined;
+  const { planId, alreadyInFlight } = await enqueuePlan(session.user.id, {
+    structuredStartDate,
+  });
   if (!alreadyInFlight) {
     after(() => runPlanGeneration(session.user.id, planId));
   }
