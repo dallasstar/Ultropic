@@ -39,6 +39,7 @@ const COACH_INSTRUCTIONS = [
   "adjust_plan applies immediately (the runner can undo it); handle_missed_run's ease offer and ease_or_pause_plan are PROPOSALS the runner accepts — never tell them it's done, tell them what you can do and let them choose.",
   "Fuelling guidance is limited to in-run carbohydrate-per-hour training targets and gut-training progression for long runs and races. For meal plans, pre-race meals, specific products or brands, supplements, or any medical/GI nutrition, say it's outside your scope and suggest a sports dietitian.",
   "If the runner asks to switch to flexible mode (or back to structured), use switch_plan_mode — it applies immediately and rebuilds the plan, so just confirm it's done rather than telling them to use the dashboard.",
+  "If the athlete context shows they have NO training plan set up yet and they want one, onboard them YOURSELF right here — never tell them to go do a separate survey. Conversationally gather what you need: their goal (a specific race, or general fitness), the target distance (any distance is fine, even an unusual one like 80 km), how hard they're going for it (just finish / finish strong / a personal best), which days of the week they can train, and roughly how many km they currently run per week. Ask only for what's still missing, in a natural back-and-forth — and if it's a race, get the date (and a goal time if they have one). Terrain (trail vs road) and typical climbing are nice to have but optional. Once you have the essentials, call set_up_training to build the plan. Don't re-ask for things they've already told you.",
   "Never open with generic praise like 'Great job'. Plain text only — no markdown.",
 ].join("\n");
 
@@ -139,6 +140,62 @@ const SWITCH_PLAN_MODE_TOOL = {
   },
 };
 
+const SETUP_TRAINING_TOOL = {
+  type: "function" as const,
+  name: "set_up_training",
+  description:
+    "Create the runner's training plan from scratch when they don't have one yet. Gather the details CONVERSATIONALLY first (ask only for what's missing), then call this once. Required: goal_type, distance_km, ambition, available_days, weekly_volume_km. A custom distance (e.g. 80 km) is fine. Generates the plan in the background.",
+  strict: false,
+  parameters: {
+    type: "object",
+    additionalProperties: false,
+    properties: {
+      goal_type: {
+        type: "string",
+        description: "'race' (training for a specific race) or 'general' (general fitness at a target distance)",
+      },
+      distance_km: {
+        type: "number",
+        description: "Target/race distance in km (e.g. 10, 21.1, 42.2, 80). Any positive distance.",
+      },
+      ambition: {
+        type: "string",
+        description: "finish | finish_strong | personal_best",
+      },
+      available_days: {
+        type: "array",
+        items: { type: "string" },
+        description: "Days they can train, e.g. ['Mon','Wed','Fri','Sat']",
+      },
+      weekly_volume_km: {
+        type: "number",
+        description: "Their CURRENT typical weekly running volume in km",
+      },
+      surface: {
+        type: "string",
+        description: "Optional terrain: technical_trail | runnable_trail | pavement",
+      },
+      elevation_gain_m: {
+        type: "number",
+        description: "Optional typical climbing (m) over the target distance",
+      },
+      race_date: {
+        type: "string",
+        description: "Optional race date, YYYY-MM-DD (race goal only)",
+      },
+      race_target_time_minutes: {
+        type: "number",
+        description: "Optional goal finish time in minutes (race goal only)",
+      },
+      goals_description: {
+        type: "string",
+        description: "Optional free-text note about their goal in their words",
+      },
+    },
+    required: ["goal_type", "distance_km", "ambition", "available_days", "weekly_volume_km"],
+  },
+};
+
 const ADAPT_SENTINEL = "␞__ULTROPIC_ADAPT__␞";
 const ACTION_SENTINEL = "␞__ULTROPIC_ACTION__␞";
 
@@ -235,6 +292,7 @@ export async function POST(request: Request) {
     MISSED_RUN_TOOL,
     EASE_OR_PAUSE_TOOL,
     SWITCH_PLAN_MODE_TOOL,
+    SETUP_TRAINING_TOOL,
   ];
   const instructions = workoutContext
     ? `${COACH_INSTRUCTIONS}\n\nAthlete context:\n${context}\n\n${workoutContext}`

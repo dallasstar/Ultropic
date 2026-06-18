@@ -15,7 +15,18 @@ import { switchPlanMode } from "@/lib/coach/plan-mode";
 import type { CoachAdaptation } from "@/lib/coach/store";
 import { getUserTimezone } from "@/lib/dashboard/user-settings";
 import { todayInTimeZone, shiftDays } from "@/lib/time";
+import {
+  setupTraining,
+  type Ambition,
+  type SetupTrainingInput,
+  type Surface,
+} from "@/lib/training-plans/setup";
 import { WINDOW_DAYS } from "@/lib/training-plans/window";
+
+function asNumber(v: unknown): number | null {
+  const n = typeof v === "number" ? v : Number.parseFloat(String(v));
+  return Number.isFinite(n) ? n : null;
+}
 
 export type StreamedAction = {
   id: string;
@@ -204,9 +215,57 @@ async function handleSwitchPlanMode(userId: string, args: unknown): Promise<Tool
   }
 }
 
+async function handleSetupTraining(userId: string, args: unknown): Promise<ToolResult> {
+  try {
+    const a = asRecord(args);
+    const raceDate =
+      typeof a.race_date === "string" && a.race_date.trim() ? a.race_date.trim() : null;
+    // A date implies a race goal; otherwise honour the explicit goal_type.
+    const goalType: "race" | "general" =
+      a.goal_type === "race" || raceDate ? "race" : "general";
+    const distanceKm = asNumber(a.distance_km) ?? 0;
+    const availableDays = Array.isArray(a.available_days)
+      ? a.available_days.filter((d): d is string => typeof d === "string")
+      : [];
+
+    const input: SetupTrainingInput = {
+      goalType,
+      priorityRaceDistanceKm: distanceKm,
+      ambition: a.ambition as Ambition,
+      availableDays,
+      weeklyVolumeKm: asNumber(a.weekly_volume_km),
+      surface: (a.surface as Surface) ?? null,
+      elevationGainM: asNumber(a.elevation_gain_m),
+      goalsDescription:
+        typeof a.goals_description === "string" ? a.goals_description : null,
+      // For a race goal the target distance IS the race distance.
+      raceDistanceKm: goalType === "race" ? distanceKm : null,
+      raceTargetTimeMinutes: asNumber(a.race_target_time_minutes),
+      raceDate,
+    };
+
+    const result = await setupTraining(userId, input);
+    if (!result.ok) {
+      return {
+        output: `Couldn't set up training yet (${result.error}) — ask the runner for that missing detail and call set_up_training again. Do NOT claim it's done.`,
+      };
+    }
+    return {
+      output:
+        "Training is set up and the plan is generating now. Warmly confirm to the runner that you've built their plan and it'll appear on their dashboard in a minute or two, and that you'll keep adapting it as they run. Briefly recap the goal you set up so they can correct anything.",
+    };
+  } catch {
+    return {
+      output:
+        "Couldn't set up the training just now — apologise and suggest they try the quick setup on their dashboard.",
+    };
+  }
+}
+
 export const TOOL_HANDLERS: Record<string, ToolHandler> = {
   adjust_plan: handleAdjustPlan,
   handle_missed_run: handleMissedRun,
   ease_or_pause_plan: handleEaseOrPause,
   switch_plan_mode: handleSwitchPlanMode,
+  set_up_training: handleSetupTraining,
 };

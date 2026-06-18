@@ -3033,6 +3033,85 @@ test("intervals webhook: athlete-id reverse lookup + trigger extraction", async 
   await pool.query(`DELETE FROM "user" WHERE id = $1`, [uid]);
 });
 
+// Conversational onboarding: setupTraining (shared by the survey route AND the
+// coach's set_up_training tool) validates inputs and stands up a plannable
+// config — including a CUSTOM distance the survey's preset allowlist would reject.
+test("setupTraining: validates + creates a plannable config (custom distance)", async () => {
+  const { pool } = await import("@/lib/db");
+  const { setupTraining } = await import("@/lib/training-plans/setup");
+  const { getTrainingConfigurationByUserId, isPlannableConfiguration } = await import(
+    "@/lib/dashboard/user-settings"
+  );
+  const uid = "setup-user";
+  await pool.query(`DELETE FROM "user" WHERE id = $1`, [uid]);
+  await pool.query(
+    `INSERT INTO "user" (id, name, email, "emailVerified", "createdAt", "updatedAt")
+     VALUES ($1, 'Setup', $2, true, NOW(), NOW())`,
+    [uid, `${uid}@example.com`],
+  );
+
+  const base = {
+    goalType: "general" as const,
+    priorityRaceDistanceKm: 80,
+    ambition: "finish" as const,
+    availableDays: ["Mon", "Wed", "Sat"],
+    weeklyVolumeKm: 40,
+  };
+
+  // Validation rejects bad inputs (and never persists / generates).
+  assert.equal((await setupTraining(uid, { ...base, priorityRaceDistanceKm: 0 })).ok, false);
+  assert.equal((await setupTraining(uid, { ...base, availableDays: [] })).ok, false);
+  assert.equal(
+    (await setupTraining(uid, { ...base, ambition: "bogus" as never })).ok,
+    false,
+    "bad ambition rejected",
+  );
+  assert.equal(
+    (await setupTraining(uid, { ...base, weeklyVolumeKm: null })).ok,
+    false,
+    "missing volume rejected (no device fallback)",
+  );
+  assert.equal(await getTrainingConfigurationByUserId(uid), null, "nothing persisted on failure");
+
+  // A valid custom-distance (80 km) setup → plannable config persisted. (The
+  // generation kick is best-effort — after() needs a request scope this test
+  // lacks — so ok:true means "config set up", which is the contract that matters.)
+  const ok = await setupTraining(uid, base);
+  assert.equal(ok.ok, true, "valid custom-distance setup accepted");
+  const cfg = await getTrainingConfigurationByUserId(uid);
+  assert.ok(cfg && isPlannableConfiguration(cfg), "config is now plannable");
+  assert.equal(cfg?.priorityRaceDistanceKm, 80, "custom distance persisted");
+  assert.equal(cfg?.goalType, "general");
+
+  // A FULLY-specified race (date + target time) → a complete, plannable RACE.
+  await setupTraining(uid, {
+    ...base,
+    goalType: "race",
+    priorityRaceDistanceKm: 42.2,
+    raceDistanceKm: 42.2,
+    raceDate: "2026-12-06",
+    raceTargetTimeMinutes: 240,
+  });
+  const raceCfg = await getTrainingConfigurationByUserId(uid);
+  assert.ok(raceCfg && isPlannableConfiguration(raceCfg), "full race is plannable");
+  assert.equal(raceCfg?.goalType, "race", "fully-dated race stays a race");
+
+  // PLANNABILITY GUARANTEE: a race intent with a date but NO target time is
+  // downgraded to general so it's still plannable (never the stuck state).
+  await setupTraining(uid, {
+    ...base,
+    goalType: "race",
+    priorityRaceDistanceKm: 42.2,
+    raceDistanceKm: 42.2,
+    raceDate: "2026-12-06", // no target time
+  });
+  const noTimeCfg = await getTrainingConfigurationByUserId(uid);
+  assert.ok(noTimeCfg && isPlannableConfiguration(noTimeCfg), "incomplete race still plannable");
+  assert.equal(noTimeCfg?.goalType, "general", "downgraded to general, not stuck");
+
+  await pool.query(`DELETE FROM "user" WHERE id = $1`, [uid]);
+});
+
 // Deleting the user row must wipe ALL of their data via ON DELETE CASCADE — the
 // guarantee behind the account-deletion flow. Runs LAST: it destroys the seed.
 test("account deletion: removing the user row cascades to every table", async () => {
