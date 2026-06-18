@@ -24,8 +24,10 @@ import {
   type RaceInput,
   type RacePriority,
 } from "@/lib/dashboard/user-settings";
+import { logManualRun } from "@/lib/runs/manual";
 import { todayInTimeZone, shiftDays } from "@/lib/time";
 import { regeneratePlanInBackground } from "@/lib/training-plans/regen";
+import { getWorkoutByDate } from "@/lib/training-plans/store";
 import {
   setupTraining,
   type Ambition,
@@ -463,6 +465,48 @@ async function handleUpdateTraining(userId: string, args: unknown): Promise<Tool
   }
 }
 
+async function handleLogRun(userId: string, args: unknown): Promise<ToolResult> {
+  try {
+    const a = asRecord(args);
+    const tz = await getUserTimezone(userId);
+    const date =
+      typeof a.date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(a.date)
+        ? a.date
+        : todayInTimeZone(tz);
+
+    // Manual runs attach to the prescribed session for that day.
+    const workout = await getWorkoutByDate(userId, date);
+    if (!workout) {
+      return {
+        output: `There's no planned session on ${date} to log this run against. If they ran on a rest day, acknowledge it warmly; otherwise check the date with them.`,
+      };
+    }
+    if (workout.status === "completed") {
+      return {
+        output: `That session (${date}) is already logged. Confirm with the runner and offer to update the details if the numbers are different.`,
+      };
+    }
+
+    const result = await logManualRun(userId, workout.id, {
+      distanceKm: asNumber(a.distance_km),
+      durationMin: asNumber(a.duration_min),
+      elevationGainM: asNumber(a.elevation_gain_m),
+      avgHr: asNumber(a.avg_hr),
+      rpe: asNumber(a.rpe),
+      notes: typeof a.notes === "string" ? a.notes : null,
+    });
+    if (result === null) {
+      return { output: "Couldn't log that run; ask the runner to confirm the day." };
+    }
+    return {
+      output:
+        "Logged the run against their session and marked it done. React like a coach to what they actually ran — pace/effort vs what was prescribed, terrain, how it felt — using the numbers they gave. Don't just say 'logged'.",
+    };
+  } catch {
+    return { output: "Couldn't log the run just now; they can also log it from the run on their dashboard." };
+  }
+}
+
 export const TOOL_HANDLERS: Record<string, ToolHandler> = {
   adjust_plan: handleAdjustPlan,
   handle_missed_run: handleMissedRun,
@@ -471,4 +515,5 @@ export const TOOL_HANDLERS: Record<string, ToolHandler> = {
   set_up_training: handleSetupTraining,
   manage_races: handleManageRaces,
   update_training: handleUpdateTraining,
+  log_run: handleLogRun,
 };

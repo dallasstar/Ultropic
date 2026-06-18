@@ -3125,6 +3125,61 @@ test("setupTraining: validates + creates a plannable config (custom distance)", 
   await pool.query(`DELETE FROM "user" WHERE id = $1`, [uid]);
 });
 
+// log_run records a run that didn't sync, against that day's planned session,
+// and marks it complete with the runner's metrics.
+test("log_run tool: logs a manual run against the day's session", async () => {
+  const { pool } = await import("@/lib/db");
+  const { TOOL_HANDLERS } = await import("@/lib/coach/tool-handlers");
+  const uid = "logrun-user";
+  await pool.query(`DELETE FROM "user" WHERE id = $1`, [uid]);
+  await pool.query(
+    `INSERT INTO "user" (id, name, email, "emailVerified", "createdAt", "updatedAt")
+     VALUES ($1, 'Log', $2, true, NOW(), NOW())`,
+    [uid, `${uid}@example.com`],
+  );
+  await pool.query(
+    `INSERT INTO training_plans (id, user_id, status, plan_start_date, total_weeks, published_through)
+     VALUES ('lr-plan', $1, 'generated', CURRENT_DATE, 4, CURRENT_DATE + 13)`,
+    [uid],
+  );
+  const { rows: dr } = await pool.query<{ d: string }>(`SELECT CURRENT_DATE::text AS d`);
+  const day = dr[0].d;
+  await pool.query(
+    `INSERT INTO training_plan_workouts
+       (id, plan_id, user_id, workout_date, description, intervals_external_id,
+        workout_type, planned_distance_km, planned_duration_min, structure, status, week_number)
+     VALUES ('lr-wo', 'lr-plan', $1, $2::date, 'Easy 10k', 'lr-ext',
+        'easy', 10, 55, '[]'::jsonb, 'planned', 1)`,
+    [uid, day],
+  );
+
+  const res = await TOOL_HANDLERS.log_run(uid, {
+    date: day,
+    distance_km: 10,
+    duration_min: 55,
+    rpe: 4,
+    notes: "felt easy",
+  });
+  assert.ok(typeof res.output === "string" && res.output.length > 0);
+
+  const wo = await pool.query<{ status: string; act: string | null }>(
+    `SELECT status, completed_activity_id AS act FROM training_plan_workouts WHERE id = 'lr-wo'`,
+  );
+  assert.equal(wo.rows[0].status, "completed", "session marked done");
+  assert.ok(wo.rows[0].act, "a manual activity was attached");
+  const act = await pool.query<{ source: string }>(
+    `SELECT source FROM intervals_activities WHERE id = $1`,
+    [wo.rows[0].act],
+  );
+  assert.equal(act.rows[0]?.source, "manual", "activity is a manual log");
+
+  // A day with no planned session → graceful no-op (still a string reply).
+  const none = await TOOL_HANDLERS.log_run(uid, { date: addUTC(day, 9), distance_km: 5 });
+  assert.ok(typeof none.output === "string" && none.output.length > 0);
+
+  await pool.query(`DELETE FROM "user" WHERE id = $1`, [uid]);
+});
+
 // update_training changes only the fields the runner mentions on an EXISTING
 // config (COALESCE merge), leaving the rest alone — then rebuilds the plan.
 test("update_training tool: partial change merges, preserves the rest", async () => {
