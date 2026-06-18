@@ -233,6 +233,90 @@ export async function applyPlanAdjustments(
  * orphans an event. The tail session beyond the window rolls off (it would be
  * re-detailed by the roll-forward anyway).
  */
+const REST_PRESCRIPTION: WorkoutPrescriptionFields = {
+  workoutType: "rest",
+  description: "Rest day.",
+  plannedDistanceKm: null,
+  plannedDurationMin: null,
+  targetPaceMinSPerKm: null,
+  targetPaceMaxSPerKm: null,
+  targetHrZone: null,
+  targetElevationGainM: null,
+  structure: [],
+  coachRationale: "Session moved to another day.",
+};
+
+/**
+ * Reschedule a session WITHIN the rolling window by ROTATING full prescriptions
+ * between two fixed-date rows — never touching workout_date. That is the whole
+ * safety point: workout_date (and the date-derived Intervals external_id) stay
+ * put, so the calendar republish updates events in place and never orphans the
+ * old date. publishWindow's stale-cleanup deletes the event for a day that turns
+ * into rest and pushes the new run on the other day. Carries the EXACT
+ * prescription (paces + structure), so the moved session keeps its detail.
+ *
+ *  - "swap": exchange the two days' prescriptions (e.g. drop the long run onto a
+ *    rest day and vice-versa).
+ *  - "move": put `fromDate`'s session on `toDate` and rest `fromDate`.
+ *
+ * Future, not-yet-completed days only; snapshots both for one-tap Undo.
+ */
+export async function reschedulePrescription(
+  userId: string,
+  fromDate: string,
+  toDate: string,
+  mode: "swap" | "move",
+): Promise<AdaptResult> {
+  if (fromDate === toDate) return EMPTY;
+  const today = todayInTimeZone(await getUserTimezone(userId));
+  const windowEnd = addDays(today, WINDOW_DAYS - 1);
+  for (const d of [fromDate, toDate]) {
+    if (d < today || d > windowEnd) return EMPTY;
+  }
+
+  const result = await withUserLockAndTransaction(
+    userId,
+    { blocking: true },
+    async (client) => {
+      const from = await getWorkoutByDate(userId, fromDate, client);
+      const to = await getWorkoutByDate(userId, toDate, client);
+      if (!from || !to) return EMPTY;
+      if (from.status === "completed" || to.status === "completed") return EMPTY;
+
+      const before: WorkoutSnapshot[] = [snapshot(from), snapshot(to)];
+      const fromPresc = presc(from);
+      const toPresc = presc(to);
+
+      // toDate always receives fromDate's session; fromDate gets toDate's old
+      // content (swap) or rest (move).
+      await overwriteWorkoutPrescription(to.id, fromPresc, client);
+      await overwriteWorkoutPrescription(
+        from.id,
+        mode === "swap" ? toPresc : REST_PRESCRIPTION,
+        client,
+      );
+
+      const adaptations: CoachAdaptation[] = [
+        {
+          date: toDate,
+          summary: `${weekday(toDate)}: now ${label(fromPresc.workoutType, fromPresc.plannedDistanceKm)}`,
+        },
+        {
+          date: fromDate,
+          summary:
+            mode === "swap"
+              ? `${weekday(fromDate)}: now ${label(toPresc.workoutType, toPresc.plannedDistanceKm)}`
+              : `${weekday(fromDate)}: rest`,
+        },
+      ];
+      return { adaptations, beforeSnapshot: { workouts: before } };
+    },
+  );
+  const final = result ?? EMPTY;
+  if (final.adaptations.length > 0) await republish(userId);
+  return final;
+}
+
 export async function delayByRewrite(
   userId: string,
   missedDate: string,

@@ -7,6 +7,7 @@
 import {
   applyPlanAdjustments,
   delayByRewrite,
+  reschedulePrescription,
   type ProposedChange,
 } from "@/lib/coach/adapt";
 import { recordCoachAction } from "@/lib/coach/agent";
@@ -519,6 +520,48 @@ async function handleLogRun(userId: string, args: unknown): Promise<ToolResult> 
   }
 }
 
+async function handleReschedule(userId: string, args: unknown): Promise<ToolResult> {
+  try {
+    const a = asRecord(args);
+    const isDate = (v: unknown): v is string =>
+      typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v);
+    const fromDate = isDate(a.from_date) ? a.from_date : "";
+    const toDate = isDate(a.to_date) ? a.to_date : "";
+    const mode = a.mode === "move" ? "move" : "swap";
+    if (!fromDate || !toDate) {
+      return { output: "Ask the runner which session to move and to which day (both within the next two weeks)." };
+    }
+
+    const { adaptations, beforeSnapshot } = await reschedulePrescription(
+      userId,
+      fromDate,
+      toDate,
+      mode,
+    );
+    if (adaptations.length === 0) {
+      return {
+        output:
+          "Couldn't move those days — both need to be different, future, not-yet-done days inside the next two weeks. Ask the runner to pick valid days.",
+      };
+    }
+    const id = await recordCoachAction(userId, {
+      tool: "reschedule_workout",
+      tier: 1,
+      status: "applied",
+      reason: `${mode} ${fromDate} ↔ ${toDate}`,
+      params: { mode, fromDate, toDate },
+      beforeSnapshot,
+    });
+    return {
+      output: `Done — ${adaptations.map((x) => x.summary).join("; ")}. Tell the runner what moved where, looking ahead; they can undo it.`,
+      adaptations,
+      action: { id, tool: "reschedule_workout", tier: 1, status: "applied", reason: null },
+    };
+  } catch {
+    return { output: "Couldn't reschedule those days; advise the runner without changing the plan." };
+  }
+}
+
 export const TOOL_HANDLERS: Record<string, ToolHandler> = {
   adjust_plan: handleAdjustPlan,
   handle_missed_run: handleMissedRun,
@@ -528,4 +571,5 @@ export const TOOL_HANDLERS: Record<string, ToolHandler> = {
   manage_races: handleManageRaces,
   update_training: handleUpdateTraining,
   log_run: handleLogRun,
+  reschedule_workout: handleReschedule,
 };

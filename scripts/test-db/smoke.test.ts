@@ -3125,6 +3125,75 @@ test("setupTraining: validates + creates a plannable config (custom distance)", 
   await pool.query(`DELETE FROM "user" WHERE id = $1`, [uid]);
 });
 
+// reschedule_workout rotates a session between fixed-date rows (never changing
+// workout_date — the orphan-safety point) and is undoable.
+test("reschedule_workout tool: swap rotates content, keeps dates, undoes", async () => {
+  const { pool } = await import("@/lib/db");
+  const { TOOL_HANDLERS } = await import("@/lib/coach/tool-handlers");
+  const { resolveAction } = await import("@/lib/coach/action-resolve");
+  const uid = "resched";
+  await pool.query(`DELETE FROM "user" WHERE id = $1`, [uid]);
+  await pool.query(
+    `INSERT INTO "user" (id, name, email, "emailVerified", "createdAt", "updatedAt")
+     VALUES ($1, 'Resched', $2, true, NOW(), NOW())`,
+    [uid, `${uid}@example.com`],
+  );
+  await pool.query(
+    `INSERT INTO training_plans (id, user_id, status, plan_start_date, total_weeks, published_through)
+     VALUES ('rs-plan', $1, 'generated', CURRENT_DATE, 4, CURRENT_DATE + 13)`,
+    [uid],
+  );
+  const { rows: dd } = await pool.query<{ d3: string; d4: string }>(
+    `SELECT (CURRENT_DATE + 3)::text AS d3, (CURRENT_DATE + 4)::text AS d4`,
+  );
+  const { d3, d4 } = dd[0];
+  await pool.query(
+    `INSERT INTO training_plan_workouts
+       (id, plan_id, user_id, workout_date, description, intervals_external_id,
+        workout_type, planned_distance_km, structure, status, week_number)
+     VALUES
+       ('rs-long', 'rs-plan', $1, $2::date, 'Long 20k', 'rs-ext-a', 'long', 20, '[]'::jsonb, 'planned', 1),
+       ('rs-rest', 'rs-plan', $1, $3::date, 'Rest', 'rs-ext-b', 'rest', NULL, '[]'::jsonb, 'planned', 1)`,
+    [uid, d3, d4],
+  );
+
+  // Swap the long run (d3) with the rest day (d4).
+  const res = await TOOL_HANDLERS.reschedule_workout(uid, {
+    from_date: d3,
+    to_date: d4,
+    mode: "swap",
+  });
+  const typeAndDate = async (id: string) => {
+    const r = await pool.query<{ t: string; d: string }>(
+      `SELECT workout_type AS t, workout_date::text AS d FROM training_plan_workouts WHERE id = $1`,
+      [id],
+    );
+    return r.rows[0];
+  };
+  const longRow = await typeAndDate("rs-long");
+  const restRow = await typeAndDate("rs-rest");
+  assert.equal(longRow.t, "rest", "the long-run row (d3) now holds rest");
+  assert.equal(restRow.t, "long", "the rest row (d4) now holds the long run");
+  // The orphan-safety invariant: workout_date NEVER changed.
+  assert.equal(longRow.d, d3, "d3 row keeps its date");
+  assert.equal(restRow.d, d4, "d4 row keeps its date");
+
+  // Undo restores both days.
+  const actionId = res.action?.id;
+  assert.ok(actionId, "reschedule surfaced an undo action");
+  const undone = await resolveAction(uid, actionId!, "undo");
+  assert.equal(undone.status, "undone");
+  assert.equal((await typeAndDate("rs-long")).t, "long", "undo restored the long run to d3");
+  assert.equal((await typeAndDate("rs-rest")).t, "rest", "undo restored rest to d4");
+
+  // "move" puts the session on to_date and rests from_date.
+  await TOOL_HANDLERS.reschedule_workout(uid, { from_date: d3, to_date: d4, mode: "move" });
+  assert.equal((await typeAndDate("rs-long")).t, "rest", "move: from_date rested");
+  assert.equal((await typeAndDate("rs-rest")).t, "long", "move: to_date got the session");
+
+  await pool.query(`DELETE FROM "user" WHERE id = $1`, [uid]);
+});
+
 // ease_or_pause_plan frames by reason_kind: injury MUST keep the physio safety
 // advice; travel/life must drop all medical framing.
 test("ease_or_pause_plan: injury keeps physio advice, travel drops it", async () => {
