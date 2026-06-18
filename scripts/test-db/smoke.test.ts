@@ -2857,6 +2857,26 @@ test("email-token: signs, verifies, rejects tampering", async () => {
   assert.notEqual(signUnsubToken("a"), signUnsubToken("b"), "distinct users → distinct tokens");
 });
 
+// The runner's name is user-controlled, so it must be HTML-escaped where it lands
+// in an email heading (same hygiene as the message preview).
+test("email templates: the runner's name is HTML-escaped in headings", async () => {
+  const { coachNotificationEmail, welcomeEmail } = await import("@/lib/email/templates");
+  const evil = "<script>x</script>";
+  const emails = [
+    coachNotificationEmail({
+      name: evil,
+      preview: "hi",
+      appUrl: "https://x",
+      unsubscribeUrl: "https://x/u",
+    }),
+    welcomeEmail({ name: evil, appUrl: "https://x" }),
+  ];
+  for (const email of emails) {
+    assert.ok(!email.html.includes("<script>"), "raw tag must not appear in the email");
+    assert.ok(email.html.includes("&lt;script&gt;"), "name escaped in the heading");
+  }
+});
+
 // Delivery bookkeeping: undelivered lookup, mark-seen, the atomic one-per-day
 // email claim, and the unsubscribe pause flag.
 test("delivery: undelivered/seen, daily-cap claim, pause flag", async () => {

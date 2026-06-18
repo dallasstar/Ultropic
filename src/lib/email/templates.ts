@@ -57,8 +57,10 @@ function p(text: string): string {
   return `<p style="font-size:15px;line-height:1.6;margin:0 0 12px;color:${TEXT};">${text}</p>`;
 }
 
+// Escaped at the source: the runner's name is user-controlled and only ever
+// rendered into HTML email headings, so escape it here so every caller is safe.
 const firstName = (name: string | null) =>
-  (name?.trim().split(/\s+/)[0] ?? "there") || "there";
+  escapeHtml((name?.trim().split(/\s+/)[0] ?? "there") || "there");
 
 export function welcomeEmail(o: { name: string | null; appUrl: string }): Email {
   return {
