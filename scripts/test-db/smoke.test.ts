@@ -3125,6 +3125,51 @@ test("setupTraining: validates + creates a plannable config (custom distance)", 
   await pool.query(`DELETE FROM "user" WHERE id = $1`, [uid]);
 });
 
+// ease_or_pause_plan frames by reason_kind: injury MUST keep the physio safety
+// advice; travel/life must drop all medical framing.
+test("ease_or_pause_plan: injury keeps physio advice, travel drops it", async () => {
+  const { pool } = await import("@/lib/db");
+  const { TOOL_HANDLERS } = await import("@/lib/coach/tool-handlers");
+  const uid = "pause-kind";
+  await pool.query(`DELETE FROM "user" WHERE id = $1`, [uid]);
+  await pool.query(
+    `INSERT INTO "user" (id, name, email, "emailVerified", "createdAt", "updatedAt")
+     VALUES ($1, 'Pause', $2, true, NOW(), NOW())`,
+    [uid, `${uid}@example.com`],
+  );
+  const today = await p4Today();
+  const range = { start_date: today, end_date: addUTC(today, 5) };
+
+  const injury = await TOOL_HANDLERS.ease_or_pause_plan(uid, {
+    action: "pause",
+    reason: "sharp knee pain",
+    reason_kind: "injury",
+    ...range,
+  });
+  assert.match(injury.output, /physiotherapist/i, "injury → recommend a physio");
+
+  const def = await TOOL_HANDLERS.ease_or_pause_plan(uid, {
+    action: "pause",
+    reason: "knee",
+    ...range,
+  });
+  assert.match(def.output, /physiotherapist/i, "default (no kind) → still injury-safe");
+
+  const travel = await TOOL_HANDLERS.ease_or_pause_plan(uid, {
+    action: "ease",
+    reason: "in Tokyo for work",
+    reason_kind: "travel",
+    ...range,
+  });
+  assert.ok(
+    !/physiotherapist|diagnos|doctor/i.test(travel.output),
+    "travel → no medical framing",
+  );
+  assert.match(travel.output, /trip|away/i, "travel → supportive framing");
+
+  await pool.query(`DELETE FROM "user" WHERE id = $1`, [uid]);
+});
+
 // log_run records a run that didn't sync, against that day's planned session,
 // and marks it complete with the runner's metrics.
 test("log_run tool: logs a manual run against the day's session", async () => {

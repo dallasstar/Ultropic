@@ -181,6 +181,12 @@ async function handleEaseOrPause(userId: string, args: unknown): Promise<ToolRes
     const a = asRecord(args);
     const action = a.action === "pause" ? "pause" : "ease";
     const reason = typeof a.reason === "string" ? a.reason : null;
+    // Default to injury — keeps the existing pain/physio safety unless the runner
+    // is clearly easing for travel / illness / a busy stretch (no medical framing).
+    const reasonKind =
+      a.reason_kind === "travel" || a.reason_kind === "life" || a.reason_kind === "illness"
+        ? a.reason_kind
+        : "injury";
     const tz = await getUserTimezone(userId);
     const today = todayInTimeZone(tz);
     const windowEnd = shiftDays(today, WINDOW_DAYS - 1);
@@ -194,13 +200,19 @@ async function handleEaseOrPause(userId: string, args: unknown): Promise<ToolRes
       tier: 2,
       status: "proposed",
       reason,
-      params: { action, startDate, endDate, reason },
+      params: { action, startDate, endDate, reason, reasonKind },
     });
+    const verb = action === "pause" ? "pause running" : "ease the sessions to easy/recovery only";
+    const framing =
+      reasonKind === "injury"
+        ? `Acknowledge their pain calmly without alarm, say you can ${verb} for that stretch, and ALWAYS recommend they see a physiotherapist for a proper assessment and return-to-run plan. Do NOT diagnose, name a condition, or prescribe rehab.`
+        : reasonKind === "illness"
+          ? `Be reassuring: say you can ${verb} so they can recover, and suggest rest and seeing a doctor if it lingers or worsens. Don't diagnose.`
+          : reasonKind === "travel"
+            ? `Be upbeat: say you can ${verb} while they're away so the trip isn't a source of training stress, and the plan picks back up when they're home. No guilt, no medical advice.`
+            : `Be supportive: say you can ${verb} while life is busy so training stays low-pressure, and you'll ramp back up when things settle. No guilt.`;
     return {
-      output:
-        "This is an OFFER the runner accepts. Acknowledge their pain calmly without alarm, say you can " +
-        (action === "pause" ? "pause running" : "ease the sessions to easy/recovery only") +
-        " for that stretch, and ALWAYS recommend they see a physiotherapist for a proper assessment and return-to-run plan. Do NOT diagnose, name a condition, or prescribe rehab.",
+      output: `This is an OFFER the runner accepts — tell them what you can do and let them choose. ${framing}`,
       action: { id, tool: "ease_or_pause_plan", tier: 2, status: "proposed", reason },
     };
   } catch {
