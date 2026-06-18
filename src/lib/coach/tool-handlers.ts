@@ -20,6 +20,8 @@ import {
   deleteRace,
   getRaceById,
   getUserTimezone,
+  setCheckInFrequency,
+  setCoachEmailPaused,
   updateRace,
   updateTrainingPreferences,
   type RaceInput,
@@ -562,6 +564,34 @@ async function handleReschedule(userId: string, args: unknown): Promise<ToolResu
   }
 }
 
+async function handleSetNotifications(userId: string, args: unknown): Promise<ToolResult> {
+  try {
+    const a = asRecord(args);
+    let changed = false;
+    if (typeof a.email_notifications === "boolean") {
+      await setCoachEmailPaused(userId, !a.email_notifications);
+      changed = true;
+    }
+    const freq = a.check_in_frequency;
+    if (freq === "weekly" || freq === "biweekly" || freq === "off") {
+      await setCheckInFrequency(userId, freq);
+      changed = true;
+    }
+    if (!changed) {
+      return {
+        output:
+          "Ask the runner what they'd like — coach emails on or off, and how often you check in (weekly, every two weeks, or never).",
+      };
+    }
+    return {
+      output:
+        "Updated their notification preferences — confirm warmly what you changed, and reassure them their coach messages always stay in the app; this only controls the email nudges and how often you reach out unprompted.",
+    };
+  } catch {
+    return { output: "Couldn't update notifications just now; they can also change this on their dashboard." };
+  }
+}
+
 export const TOOL_HANDLERS: Record<string, ToolHandler> = {
   adjust_plan: handleAdjustPlan,
   handle_missed_run: handleMissedRun,
@@ -572,4 +602,5 @@ export const TOOL_HANDLERS: Record<string, ToolHandler> = {
   update_training: handleUpdateTraining,
   log_run: handleLogRun,
   reschedule_workout: handleReschedule,
+  set_notifications: handleSetNotifications,
 };

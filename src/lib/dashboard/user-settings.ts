@@ -90,6 +90,8 @@ export type TrainingConfiguration = {
   // are; checkIn = the proactive weekly check-in cadence.
   coachFeedbackFrequency: "minimal" | "balanced" | "detailed";
   checkInFrequency: "weekly" | "biweekly" | "off";
+  // P1a: whether the runner muted coach notification emails (the unsubscribe flag).
+  coachEmailPaused: boolean;
   createdAt: Date;
   updatedAt: Date;
 };
@@ -138,6 +140,7 @@ type TrainingConfigurationRow = {
   include_strength: boolean | null;
   coach_feedback_frequency: string | null;
   check_in_frequency: string | null;
+  coach_email_paused: boolean | null;
   created_at: Date;
   updated_at: Date;
 };
@@ -207,6 +210,7 @@ function mapTrainingConfiguration(
     )
       ? (row.check_in_frequency as "weekly" | "biweekly" | "off")
       : "weekly",
+    coachEmailPaused: row.coach_email_paused ?? false,
     weekdayTimeCapMin: row.weekday_time_cap_min,
     equipmentProfile: row.equipment_profile,
     funVsCompetition: row.fun_vs_competition,
@@ -753,6 +757,18 @@ export async function setCoachEmailPaused(
   );
 }
 
+/** How often the coach proactively checks in: weekly, every 2 weeks, or never. */
+export async function setCheckInFrequency(
+  userId: string,
+  frequency: "weekly" | "biweekly" | "off",
+): Promise<void> {
+  await pool.query(
+    `UPDATE training_configurations SET check_in_frequency = $2, updated_at = NOW()
+     WHERE user_id = $1`,
+    [userId, frequency],
+  );
+}
+
 export async function getTrainingConfigurationByUserId(userId: string) {
   const result = await pool.query<TrainingConfigurationRow>(
     `SELECT
@@ -786,6 +802,7 @@ export async function getTrainingConfigurationByUserId(userId: string) {
        include_strength,
        coach_feedback_frequency,
        check_in_frequency,
+       coach_email_paused,
        created_at,
        updated_at
      FROM training_configurations

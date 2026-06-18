@@ -176,6 +176,8 @@ export default function DashboardClient({
   intervalsConnected,
   watchStatus,
   planMode,
+  coachEmailPaused,
+  checkInFrequency,
 }: {
   initialConnection: IntervalsStatus;
   initialConnectionMessage: { type: "success" | "error"; text: string } | null;
@@ -187,11 +189,17 @@ export default function DashboardClient({
   intervalsConnected: boolean;
   watchStatus: WatchStatus;
   planMode: "structured" | "flexible";
+  coachEmailPaused: boolean;
+  checkInFrequency: "weekly" | "biweekly" | "off";
 }) {
   const router = useRouter();
   const [connection, setConnection] = useState(initialConnection);
   const [checkingRuns, setCheckingRuns] = useState(false);
   const [switchingMode, setSwitchingMode] = useState(false);
+  // Coach-notification prefs (optimistic). emailsOn is the re-subscribe control.
+  const [emailsOn, setEmailsOn] = useState(!coachEmailPaused);
+  const [checkIn, setCheckIn] = useState(checkInFrequency);
+  const [savingNotif, setSavingNotif] = useState(false);
   // Are the runner's workouts actually arriving? (server snapshot; refreshed by
   // "Check for runs"). Drives the friendly connected / waiting-for-runs states.
   const runsSeen = watchStatus.linked && watchStatus.runsSeen === true;
@@ -334,6 +342,31 @@ export default function DashboardClient({
       // leave as-is; the runner can retry
     } finally {
       setSwitchingMode(false);
+    }
+  }
+
+  // Save a coach-notification preference (optimistic; rolls back on failure).
+  async function saveNotifications(patch: {
+    emailNotifications?: boolean;
+    checkInFrequency?: "weekly" | "biweekly" | "off";
+  }) {
+    const prevEmails = emailsOn;
+    const prevCheckIn = checkIn;
+    if (patch.emailNotifications !== undefined) setEmailsOn(patch.emailNotifications);
+    if (patch.checkInFrequency !== undefined) setCheckIn(patch.checkInFrequency);
+    setSavingNotif(true);
+    try {
+      const res = await fetch("/api/dashboard/notifications", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(patch),
+      });
+      if (!res.ok) throw new Error();
+    } catch {
+      setEmailsOn(prevEmails);
+      setCheckIn(prevCheckIn);
+    } finally {
+      setSavingNotif(false);
     }
   }
 
@@ -611,6 +644,46 @@ export default function DashboardClient({
         ) : null}
 
         {trainingMsg ? <p className="note">{trainingMsg}</p> : null}
+      </section>
+
+      {/* Coaching & notifications */}
+      <section className="card">
+        <h2>Coaching &amp; notifications</h2>
+        <p className="card-sub">
+          How your coach keeps in touch. Changes save automatically — your coach
+          messages are always in the app; this only controls the nudges.
+        </p>
+        <div className="grid">
+          <label>
+            Email me when my coach messages
+            <select
+              disabled={savingNotif}
+              onChange={(e) =>
+                void saveNotifications({ emailNotifications: e.target.value === "on" })
+              }
+              value={emailsOn ? "on" : "off"}
+            >
+              <option value="on">On — a heads-up with a link back</option>
+              <option value="off">Off</option>
+            </select>
+          </label>
+          <label>
+            Proactive check-ins
+            <select
+              disabled={savingNotif}
+              onChange={(e) =>
+                void saveNotifications({
+                  checkInFrequency: e.target.value as "weekly" | "biweekly" | "off",
+                })
+              }
+              value={checkIn}
+            >
+              <option value="weekly">Weekly</option>
+              <option value="biweekly">Every 2 weeks</option>
+              <option value="off">Never</option>
+            </select>
+          </label>
+        </div>
       </section>
 
       {/* Profile */}

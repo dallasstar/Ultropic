@@ -168,6 +168,8 @@ export default async function DashboardPage({
       intervalsConnected={Boolean(connection)}
       watchStatus={watchStatus}
       planMode={training?.planMode ?? "structured"}
+      coachEmailPaused={training?.coachEmailPaused ?? false}
+      checkInFrequency={training?.checkInFrequency ?? "weekly"}
     />
   );
 }

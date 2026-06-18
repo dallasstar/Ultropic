@@ -3125,6 +3125,45 @@ test("setupTraining: validates + creates a plannable config (custom distance)", 
   await pool.query(`DELETE FROM "user" WHERE id = $1`, [uid]);
 });
 
+// Notification prefs: the config exposes them, and set_notifications (shared with
+// the dashboard route) can mute AND re-enable emails — the re-subscribe path the
+// unsubscribe link never offered back — plus change the check-in cadence.
+test("set_notifications: mute + re-subscribe emails, change check-in cadence", async () => {
+  const { pool } = await import("@/lib/db");
+  const { TOOL_HANDLERS } = await import("@/lib/coach/tool-handlers");
+  const { getTrainingConfigurationByUserId } = await import("@/lib/dashboard/user-settings");
+  const uid = "notif-user";
+  await pool.query(`DELETE FROM "user" WHERE id = $1`, [uid]);
+  await pool.query(
+    `INSERT INTO "user" (id, name, email, "emailVerified", "createdAt", "updatedAt")
+     VALUES ($1, 'Notif', $2, true, NOW(), NOW())`,
+    [uid, `${uid}@example.com`],
+  );
+  await pool.query(`INSERT INTO training_configurations (user_id) VALUES ($1)`, [uid]);
+
+  // Defaults: emails on (not paused), weekly check-ins — and the config exposes them.
+  let cfg = await getTrainingConfigurationByUserId(uid);
+  assert.equal(cfg?.coachEmailPaused, false, "default: emails on");
+  assert.equal(cfg?.checkInFrequency, "weekly", "default: weekly check-ins");
+
+  // Mute emails + go fortnightly.
+  await TOOL_HANDLERS.set_notifications(uid, {
+    email_notifications: false,
+    check_in_frequency: "biweekly",
+  });
+  cfg = await getTrainingConfigurationByUserId(uid);
+  assert.equal(cfg?.coachEmailPaused, true, "emails muted");
+  assert.equal(cfg?.checkInFrequency, "biweekly", "cadence changed");
+
+  // RE-SUBSCRIBE — the gap Codex flagged (unsubscribe was one-way).
+  await TOOL_HANDLERS.set_notifications(uid, { email_notifications: true });
+  cfg = await getTrainingConfigurationByUserId(uid);
+  assert.equal(cfg?.coachEmailPaused, false, "emails re-enabled (re-subscribe works)");
+  assert.equal(cfg?.checkInFrequency, "biweekly", "cadence untouched by a partial update");
+
+  await pool.query(`DELETE FROM "user" WHERE id = $1`, [uid]);
+});
+
 // reschedule_workout rotates a session between fixed-date rows (never changing
 // workout_date — the orphan-safety point) and is undoable.
 test("reschedule_workout tool: swap rotates content, keeps dates, undoes", async () => {
