@@ -25,6 +25,7 @@ export type OnboardingInitial = {
   ambition: Ambition;
   availableDays: string[];
   weeklyVolumeKm: string;
+  weeklyDurationHours: string;
   zone2Pace: string;
   goalsNote: string;
   surface: Surface;
@@ -57,7 +58,7 @@ export default function OnboardingModal({
 }: {
   open: boolean;
   onClose: () => void;
-  onPlanQueued?: () => void;
+  onPlanQueued?: (start: StartChoice) => void;
   intervalsConnected: boolean;
   initial?: OnboardingInitial;
   title?: string;
@@ -66,6 +67,12 @@ export default function OnboardingModal({
   const [volume, setVolume] = useState(initial?.weeklyVolumeKm ?? "");
   // Pre-filled (editing) → default to whatever they typed before, not device.
   const [useDeviceVolume, setUseDeviceVolume] = useState(
+    initial ? false : intervalsConnected,
+  );
+  const [durationHours, setDurationHours] = useState(
+    initial?.weeklyDurationHours ?? "",
+  );
+  const [useDeviceDuration, setUseDeviceDuration] = useState(
     initial ? false : intervalsConnected,
   );
   const [pace, setPace] = useState(initial?.zone2Pace ?? "");
@@ -97,6 +104,10 @@ export default function OnboardingModal({
   const distanceKm =
     distanceSel === "custom" ? Number(customKm) : Number(distanceSel);
   const goalType: "general" | "race" = raceDate ? "race" : "general";
+  const timeFirstCandidate =
+    surface === "technical_trail" ||
+    surface === "runnable_trail" ||
+    distanceKm >= 50;
 
   function toggleDay(d: string) {
     setDays((prev) => (prev.includes(d) ? prev.filter((x) => x !== d) : [...prev, d]));
@@ -106,6 +117,14 @@ export default function OnboardingModal({
     setError("");
     if (!useDeviceVolume && !(volume.trim() !== "" && Number(volume) >= 0)) {
       setError("Enter your weekly distance.");
+      return;
+    }
+    if (
+      !useDeviceDuration &&
+      durationHours.trim() !== "" &&
+      !(Number(durationHours) >= 0)
+    ) {
+      setError("Enter your weekly running time, or leave it blank.");
       return;
     }
     if (days.length < 1) {
@@ -131,6 +150,11 @@ export default function OnboardingModal({
           elevationGainM: elev ? Number(elev) : null,
           useDeviceVolume,
           weeklyVolumeKm: useDeviceVolume ? null : Number(volume),
+          useDeviceDuration,
+          weeklyDurationMin:
+            useDeviceDuration || durationHours.trim() === ""
+              ? null
+              : Math.round(Number(durationHours) * 60),
           useDevicePace,
           zone2PaceSeconds: useDevicePace ? null : paceToSeconds(pace),
           start,
@@ -151,7 +175,7 @@ export default function OnboardingModal({
         setBusy(false);
         return;
       }
-      onPlanQueued?.();
+      onPlanQueued?.(start);
       onClose();
       router.refresh();
     } catch {
@@ -178,13 +202,49 @@ export default function OnboardingModal({
         </div>
         <p className="ob-modal-sub">Survey · plan · connect device</p>
 
+        <div className="ob-q">
+          Recent running volume
+        </div>
+
+        {timeFirstCandidate ? (
+          <label className="ob-q">
+            Average hours per week (past 4 weeks) · optional
+            {intervalsConnected ? (
+              <button
+                type="button"
+                className={`ob-chip ${useDeviceDuration ? "on" : ""}`}
+                onClick={() => setUseDeviceDuration((v) => !v)}
+              >
+                {deviceTag}
+              </button>
+            ) : null}
+            {!useDeviceDuration ? (
+              <span className="ob-inline">
+                <input
+                  inputMode="decimal"
+                  onChange={(e) => setDurationHours(e.target.value)}
+                  placeholder="e.g. 5.5"
+                  value={durationHours}
+                />
+                <span className="ob-unit">h / week</span>
+              </span>
+            ) : (
+              <span className="ob-note">{"We'll read this from your device."}</span>
+            )}
+          </label>
+        ) : null}
+
         <label className="ob-q">
           Average km per week (past 4 weeks)
           {intervalsConnected ? (
             <button
               type="button"
               className={`ob-chip ${useDeviceVolume ? "on" : ""}`}
-              onClick={() => setUseDeviceVolume((v) => !v)}
+              onClick={() => {
+                const next = !useDeviceVolume;
+                setUseDeviceVolume(next);
+                setUseDeviceDuration(next);
+              }}
             >
               {deviceTag}
             </button>
@@ -202,7 +262,41 @@ export default function OnboardingModal({
           ) : (
             <span className="ob-note">{"We'll read this from your device."}</span>
           )}
+          {timeFirstCandidate ? (
+            <span className="ob-note">
+              Used as a book-tier safety input; trail and ultra sessions show time
+              first.
+            </span>
+          ) : null}
         </label>
+
+        {!timeFirstCandidate ? (
+          <label className="ob-q">
+            Average hours per week (past 4 weeks) · optional
+            {intervalsConnected ? (
+              <button
+                type="button"
+                className={`ob-chip ${useDeviceDuration ? "on" : ""}`}
+                onClick={() => setUseDeviceDuration((v) => !v)}
+              >
+                {deviceTag}
+              </button>
+            ) : null}
+            {!useDeviceDuration ? (
+              <span className="ob-inline">
+                <input
+                  inputMode="decimal"
+                  onChange={(e) => setDurationHours(e.target.value)}
+                  placeholder="e.g. 4"
+                  value={durationHours}
+                />
+                <span className="ob-unit">h / week</span>
+              </span>
+            ) : (
+              <span className="ob-note">{"We'll read this from your device."}</span>
+            )}
+          </label>
+        ) : null}
 
         <label className="ob-q">
           Usual easy (Zone 2) pace

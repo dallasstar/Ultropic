@@ -1,6 +1,7 @@
 import { notFound } from "next/navigation";
 
 import {
+  getTrainingConfigurationByUserId,
   getUserProfileByUserId,
   getUserTimezone,
 } from "@/lib/dashboard/user-settings";
@@ -9,6 +10,8 @@ import { routesForWorkout } from "@/lib/routes/for-workout";
 import type { RouteSuggestion } from "@/lib/routes/recommend";
 import { requireUserId } from "@/lib/session";
 import { todayInTimeZone } from "@/lib/time";
+import { displayModeFor } from "@/lib/training-plans/display";
+import { getLatestTrainingPlanByUserId } from "@/lib/training-plans/store";
 
 import SessionDetail from "../../run/session-detail";
 
@@ -24,7 +27,13 @@ export default async function WorkoutDetailPage({
   if (!detail) {
     notFound();
   }
-  const today = todayInTimeZone(await getUserTimezone(userId));
+  const [tz, training, plan] = await Promise.all([
+    getUserTimezone(userId),
+    getTrainingConfigurationByUserId(userId),
+    getLatestTrainingPlanByUserId(userId),
+  ]);
+  const today = todayInTimeZone(tz);
+  const displayMode = displayModeFor(training, plan?.plan);
 
   // Where to run it — for sessions still ahead (today or future, not yet run).
   let routes: RouteSuggestion[] = [];
@@ -48,6 +57,7 @@ export default async function WorkoutDetailPage({
       today={today}
       routes={routes}
       basePostal={basePostal}
+      displayMode={displayMode}
     />
   );
 }

@@ -325,6 +325,7 @@ async function handleSetupTraining(userId: string, args: unknown): Promise<ToolR
       ambition: a.ambition as Ambition,
       availableDays,
       weeklyVolumeKm: asNumber(a.weekly_volume_km),
+      weeklyDurationMin: asNumber(a.weekly_duration_min),
       surface: (a.surface as Surface) ?? null,
       elevationGainM: asNumber(a.elevation_gain_m),
       goalsDescription:
@@ -564,6 +565,7 @@ async function handleUpdateTraining(userId: string, args: unknown): Promise<Tool
       v != null && v >= min && v <= max ? v : null;
     const dist = inRange(asNumber(a.distance_km), 0.1, 500);
     const vol = inRange(asNumber(a.weekly_volume_km), 0, 250);
+    const duration = inRange(asNumber(a.weekly_duration_min), 0, 3600);
     const elev = inRange(asNumber(a.elevation_gain_m), 0, 30000);
     const time = inRange(asNumber(a.target_time_minutes), 1, 100000);
     const startChoice: StartChoice | null =
@@ -579,11 +581,12 @@ async function handleUpdateTraining(userId: string, args: unknown): Promise<Tool
       targetRaceTimeMinutes: time,
       priorityRaceDistanceKm: dist,
       weeklyVolumeKm: vol,
+      weeklyDurationMin: duration,
     };
     if (Object.values(partial).every((v) => v == null) && startChoice == null) {
       return {
         output:
-          "Ask the runner what they'd like to change — their training days, goal distance, how hard they're going for it, a target time, terrain, start date, or current weekly mileage.",
+          "Ask the runner what they'd like to change — their training days, goal distance, how hard they're going for it, a target time, terrain, start date, current weekly mileage, or weekly running time.",
       };
     }
     const updated =

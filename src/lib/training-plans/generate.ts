@@ -21,6 +21,7 @@ import { racePrep } from "@/lib/training-plans/race-prep";
 import { getActiveNoRunWindows } from "@/lib/dashboard/no-run-windows";
 import { getAthleteMemory, getRecentDailyState } from "@/lib/coach/agent";
 import { computeFuelingTarget } from "@/lib/training-plans/fueling-targets";
+import { displayModeFor } from "@/lib/training-plans/display";
 
 export const WORKOUT_TYPES = [
   "easy",
@@ -609,6 +610,8 @@ export async function generateWindowWorkouts(values: {
     targetElevationGainM: number | null;
     targetKm: number | null;
     longRunKm: number | null;
+    targetDurationMin: number | null;
+    longRunDurationMin: number | null;
     phase: string | null;
   } | null;
 }) {
@@ -616,6 +619,8 @@ export async function generateWindowWorkouts(values: {
   const { training, startDate, days } = values;
   // Scope retrieval to the goal's methodology store(s) (distance × surface).
   const methodology = methodologyFromTraining(training);
+  const displayMode = displayModeFor(training);
+  const timeFirst = displayMode === "time_vert_first";
   // Resolve terrain ONCE, in code (the single source of truth) — threaded into
   // the session prescriptions, the elevation instruction, and the post-LLM
   // sanitizer so the LLM is never asked to decide "is this goal hilly?".
@@ -730,6 +735,9 @@ export async function generateWindowWorkouts(values: {
   const windowEffortLine = effortAnchored
     ? "EFFORT is the primary prescription, pace only a loose reference (paces are meaningless on climbs and technical ground). For EVERY segment fill `effort` (a plain descriptor — \"easy / conversation\", \"steady\", \"comfortably hard\", \"hard\") and `rpe` (a 0–10 band, e.g. \"2-3\" easy, \"4-5\" steady, \"6-7\" threshold, \"8-9\" hard), and state the effort + a concrete anchor in the description: easy = hold a full conversation; steady = speak in 6–7-word sentences; threshold = comfortably hard, about a 1-hour race effort; hard/VO2 = a 3–5-minute race effort. Give a pace only where the ground is runnable/flat, and only as a reference."
     : "Lead with EFFORT, with pace as the precise reference for quality work. For EVERY segment fill `effort` (\"easy / conversation\", \"steady\", \"comfortably hard\", \"hard\") and `rpe` (0–10 band: \"2-3\" easy, \"4-5\" steady, \"5-6\" marathon, \"6-7\" threshold, \"8-9\" hard), with a concrete anchor (easy = hold a full conversation; threshold = comfortably hard, ~1-hour race effort; VO2 = a 3–5-minute race effort). Easy / recovery / warm-up / cool-down / long runs are prescribed by EFFORT (the pace is just a not-faster-than cap). For the quality work — threshold, VO2max, marathon-pace — give BOTH the effort/RPE AND a precise pace target.";
+  const windowVolumeLine = timeFirst
+    ? "TIME-FIRST trail/ultra plan: if weekly duration targets are provided, make planned_duration_min add up to them and make the long run match the long-run duration target. planned_distance_km is an estimate for routes/watch context and must stay inside the provided km envelope; do not make the runner chase it."
+    : "If this window's weekly plan targets are provided, make the daily workouts add up to each week's volume, long run, and focus.";
 
   // FLEXIBLE MODE = the off-ramp (the runner downshifted because life got busy).
   // Everything stays easy, every session is optional + swappable, and the only
@@ -793,7 +801,7 @@ export async function generateWindowWorkouts(values: {
       "Use the retrieved material as private guidance only. Do not mention sources, documents, vector stores, citations, retrieval, or file search.",
       "Sound like a coach talking to the runner, not an encyclopedia or search engine.",
       windowFlexLine,
-      "If this window's weekly plan targets are provided, make the daily workouts add up to each week's volume, long run, and focus.",
+      windowVolumeLine,
       windowElevationLine,
       "If recent training history is provided, calibrate volume, pace, and intensity to it. Respect a safe weekly progression and do not prescribe more than the athlete's recent training supports.",
       "Create one calendar item for each date in the requested range. Calendar items must be running workouts, rest days, or races only.",

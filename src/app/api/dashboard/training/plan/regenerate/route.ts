@@ -31,6 +31,7 @@ function toPublicTrainingPlan(plan: StoredTrainingPlanWithWorkouts | null) {
     requestedAt: plan.plan.requestedAt?.toISOString() ?? null,
     generationError: plan.plan.generationError,
     pushError: plan.plan.pushError,
+    structuredStartDate: plan.plan.structuredStartDate,
     workouts: plan.workouts.map((workout) => ({
       date: workout.date,
       description: workout.description,

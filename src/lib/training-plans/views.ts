@@ -10,6 +10,7 @@ import { groupFragments, toStartMs } from "@/lib/runs/sessions";
 import { routesForWorkout } from "@/lib/routes/for-workout";
 import type { RouteSuggestion } from "@/lib/routes/recommend";
 import { todayInTimeZone } from "@/lib/time";
+import { displayModeFor, type PlanDisplayMode } from "@/lib/training-plans/display";
 import { getPlanWeeks, type PlanWeek } from "@/lib/training-plans/macro-store";
 import { isVertGoal } from "@/lib/training-plans/methodology";
 import {
@@ -288,6 +289,11 @@ export type MacroSummary = {
   weekNumber: number | null;
   totalWeeks: number;
   phase: string | null;
+  targetKm: number | null;
+  longRunKm: number | null;
+  targetDurationMin: number | null;
+  longRunDurationMin: number | null;
+  targetElevationGainM: number | null;
 };
 
 function buildMacroSummary(weeks: PlanWeek[], today: string): MacroSummary | null {
@@ -302,14 +308,22 @@ function buildMacroSummary(weeks: PlanWeek[], today: string): MacroSummary | nul
     weekNumber: current?.weekNumber ?? null,
     totalWeeks: weeks.length,
     phase: phase ? phase.charAt(0).toUpperCase() + phase.slice(1) : null,
+    targetKm: current?.targetKm ?? null,
+    longRunKm: current?.longRunKm ?? null,
+    targetDurationMin: current?.targetDurationMin ?? null,
+    longRunDurationMin: current?.longRunDurationMin ?? null,
+    targetElevationGainM: current?.targetElevationGainM ?? null,
   };
 }
 
 export type TodayView = {
   planStatus: TrainingPlanStatus | null;
+  todayDate: string | null;
   today: WorkoutView | null;
   upcoming: WorkoutView[];
+  displayMode: PlanDisplayMode;
   macro: MacroSummary | null;
+  structuredStartDate: string | null;
   todayRunDetail: RunDetailView | null;
   todayRoutes: RouteSuggestion[];
   todayWorkoutId: string | null;
@@ -321,9 +335,12 @@ export async function getTodayView(userId: string): Promise<TodayView> {
   if (!plan) {
     return {
       planStatus: null,
+      todayDate: null,
       today: null,
       upcoming: [],
+      displayMode: "distance_first",
       macro: null,
+      structuredStartDate: null,
       todayRunDetail: null,
       todayRoutes: [],
       todayWorkoutId: null,
@@ -333,12 +350,13 @@ export async function getTodayView(userId: string): Promise<TodayView> {
   const ids = plan.workouts
     .map((w) => w.completedActivityId)
     .filter((id): id is string => Boolean(id));
-  const [completed, heatMap, weeks, tz, profile] = await Promise.all([
+  const [completed, heatMap, weeks, tz, profile, training] = await Promise.all([
     fetchActivityStats(ids),
     loadUserHeat(userId),
     getPlanWeeks(userId),
     getUserTimezone(userId),
     getUserProfileByUserId(userId),
+    getTrainingConfigurationByUserId(userId),
   ]);
   const today = todayInTimeZone(tz);
   const views = plan.workouts.map((w) =>
@@ -364,9 +382,12 @@ export async function getTodayView(userId: string): Promise<TodayView> {
 
   return {
     planStatus: plan.plan.status,
+    todayDate: today,
     today: todayView,
     upcoming: views.filter((v) => v.date > today).slice(0, 6),
+    displayMode: displayModeFor(training, plan.plan),
     macro: buildMacroSummary(weeks, today),
+    structuredStartDate: plan.plan.structuredStartDate,
     todayRunDetail,
     todayRoutes,
     todayWorkoutId: todayWorkout?.id ?? null,
@@ -392,6 +413,7 @@ export type RunListItem = {
   weekday: string;
   label: string;
   distanceKm: number | null;
+  durationMin: number | null;
   pace: string | null;
   matched: boolean;
   /** Fragments in this session (>1 = an accidental stop/restart, merged). */
@@ -400,13 +422,17 @@ export type RunListItem = {
 
 export type WeekView = {
   planStatus: TrainingPlanStatus | null;
+  today: string;
   weekOffset: number;
   rangeLabel: string;
   slots: WeekSlot[];
   hasMissed: boolean;
   coachInsight: { tone: "teal" | "amber"; text: string } | null;
   stats: WeekStat[];
+  displayMode: PlanDisplayMode;
   macro: MacroSummary | null;
+  weekMacro: MacroSummary | null;
+  structuredStartDate: string | null;
   runs: RunListItem[];
 };
 
@@ -486,6 +512,7 @@ async function fetchWeekRuns(
         weekday: weekdayLabel(date),
         label: primary.name?.trim() || typeLabel(primary.type) || "Run",
         distanceKm: hasDist ? distM / 1000 : null,
+        durationMin: hasMoving ? Math.round(movingS / 60) : null,
         pace: paceSecPerKm === null ? null : `${formatPaceValue(paceSecPerKm)}/km`,
         matched: session.some((r) => matchedIds.has(r.id)),
         parts: session.length,
@@ -560,13 +587,17 @@ export async function getWeekView(
     const runs = await fetchWeekRuns(userId, weekStart, weekEnd, new Set());
     return {
       planStatus: null,
+      today,
       weekOffset,
       rangeLabel: formatRange(weekStart, weekEnd),
       slots: buildSlots(new Map(), new Map(), new Map(), countRunsByDate(runs)),
       hasMissed: false,
       coachInsight: null,
       stats: [],
+      displayMode: "distance_first",
       macro: null,
+      weekMacro: null,
+      structuredStartDate: null,
       runs,
     };
   }
@@ -589,14 +620,20 @@ export async function getWeekView(
   );
   const runs = await fetchWeekRuns(userId, weekStart, weekEnd, matchedIds);
   const slots = buildSlots(completed, byDate, heatMap, countRunsByDate(runs));
+  const displayMode = displayModeFor(training, plan.plan);
 
   const plannedKm = slots.reduce(
     (sum, s) => sum + (s.workout?.distanceKm ?? 0),
     0,
   );
+  const plannedMin = slots.reduce(
+    (sum, s) => sum + (s.workout?.durationMin ?? 0),
+    0,
+  );
   // Completed volume counts every run that week — including the second leg of a
   // double and self-directed runs — not just the one matched to each plan day.
   const completedKm = runs.reduce((sum, r) => sum + (r.distanceKm ?? 0), 0);
+  const completedMin = runs.reduce((sum, r) => sum + (r.durationMin ?? 0), 0);
   const hasMissed = slots.some((s) => s.workout?.status === "missed");
 
   // Average HR across the last 7 days of real activities (user-local days).
@@ -651,11 +688,17 @@ export async function getWeekView(
       : null;
 
   const stats: WeekStat[] = [
-    {
-      key: "Week volume",
-      value: `${plannedKm.toFixed(0)} km`,
-      sub: `${completedKm.toFixed(0)} km completed`,
-    },
+    displayMode === "time_vert_first"
+      ? {
+          key: "Week time",
+          value: `${Math.round(plannedMin / 60 * 10) / 10} h`,
+          sub: `${Math.round(completedMin / 60 * 10) / 10} h completed · ≈${plannedKm.toFixed(0)} km`,
+        }
+      : {
+          key: "Week load",
+          value: `${plannedKm.toFixed(0)} km`,
+          sub: `${completedKm.toFixed(0)} km completed`,
+        },
     ...(weeklyVertTarget != null && weeklyVertTarget > 0
       ? [
           {
@@ -680,7 +723,13 @@ export async function getWeekView(
       value: nextKey ? weekdayLabel(nextKey.date) : "—",
       sub: nextKey
         ? `${typeLabel(nextKey.workoutType)} ${
-            nextKey.plannedDistanceKm ? `${nextKey.plannedDistanceKm} km` : ""
+            displayMode === "time_vert_first"
+              ? nextKey.plannedDurationMin
+                ? `${nextKey.plannedDurationMin} min`
+                : ""
+              : nextKey.plannedDistanceKm
+                ? `${nextKey.plannedDistanceKm} km`
+                : ""
           }`.trim()
         : "easy week",
     },
@@ -688,13 +737,17 @@ export async function getWeekView(
 
   return {
     planStatus: plan.plan.status,
+    today,
     weekOffset,
     rangeLabel: formatRange(weekStart, weekEnd),
     slots,
     hasMissed,
     coachInsight,
     stats,
+    displayMode,
     macro: buildMacroSummary(weeks, today),
+    weekMacro: buildMacroSummary(weeks, weekStart),
+    structuredStartDate: plan.plan.structuredStartDate,
     runs,
   };
 }

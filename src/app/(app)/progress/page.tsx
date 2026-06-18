@@ -3,6 +3,7 @@ import {
   getProgressView,
   type FitnessPoint,
 } from "@/lib/progress/views";
+import { formatDurationShort } from "@/lib/training-plans/display";
 
 function formLabel(form: number | null) {
   if (form === null) return "—";
@@ -62,6 +63,9 @@ export default async function ProgressPage() {
   const atlPath = seriesPath(v.fitness, (p) => p.atl, min, max);
 
   const maxKm = Math.max(1, ...v.weekly.map((w) => w.km));
+  const maxMin = Math.max(1, ...v.weekly.map((w) => w.durationMin));
+  const timeFirst = v.displayMode === "time_vert_first";
+  const weeklyMax = timeFirst ? maxMin : maxKm;
   const firstDate = v.fitness[0]?.date;
   const lastDate = v.fitness[v.fitness.length - 1]?.date;
 
@@ -166,29 +170,57 @@ export default async function ProgressPage() {
         </div>
         {v.hasVolume ? (
           <div className="chartblock">
-            <div className="axis-label">Distance — km per week</div>
+            <div className="axis-label">
+              {timeFirst ? "Time on feet — hours per week" : "Distance — km per week"}
+            </div>
             <div className="chartarea">
               <div className="yticks">
-                <span>{Math.round(maxKm)}</span>
+                <span>
+                  {timeFirst
+                    ? formatDurationShort(weeklyMax)
+                    : Math.round(weeklyMax)}
+                </span>
                 <span>0</span>
               </div>
               <div className="bars">
                 {v.weekly.map((w) => (
-                  <div className="barcol" key={w.weekStart} title={`${w.km} km`}>
+                  <div
+                    className="barcol"
+                    key={w.weekStart}
+                    title={
+                      timeFirst
+                        ? `${formatDurationShort(w.durationMin) ?? "0 min"} · ${w.km} km`
+                        : `${w.km} km · ${formatDurationShort(w.durationMin) ?? "0 min"}`
+                    }
+                  >
                     <div className="barwrap">
                       <div
                         className="bar"
-                        style={{ height: `${Math.round((w.km / maxKm) * 100)}%` }}
+                        style={{
+                          height: `${Math.round(((timeFirst ? w.durationMin : w.km) / weeklyMax) * 100)}%`,
+                        }}
                       />
                     </div>
-                    <div className="barval">{w.km > 0 ? Math.round(w.km) : ""}</div>
+                    <div className="barval">
+                      {timeFirst
+                        ? w.durationMin > 0
+                          ? formatDurationShort(w.durationMin)
+                          : ""
+                        : w.km > 0
+                          ? Math.round(w.km)
+                          : ""}
+                    </div>
                     <div className="barlbl">{w.label}</div>
                   </div>
                 ))}
               </div>
             </div>
             <div className="xaxis">
-              <span className="xtitle">Week starting (km labels per bar)</span>
+              <span className="xtitle">
+                {timeFirst
+                  ? "Week starting (time labels; km retained as estimate)"
+                  : "Week starting (km labels per bar)"}
+              </span>
             </div>
           </div>
         ) : (

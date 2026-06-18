@@ -7,12 +7,14 @@ import { useEffect, useState } from "react";
 import { authClient } from "@/lib/auth-client";
 import type { Entitlement } from "@/lib/billing/entitlement";
 import type { WatchStatus } from "@/lib/intervals/connections";
+import type { StartChoice } from "@/lib/training-plans/free-start";
 import DeviceConnectModal from "@/app/(app)/device-connect-modal";
 import OnboardingModal, {
   type OnboardingInitial,
 } from "@/app/(app)/onboarding-modal";
 
 import BillingCard from "./billing-card";
+import TrainingBasisSummary from "../training-basis-summary";
 
 type PlanStatus =
   | "queued"
@@ -83,6 +85,7 @@ export type PlanStatusView = {
   generationError: string | null;
   pushError: string | null;
   workoutCount: number;
+  structuredStartDate: string | null;
 } | null;
 
 export type SyncStateView = {
@@ -96,6 +99,7 @@ type ApiPlan = {
   requestedAt: string | null;
   generationError: string | null;
   pushError: string | null;
+  structuredStartDate?: string | null;
   workouts?: unknown[];
 } | null;
 
@@ -111,6 +115,7 @@ function toPlanView(plan: ApiPlan): PlanStatusView {
     generationError: plan.generationError,
     pushError: plan.pushError,
     workoutCount: plan.workouts?.length ?? 0,
+    structuredStartDate: plan.structuredStartDate ?? null,
   };
 }
 
@@ -123,6 +128,7 @@ function queuedPlanView(previous: PlanStatusView): PlanStatusView {
     generationError: null,
     pushError: null,
     workoutCount: previous?.workoutCount ?? 0,
+    structuredStartDate: previous?.structuredStartDate ?? null,
   };
 }
 
@@ -161,7 +167,17 @@ function runDateLabel(date: string): string {
   return d.toLocaleDateString(undefined, { day: "numeric", month: "short" });
 }
 
-function planStatusLine(plan: NonNullable<PlanStatusView>) {
+function startChoiceLabel(start: StartChoice | null) {
+  if (start === "today") return "today";
+  if (start === "tomorrow") return "tomorrow";
+  if (start === "next_monday") return "next Monday";
+  return null;
+}
+
+function planStatusLine(
+  plan: NonNullable<PlanStatusView>,
+  startChoice: StartChoice | null,
+) {
   switch (plan.status) {
     case "pushed":
       return "Plan synced to your watch";
@@ -171,10 +187,33 @@ function planStatusLine(plan: NonNullable<PlanStatusView>) {
       return "Plan generation needs attention";
     case "queued":
     case "generating":
-      return "Building your plan…";
+      return startChoiceLabel(startChoice)
+        ? `Rebuilding from ${startChoiceLabel(startChoice)}…`
+        : "Building your plan…";
     default:
       return "Plan saved";
   }
+}
+
+function todayYmd() {
+  const now = new Date();
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+}
+
+function fmtStartDate(date: string) {
+  return new Intl.DateTimeFormat(undefined, {
+    weekday: "short",
+    month: "short",
+    day: "numeric",
+    timeZone: "UTC",
+  }).format(new Date(`${date}T00:00:00.000Z`));
+}
+
+function futureStartLine(plan: PlanStatusView) {
+  if (!plan?.structuredStartDate || plan.structuredStartDate <= todayYmd()) {
+    return null;
+  }
+  return `Structured training starts ${fmtStartDate(plan.structuredStartDate)}. Until then, these are free days with no weekly target.`;
 }
 
 export default function DashboardClient({
@@ -190,6 +229,8 @@ export default function DashboardClient({
   planMode,
   coachEmailPaused,
   checkInFrequency,
+  trainingBasisItems,
+  initialStartChoice,
 }: {
   initialConnection: IntervalsStatus;
   initialConnectionMessage: { type: "success" | "error"; text: string } | null;
@@ -203,6 +244,8 @@ export default function DashboardClient({
   planMode: "structured" | "flexible";
   coachEmailPaused: boolean;
   checkInFrequency: "weekly" | "biweekly" | "off";
+  trainingBasisItems: string[];
+  initialStartChoice: StartChoice;
 }) {
   const router = useRouter();
   const [connection, setConnection] = useState(initialConnection);
@@ -227,6 +270,8 @@ export default function DashboardClient({
   );
   const [profile, setProfile] = useState(initialProfile);
   const [plan, setPlan] = useState<PlanStatusView>(initialPlan);
+  const [pendingStartChoice, setPendingStartChoice] =
+    useState<StartChoice | null>(initialStartChoice);
   const [syncState, setSyncState] = useState(initialSyncState);
   const [profileMsg, setProfileMsg] = useState("");
   const [trainingMsg, setTrainingMsg] = useState("");
@@ -572,18 +617,22 @@ export default function DashboardClient({
           your weekly volume, pace, available days, and ambition. Saving rebuilds
           your plan.
         </p>
+        <TrainingBasisSummary items={trainingBasisItems} />
         {plan && plan.status !== "push_failed" ? (
           <div className={`planbar ${plan.status}`}>
             <span>
               {inFlight(plan) && !stalled(plan) ? <i className="spin" /> : null}
               {stalled(plan)
                 ? "This is taking longer than expected."
-                : planStatusLine(plan)}
+                : planStatusLine(plan, pendingStartChoice)}
               {plan.status === "generation_failed" && plan.generationError
                 ? ` — ${plan.generationError}`
                 : ""}
             </span>
           </div>
+        ) : null}
+        {futureStartLine(plan) ? (
+          <p className="conn-flow wait">{futureStartLine(plan)}</p>
         ) : null}
 
         {planMode === "flexible" ? (
@@ -805,8 +854,12 @@ export default function DashboardClient({
           initial={surveyInitial}
           intervalsConnected={intervalsConnected}
           onClose={() => setEditGoalsOpen(false)}
-          onPlanQueued={() => {
-            setPlan((current) => queuedPlanView(current));
+          onPlanQueued={(start) => {
+            setPendingStartChoice(start);
+            setPlan((current) => ({
+              ...queuedPlanView(current)!,
+              structuredStartDate: current?.structuredStartDate ?? null,
+            }));
             setTrainingMsg("Generating your plan…");
           }}
           open

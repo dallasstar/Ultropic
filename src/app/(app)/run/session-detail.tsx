@@ -8,6 +8,11 @@ import {
 import type { RouteSuggestion } from "@/lib/routes/recommend";
 import type { WorkoutSegment } from "@/lib/training-plans/store";
 import type { RunDetailView } from "@/lib/runs/detail";
+import {
+  effortSummary,
+  plannedWorkoutStats,
+  type PlanDisplayMode,
+} from "@/lib/training-plans/display";
 
 import RpeInfo from "../rpe-info";
 
@@ -33,11 +38,13 @@ export default function SessionDetail({
   today,
   routes = [],
   basePostal = null,
+  displayMode = "distance_first",
 }: {
   detail: RunDetailView;
   today?: string;
   routes?: RouteSuggestion[];
   basePostal?: string | null;
+  displayMode?: PlanDisplayMode;
 }) {
   const { planned, actual, status } = detail;
   const askText = actual ? "Ask about this run" : "Ask about this session";
@@ -85,6 +92,16 @@ export default function SessionDetail({
     if (r) return `RPE ${r}`;
     return null;
   };
+  const plannedStats = planned
+    ? plannedWorkoutStats(displayMode, {
+        durationMin: planned.plannedDurationMin,
+        effort: effortSummary(planned.structure),
+        targetElevationGainM: planned.targetElevationGainM,
+        hrZone: planned.hrZone,
+        distanceKm: planned.plannedDistanceKm,
+        pace: planned.targetPace,
+      })
+    : [];
   const stepRow = (s: WorkoutSegment, key: string) => {
     const eff = effortLabel(s);
     return (
@@ -126,28 +143,20 @@ export default function SessionDetail({
               <p className="run-desc">{planned.description}</p>
             ) : null}
             <div className="run-stats">
-              {planned.targetPace ? (
-                <div className="run-stat">
-                  <span className="rv">{planned.targetPace}</span>
-                  <span className="rk">Target pace</span>
-                </div>
-              ) : null}
-              {planned.hrZone != null ? (
-                <div className="run-stat">
-                  <span className="rv">Z{planned.hrZone}</span>
-                  <span className="rk">Target HR zone</span>
-                </div>
-              ) : null}
-              {planned.targetElevationGainM != null &&
-              planned.targetElevationGainM > 0 ? (
-                <div className="run-stat">
-                  <span className="rv">↑{planned.targetElevationGainM} m</span>
+              {plannedStats.map((stat) => (
+                <div
+                  className={`run-stat ${stat.muted ? "muted-stat" : ""}`}
+                  key={stat.key}
+                >
+                  <span className="rv">{stat.value}</span>
                   <span className="rk">
-                    {terrainLabel(planned.targetElevationGainM, null) ??
-                      "Target climb"}
+                    {stat.key === "Climb" && planned.targetElevationGainM != null
+                      ? terrainLabel(planned.targetElevationGainM, null) ??
+                        "Target climb"
+                      : stat.key}
                   </span>
                 </div>
-              ) : null}
+              ))}
             </div>
             {planned.structure.length > 0 ? (
               <ul className="run-structure">
@@ -171,7 +180,7 @@ export default function SessionDetail({
         ) : null}
 
         {actual ? (
-          <ActualRunPanel actual={actual} />
+          <ActualRunPanel actual={actual} displayMode={displayMode} />
         ) : (
           <div className="run-panel actual">
             <div className="run-panel-h">What you actually did</div>
@@ -191,6 +200,7 @@ export default function SessionDetail({
             workoutId={planned.workoutId}
             initial={routes}
             basePostal={basePostal}
+            displayMode={displayMode}
           />
         </div>
       ) : null}
@@ -209,6 +219,7 @@ export default function SessionDetail({
             status={status ?? "planned"}
             canEdit={canEditLog}
             initial={logInitial}
+            displayMode={displayMode}
           />
         </div>
       ) : null}

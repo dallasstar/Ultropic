@@ -36,18 +36,23 @@ export type CoachPolicyAudit = {
   reason: string;
   affectedDates: string[];
   weeklyLoadDeltaKm: number;
+  weeklyLoadDeltaMin: number;
   methodologyKey: string | null;
   bookScheduleKey: string | null;
   volumeRuleVersion: string | null;
   currentWeekTargetKm: number | null;
   currentLongRunKm: number | null;
+  currentWeekTargetDurationMin: number | null;
+  currentLongRunDurationMin: number | null;
   currentTargetElevationGainM: number | null;
 };
 
 type LoadDelta = {
   affectedDates: string[];
   weeklyLoadDeltaKm: number;
+  weeklyLoadDeltaMin: number;
   exceedsMacroTarget: boolean;
+  exceedsMacroDuration: boolean;
 };
 
 type PolicyContext = {
@@ -194,6 +199,7 @@ export async function buildPolicyAudit(
     reason: string;
     affectedDates?: string[];
     weeklyLoadDeltaKm?: number;
+    weeklyLoadDeltaMin?: number;
   },
 ): Promise<CoachPolicyAudit> {
   const ctx = await policyContext(userId).catch(() => ({
@@ -209,11 +215,14 @@ export async function buildPolicyAudit(
     reason: values.reason,
     affectedDates: values.affectedDates ?? [],
     weeklyLoadDeltaKm: round1(values.weeklyLoadDeltaKm ?? 0),
+    weeklyLoadDeltaMin: Math.round(values.weeklyLoadDeltaMin ?? 0),
     methodologyKey: ctx.methodologyKey,
     bookScheduleKey: ctx.bookScheduleKey,
     volumeRuleVersion: ctx.volumeRuleVersion,
     currentWeekTargetKm: ctx.currentWeek?.targetKm ?? null,
     currentLongRunKm: ctx.currentWeek?.longRunKm ?? null,
+    currentWeekTargetDurationMin: ctx.currentWeek?.targetDurationMin ?? null,
+    currentLongRunDurationMin: ctx.currentWeek?.longRunDurationMin ?? null,
     currentTargetElevationGainM: ctx.currentWeek?.targetElevationGainM ?? null,
   };
 }
@@ -225,11 +234,13 @@ async function computeLoadDeltaForChanges(
   const affectedDates = [...new Set(changes.map((c) => c.date).filter(Boolean))].sort();
   const weeks = await getPlanWeeks(userId).catch(() => []);
   const deltasByDate = new Map<string, number>();
+  const minuteDeltasByDate = new Map<string, number>();
 
   for (const change of changes) {
     if (!DATE_RE.test(change.date)) continue;
     const workout = await getWorkoutByDate(userId, change.date).catch(() => null);
     const oldKm = workout?.plannedDistanceKm ?? 0;
+    const oldMin = workout?.plannedDurationMin ?? 0;
     const nextType = normaliseType(change.type) ?? workout?.workoutType ?? null;
     const nextKm =
       nextType === "rest"
@@ -237,24 +248,42 @@ async function computeLoadDeltaForChanges(
         : change.planned_distance_km != null
           ? change.planned_distance_km
           : oldKm;
+    const nextMin =
+      nextType === "rest"
+        ? 0
+        : change.planned_duration_min != null
+          ? change.planned_duration_min
+          : oldMin;
     deltasByDate.set(change.date, round1(nextKm - oldKm));
+    minuteDeltasByDate.set(change.date, Math.round(nextMin - oldMin));
   }
 
   let exceedsMacroTarget = false;
+  let exceedsMacroDuration = false;
   const affectedWeekStarts = [
     ...new Set(affectedDates.map((date) => mondayOf(date))),
   ];
   for (const start of affectedWeekStarts) {
     const end = weekEnd(start);
     const week = weeks.find((w) => w.startDate === start);
-    if (week?.targetKm == null) continue;
+    if (!week) continue;
     const workouts = await getWorkoutsInRange(userId, start, end).catch(() => []);
     const oldTotal = workouts.reduce((sum, w) => sum + (w.plannedDistanceKm ?? 0), 0);
+    const oldTotalMin = workouts.reduce((sum, w) => sum + (w.plannedDurationMin ?? 0), 0);
     const delta = [...deltasByDate.entries()]
       .filter(([date]) => date >= start && date <= end)
       .reduce((sum, [, value]) => sum + value, 0);
-    if (oldTotal + delta > week.targetKm + 0.5) {
+    const minuteDelta = [...minuteDeltasByDate.entries()]
+      .filter(([date]) => date >= start && date <= end)
+      .reduce((sum, [, value]) => sum + value, 0);
+    if (week.targetKm != null && oldTotal + delta > week.targetKm + 0.5) {
       exceedsMacroTarget = true;
+    }
+    if (
+      week.targetDurationMin != null &&
+      oldTotalMin + minuteDelta > week.targetDurationMin + 5
+    ) {
+      exceedsMacroDuration = true;
     }
   }
 
@@ -263,7 +292,12 @@ async function computeLoadDeltaForChanges(
     weeklyLoadDeltaKm: round1(
       [...deltasByDate.values()].reduce((sum, value) => sum + value, 0),
     ),
+    weeklyLoadDeltaMin: [...minuteDeltasByDate.values()].reduce(
+      (sum, value) => sum + value,
+      0,
+    ),
     exceedsMacroTarget,
+    exceedsMacroDuration,
   };
 }
 
@@ -288,6 +322,8 @@ export function renderPolicyFailureForCoach(reason: string): string {
       return "Do not apply that edit. For fatigue, injury, illness, travel, or life stress, only ease intensity, pause, or reduce load; ask whether they want an easier stretch instead.";
     case "macro_target_exceeded":
       return "Do not apply that edit. It would push the week beyond the book-derived plan envelope; use update_training for a deliberate fitness/ambition change and regenerate the plan.";
+    case "macro_duration_exceeded":
+      return "Do not apply that edit. It would push this time-first week beyond the book-derived time envelope; use update_training for a deliberate fitness/ambition change and regenerate the plan.";
     case "unjustified_increase":
       return "Do not apply that edit. Near-term chat edits should preserve or reduce load; if the runner wants more training, update their training preferences and regenerate.";
     default:
@@ -321,6 +357,7 @@ export async function validateAdjustPlanChange(
       reason: policyReason,
       affectedDates: load?.affectedDates ?? normalised.map((c) => c.date).filter(Boolean),
       weeklyLoadDeltaKm: load?.weeklyLoadDeltaKm ?? 0,
+      weeklyLoadDeltaMin: load?.weeklyLoadDeltaMin ?? 0,
     }),
   });
 
@@ -344,6 +381,7 @@ export async function validateAdjustPlanChange(
 
   const load = await computeLoadDeltaForChanges(userId, normalised);
   if (load.exceedsMacroTarget) return fail("macro_target_exceeded", load);
+  if (load.exceedsMacroDuration) return fail("macro_duration_exceeded", load);
 
   const recovery = isRecoveryJustified(reason, normalised);
   const explicitHarder = isExplicitHarder(reason, normalised);
@@ -357,10 +395,16 @@ export async function validateAdjustPlanChange(
     if (after > before) intensityIncrease = true;
   }
 
-  if (recovery && (load.weeklyLoadDeltaKm > 0.1 || intensityIncrease)) {
+  if (
+    recovery &&
+    (load.weeklyLoadDeltaKm > 0.1 || load.weeklyLoadDeltaMin > 1 || intensityIncrease)
+  ) {
     return fail("recovery_must_reduce", load);
   }
-  if (load.weeklyLoadDeltaKm > 0.1 && !explicitHarder) {
+  if (
+    (load.weeklyLoadDeltaKm > 0.1 || load.weeklyLoadDeltaMin > 1) &&
+    !explicitHarder
+  ) {
     return fail("unjustified_increase", load);
   }
 
@@ -372,6 +416,7 @@ export async function validateAdjustPlanChange(
       reason: "accepted",
       affectedDates: load.affectedDates,
       weeklyLoadDeltaKm: load.weeklyLoadDeltaKm,
+      weeklyLoadDeltaMin: load.weeklyLoadDeltaMin,
     }),
   };
 }
@@ -383,6 +428,7 @@ export async function policyForTool(
     reason?: string;
     affectedDates?: string[];
     weeklyLoadDeltaKm?: number;
+    weeklyLoadDeltaMin?: number;
   } = {},
 ): Promise<CoachPolicyAudit> {
   return buildPolicyAudit(userId, tool, {
@@ -390,5 +436,6 @@ export async function policyForTool(
     reason: values.reason ?? "accepted",
     affectedDates: values.affectedDates,
     weeklyLoadDeltaKm: values.weeklyLoadDeltaKm,
+    weeklyLoadDeltaMin: values.weeklyLoadDeltaMin,
   });
 }

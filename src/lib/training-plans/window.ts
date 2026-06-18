@@ -11,6 +11,7 @@ import {
 import { getConnectionByUserId } from "@/lib/intervals/connections";
 import { withUserLock } from "@/lib/locks";
 import { todayInTimeZone } from "@/lib/time";
+import { displayModeFor, formatDurationShort } from "@/lib/training-plans/display";
 import { freeStartWorkout } from "@/lib/training-plans/free-start";
 import { generateWindowWorkouts } from "@/lib/training-plans/generate";
 import { resolveEffectiveStructuredStart } from "@/lib/training-plans/generate-macro";
@@ -60,15 +61,31 @@ function weeksOverlapping(weeks: PlanWeek[], start: string, end: string) {
   });
 }
 
-function macroContext(weeks: PlanWeek[], isVert: boolean): string | null {
+function macroContext(
+  weeks: PlanWeek[],
+  isVert: boolean,
+  timeFirst: boolean,
+): string | null {
   if (weeks.length === 0) {
     return null;
   }
   return weeks
     .map((w) => {
       const parts = [`Week ${w.weekNumber} (${w.phase || "training"})`];
-      if (w.targetKm != null) parts.push(`target ${Math.round(w.targetKm)}km`);
-      if (w.longRunKm != null) parts.push(`long run ${Math.round(w.longRunKm)}km`);
+      if (timeFirst && w.targetDurationMin != null) {
+        parts.push(`target ${formatDurationShort(w.targetDurationMin)}`);
+      }
+      if (timeFirst && w.longRunDurationMin != null) {
+        parts.push(`long run ${formatDurationShort(w.longRunDurationMin)}`);
+      }
+      if (w.targetKm != null) {
+        parts.push(
+          `${timeFirst ? "estimated " : "target "}${Math.round(w.targetKm)}km`,
+        );
+      }
+      if (!timeFirst && w.longRunKm != null) {
+        parts.push(`long run ${Math.round(w.longRunKm)}km`);
+      }
       // Read-path guard: a flat goal never feeds a climbing target into the
       // detailer prompt, even if a pre-fix plan left a stale value in storage.
       if (isVert && w.targetElevationGainM != null && w.targetElevationGainM > 0) {
@@ -126,6 +143,7 @@ export async function detailWindow(
     buildAthleteHistorySummary(userId),
     getRacesInRange(userId, start, end),
   ]);
+  const displayMode = displayModeFor(training);
   const overlapping = detailDays > 0 ? weeksOverlapping(weeks, detailStart, end) : [];
   // The phase of the first structured macro week in the window, so the detailer
   // picks phase-appropriate key sessions (e.g. taper → a single sharpener).
@@ -144,7 +162,11 @@ export async function detailWindow(
           training,
           startDate: detailStart,
           days: detailDays,
-          macroContext: macroContext(overlapping, isVertGoal(training)),
+          macroContext: macroContext(
+            overlapping,
+            isVertGoal(training),
+            displayMode === "time_vert_first",
+          ),
           historySummary: history,
           phaseHint: currentWeek?.phase ?? null,
           races: races.filter((r) => r.raceDate >= detailStart),
@@ -156,6 +178,8 @@ export async function detailWindow(
                 targetElevationGainM: currentWeek.targetElevationGainM,
                 targetKm: currentWeek.targetKm,
                 longRunKm: currentWeek.longRunKm,
+                targetDurationMin: currentWeek.targetDurationMin ?? null,
+                longRunDurationMin: currentWeek.longRunDurationMin ?? null,
                 phase: currentWeek.phase,
               }
             : null,

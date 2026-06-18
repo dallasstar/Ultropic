@@ -72,6 +72,9 @@ export type TrainingConfiguration = {
   reportedWeeklyVolumeKm: number | null;
   reportedWeeklyVolumeKmSource: MetricSource | null;
   reportedWeeklyVolumeKmCapturedAt: Date | null;
+  reportedWeeklyDurationMin: number | null;
+  reportedWeeklyDurationSource: MetricSource | null;
+  reportedWeeklyDurationCapturedAt: Date | null;
   reportedZone2PaceSPerKm: number | null;
   reportedZone2PaceSource: MetricSource | null;
   reportedZone2PaceCapturedAt: Date | null;
@@ -125,6 +128,9 @@ type TrainingConfigurationRow = {
   reported_weekly_volume_km: string | null;
   reported_weekly_volume_km_source: MetricSource | null;
   reported_weekly_volume_km_captured_at: Date | null;
+  reported_weekly_duration_min: number | null;
+  reported_weekly_duration_source: MetricSource | null;
+  reported_weekly_duration_captured_at: Date | null;
   reported_zone2_pace_s_per_km: number | null;
   reported_zone2_pace_source: MetricSource | null;
   reported_zone2_pace_captured_at: Date | null;
@@ -199,6 +205,9 @@ function mapTrainingConfiguration(
     reportedWeeklyVolumeKm: numOrNull(row.reported_weekly_volume_km),
     reportedWeeklyVolumeKmSource: row.reported_weekly_volume_km_source,
     reportedWeeklyVolumeKmCapturedAt: row.reported_weekly_volume_km_captured_at,
+    reportedWeeklyDurationMin: row.reported_weekly_duration_min,
+    reportedWeeklyDurationSource: row.reported_weekly_duration_source,
+    reportedWeeklyDurationCapturedAt: row.reported_weekly_duration_captured_at,
     reportedZone2PaceSPerKm: row.reported_zone2_pace_s_per_km,
     reportedZone2PaceSource: row.reported_zone2_pace_source,
     reportedZone2PaceCapturedAt: row.reported_zone2_pace_captured_at,
@@ -799,6 +808,9 @@ export async function getTrainingConfigurationByUserId(userId: string) {
        reported_weekly_volume_km,
        reported_weekly_volume_km_source,
        reported_weekly_volume_km_captured_at,
+       reported_weekly_duration_min,
+       reported_weekly_duration_source,
+       reported_weekly_duration_captured_at,
        reported_zone2_pace_s_per_km,
        reported_zone2_pace_source,
        reported_zone2_pace_captured_at,
@@ -888,6 +900,9 @@ export async function upsertTrainingConfiguration(
        reported_weekly_volume_km,
        reported_weekly_volume_km_source,
        reported_weekly_volume_km_captured_at,
+       reported_weekly_duration_min,
+       reported_weekly_duration_source,
+       reported_weekly_duration_captured_at,
        reported_zone2_pace_s_per_km,
        reported_zone2_pace_source,
        reported_zone2_pace_captured_at,
@@ -1042,6 +1057,9 @@ export type OnboardingInputs = {
   weeklyVolumeKm: number | null;
   weeklyVolumeKmCapturedAt: Date | null;
   weeklyVolumeKmSource: MetricSource | null;
+  weeklyDurationMin: number | null;
+  weeklyDurationCapturedAt: Date | null;
+  weeklyDurationSource: MetricSource | null;
   zone2PaceSPerKm: number | null;
   zone2PaceCapturedAt: Date | null;
   zone2PaceSource: MetricSource | null;
@@ -1063,6 +1081,9 @@ type OnboardingInputsRow = {
   weekly_volume_km: string | null;
   weekly_volume_km_captured_at: Date | null;
   weekly_volume_km_source: MetricSource | null;
+  weekly_duration_min: number | null;
+  weekly_duration_captured_at: Date | null;
+  weekly_duration_source: MetricSource | null;
   zone2_pace_s_per_km: number | null;
   zone2_pace_captured_at: Date | null;
   zone2_pace_source: MetricSource | null;
@@ -1085,6 +1106,9 @@ function mapOnboardingInputs(row: OnboardingInputsRow): OnboardingInputs {
     weeklyVolumeKm: numOrNull(row.weekly_volume_km),
     weeklyVolumeKmCapturedAt: row.weekly_volume_km_captured_at,
     weeklyVolumeKmSource: row.weekly_volume_km_source,
+    weeklyDurationMin: row.weekly_duration_min,
+    weeklyDurationCapturedAt: row.weekly_duration_captured_at,
+    weeklyDurationSource: row.weekly_duration_source,
     zone2PaceSPerKm: row.zone2_pace_s_per_km,
     zone2PaceCapturedAt: row.zone2_pace_captured_at,
     zone2PaceSource: row.zone2_pace_source,
@@ -1104,6 +1128,7 @@ function mapOnboardingInputs(row: OnboardingInputsRow): OnboardingInputs {
 const ONBOARDING_INPUTS_COLUMNS = `
   user_id, goal_type, priority_race_distance_km, ambition, available_days,
   weekly_volume_km, weekly_volume_km_captured_at, weekly_volume_km_source,
+  weekly_duration_min, weekly_duration_captured_at, weekly_duration_source,
   zone2_pace_s_per_km, zone2_pace_captured_at, zone2_pace_source,
   upcoming_race_distance_km, upcoming_race_elevation_gain_m, upcoming_race_surface,
   upcoming_race_target_time_minutes, upcoming_race_date, created_at, updated_at`;
@@ -1125,6 +1150,8 @@ export type OnboardingInputsWrite = {
   availableDays: string[];
   weeklyVolumeKm: number | null;
   weeklyVolumeKmSource: MetricSource | null;
+  weeklyDurationMin: number | null;
+  weeklyDurationSource: MetricSource | null;
   zone2PaceSPerKm: number | null;
   zone2PaceSource: MetricSource | null;
   upcomingRaceDistanceKm: number | null;
@@ -1147,6 +1174,7 @@ export async function upsertOnboardingInputs(
     `INSERT INTO onboarding_inputs (
        user_id, goal_type, priority_race_distance_km, ambition, available_days,
        weekly_volume_km, weekly_volume_km_source, weekly_volume_km_captured_at,
+       weekly_duration_min, weekly_duration_source, weekly_duration_captured_at,
        zone2_pace_s_per_km, zone2_pace_source, zone2_pace_captured_at,
        upcoming_race_distance_km, upcoming_race_elevation_gain_m,
        upcoming_race_surface, upcoming_race_target_time_minutes,
@@ -1155,7 +1183,8 @@ export async function upsertOnboardingInputs(
        $1, $2, $3, $4, $5,
        $6, $7, CASE WHEN $6::numeric IS NULL THEN NULL ELSE NOW() END,
        $8, $9, CASE WHEN $8::integer IS NULL THEN NULL ELSE NOW() END,
-       $10, $11, $12, $13, $14, NOW()
+       $10, $11, CASE WHEN $10::integer IS NULL THEN NULL ELSE NOW() END,
+       $12, $13, $14, $15, $16, NOW()
      )
      ON CONFLICT (user_id) DO UPDATE SET
        goal_type = EXCLUDED.goal_type,
@@ -1165,6 +1194,9 @@ export async function upsertOnboardingInputs(
        weekly_volume_km = EXCLUDED.weekly_volume_km,
        weekly_volume_km_source = EXCLUDED.weekly_volume_km_source,
        weekly_volume_km_captured_at = EXCLUDED.weekly_volume_km_captured_at,
+       weekly_duration_min = EXCLUDED.weekly_duration_min,
+       weekly_duration_source = EXCLUDED.weekly_duration_source,
+       weekly_duration_captured_at = EXCLUDED.weekly_duration_captured_at,
        zone2_pace_s_per_km = EXCLUDED.zone2_pace_s_per_km,
        zone2_pace_source = EXCLUDED.zone2_pace_source,
        zone2_pace_captured_at = EXCLUDED.zone2_pace_captured_at,
@@ -1183,6 +1215,8 @@ export async function upsertOnboardingInputs(
       v.availableDays,
       v.weeklyVolumeKm,
       v.weeklyVolumeKmSource,
+      v.weeklyDurationMin,
+      v.weeklyDurationSource,
       v.zone2PaceSPerKm,
       v.zone2PaceSource,
       v.upcomingRaceDistanceKm,
@@ -1294,6 +1328,7 @@ export async function updateTrainingPreferences(
     targetRaceTimeMinutes?: number | null;
     priorityRaceDistanceKm?: number | null;
     weeklyVolumeKm?: number | null;
+    weeklyDurationMin?: number | null;
   },
 ): Promise<boolean> {
   const r = await pool.query(
@@ -1323,6 +1358,11 @@ export async function updateTrainingPreferences(
          CASE WHEN $8::numeric IS NOT NULL THEN 'self_reported' ELSE reported_weekly_volume_km_source END,
        reported_weekly_volume_km_captured_at =
          CASE WHEN $8::numeric IS NOT NULL THEN NOW() ELSE reported_weekly_volume_km_captured_at END,
+       reported_weekly_duration_min = COALESCE($9::integer, reported_weekly_duration_min),
+       reported_weekly_duration_source =
+         CASE WHEN $9::integer IS NOT NULL THEN 'self_reported' ELSE reported_weekly_duration_source END,
+       reported_weekly_duration_captured_at =
+         CASE WHEN $9::integer IS NOT NULL THEN NOW() ELSE reported_weekly_duration_captured_at END,
        updated_at = NOW()
      WHERE user_id = $1`,
     [
@@ -1334,6 +1374,7 @@ export async function updateTrainingPreferences(
       p.targetRaceTimeMinutes ?? null,
       p.priorityRaceDistanceKm ?? null,
       p.weeklyVolumeKm ?? null,
+      p.weeklyDurationMin ?? null,
     ],
   );
   if ((r.rowCount ?? 0) === 0) return false;
@@ -1355,6 +1396,9 @@ export async function freezeReportedMetrics(
     weeklyVolumeKm: number | null;
     weeklyVolumeKmSource: MetricSource | null;
     weeklyVolumeKmCapturedAt: Date | null;
+    weeklyDurationMin: number | null;
+    weeklyDurationSource: MetricSource | null;
+    weeklyDurationCapturedAt: Date | null;
     zone2PaceSPerKm: number | null;
     zone2PaceSource: MetricSource | null;
     zone2PaceCapturedAt: Date | null;
@@ -1365,9 +1409,12 @@ export async function freezeReportedMetrics(
        reported_weekly_volume_km = $2,
        reported_weekly_volume_km_source = $3,
        reported_weekly_volume_km_captured_at = $4,
-       reported_zone2_pace_s_per_km = $5,
-       reported_zone2_pace_source = $6,
-       reported_zone2_pace_captured_at = $7,
+       reported_weekly_duration_min = $5,
+       reported_weekly_duration_source = $6,
+       reported_weekly_duration_captured_at = $7,
+       reported_zone2_pace_s_per_km = $8,
+       reported_zone2_pace_source = $9,
+       reported_zone2_pace_captured_at = $10,
        updated_at = NOW()
      WHERE user_id = $1`,
     [
@@ -1375,6 +1422,9 @@ export async function freezeReportedMetrics(
       v.weeklyVolumeKm,
       v.weeklyVolumeKmSource,
       v.weeklyVolumeKmCapturedAt,
+      v.weeklyDurationMin,
+      v.weeklyDurationSource,
+      v.weeklyDurationCapturedAt,
       v.zone2PaceSPerKm,
       v.zone2PaceSource,
       v.zone2PaceCapturedAt,

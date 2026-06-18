@@ -1,5 +1,9 @@
 import { formatPace } from "@/lib/coach/session-format";
 import type { RunDetailActual } from "@/lib/runs/detail";
+import {
+  actualRunStats,
+  type PlanDisplayMode,
+} from "@/lib/training-plans/display";
 
 // Presentational: the actual recorded run — summary stats + lap-by-lap table.
 // No client/server-only deps, so it renders inline on Today and on /run/[id].
@@ -31,27 +35,25 @@ export default function ActualRunPanel({
   actual,
   heading = "What you actually did",
   showStats = true,
+  displayMode = "distance_first",
 }: {
   actual: RunDetailActual;
   heading?: string;
   showStats?: boolean;
+  displayMode?: PlanDisplayMode;
 }) {
-  const stats: { k: string; v: string }[] = [];
-  if (actual.distanceKm != null)
-    stats.push({ k: "Distance", v: `${actual.distanceKm.toFixed(2)} km` });
-  if (actual.elevationGainM != null && actual.elevationGainM > 0)
-    stats.push({ k: "Elevation", v: `↑${Math.round(actual.elevationGainM)} m` });
-  if (actual.durationMin != null)
-    stats.push({ k: "Time", v: `${actual.durationMin} min` });
-  if (actual.avgPace) stats.push({ k: "Avg pace", v: actual.avgPace });
-  if (actual.avgHr != null) stats.push({ k: "Avg HR", v: `${actual.avgHr} bpm` });
-  if (actual.maxHr != null) stats.push({ k: "Max HR", v: `${actual.maxHr} bpm` });
-  if (actual.hardZoneSecs)
-    stats.push({ k: "Hard HR zones", v: dur(actual.hardZoneSecs) });
-  if (actual.load != null) stats.push({ k: "Load", v: String(actual.load) });
-  if (actual.decoupling != null)
-    stats.push({ k: "Decoupling", v: `${actual.decoupling.toFixed(1)}%` });
-  if (actual.rpe != null) stats.push({ k: "Effort (RPE)", v: `${actual.rpe}/10` });
+  const stats = actualRunStats(displayMode, {
+    distanceKm: actual.distanceKm,
+    durationMin: actual.durationMin,
+    elevationGainM: actual.elevationGainM,
+    avgPace: actual.avgPace,
+    avgHr: actual.avgHr,
+    maxHr: actual.maxHr,
+    hardZoneText: actual.hardZoneSecs ? dur(actual.hardZoneSecs) : null,
+    load: actual.load,
+    decoupling: actual.decoupling,
+    rpe: actual.rpe,
+  });
 
   // One unit for the whole Dist column: km once any lap is ~1km or longer.
   const useKm = actual.laps.some((l) => (l.distanceM ?? 0) >= 950);
@@ -62,9 +64,12 @@ export default function ActualRunPanel({
       {showStats && stats.length > 0 ? (
         <div className="run-stats">
           {stats.map((s) => (
-            <div className="run-stat" key={s.k}>
-              <span className="rv">{s.v}</span>
-              <span className="rk">{s.k}</span>
+            <div
+              className={`run-stat ${s.muted ? "muted-stat" : ""}`}
+              key={s.key}
+            >
+              <span className="rv">{s.value}</span>
+              <span className="rk">{s.key}</span>
             </div>
           ))}
         </div>

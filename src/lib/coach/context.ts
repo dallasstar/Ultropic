@@ -234,6 +234,12 @@ export async function buildCoachContext(userId: string): Promise<string> {
     if (current?.longRunKm != null) {
       parts.push(`long run ${Math.round(current.longRunKm)}km`);
     }
+    if (current?.targetDurationMin != null) {
+      parts.push(`target ${Math.round(current.targetDurationMin)}min`);
+    }
+    if (current?.longRunDurationMin != null) {
+      parts.push(`long run ${Math.round(current.longRunDurationMin)}min`);
+    }
     lines.push(`${parts.join(", ")}.`);
     if (current?.focus) {
       lines.push(`This week's focus: ${current.focus}`);
@@ -252,6 +258,12 @@ export async function buildCoachContext(userId: string): Promise<string> {
       plan?.plan.volumeRuleVersion ? `volume rule ${plan.plan.volumeRuleVersion}` : null,
       current?.targetKm != null ? `current week target ${Math.round(current.targetKm)}km` : null,
       current?.longRunKm != null ? `long run target ${Math.round(current.longRunKm)}km` : null,
+      current?.targetDurationMin != null
+        ? `current week time target ${Math.round(current.targetDurationMin)}min`
+        : null,
+      current?.longRunDurationMin != null
+        ? `long run time target ${Math.round(current.longRunDurationMin)}min`
+        : null,
       current?.targetElevationGainM != null
         ? `weekly climbing target ${Math.round(current.targetElevationGainM)}m`
         : null,

@@ -1,7 +1,11 @@
 import { pool } from "@/lib/db";
-import { getUserTimezone } from "@/lib/dashboard/user-settings";
+import {
+  getTrainingConfigurationByUserId,
+  getUserTimezone,
+} from "@/lib/dashboard/user-settings";
 import { todayInTimeZone } from "@/lib/time";
 import { getRaceInfo } from "@/lib/training-plans/views";
+import { displayModeFor, type PlanDisplayMode } from "@/lib/training-plans/display";
 
 export type FitnessPoint = {
   date: string;
@@ -10,7 +14,12 @@ export type FitnessPoint = {
   form: number | null;
 };
 
-export type WeeklyVolume = { weekStart: string; label: string; km: number };
+export type WeeklyVolume = {
+  weekStart: string;
+  label: string;
+  km: number;
+  durationMin: number;
+};
 
 export type ProgressView = {
   fitness: FitnessPoint[];
@@ -26,6 +35,7 @@ export type ProgressView = {
   hasDecoupling: boolean;
   weeksToRace: number | null;
   raceLabel: string | null;
+  displayMode: PlanDisplayMode;
   hasFitness: boolean;
   hasVolume: boolean;
 };
@@ -62,7 +72,7 @@ function shortLabel(date: string) {
 export async function getProgressView(userId: string): Promise<ProgressView> {
   const today = todayInTimeZone(await getUserTimezone(userId));
 
-  const [wellnessRes, activityRes, race] = await Promise.all([
+  const [wellnessRes, activityRes, race, training] = await Promise.all([
     pool.query<{
       date: string | Date;
       ctl: string | null;
@@ -79,15 +89,17 @@ export async function getProgressView(userId: string): Promise<ProgressView> {
     pool.query<{
       start_date: string | Date;
       distance_m: string | null;
+      moving_time_s: number | null;
       decoupling: string | null;
     }>(
-      `SELECT start_date, distance_m, decoupling
+      `SELECT start_date, distance_m, moving_time_s, decoupling
        FROM intervals_activities
        WHERE user_id = $1 AND start_date >= CURRENT_DATE - 77
        ORDER BY start_date ASC`,
       [userId],
     ),
     getRaceInfo(userId),
+    getTrainingConfigurationByUserId(userId),
   ]);
 
   const fitness: FitnessPoint[] = wellnessRes.rows
@@ -134,15 +146,17 @@ export async function getProgressView(userId: string): Promise<ProgressView> {
     restingHr !== null && priorRhr !== null ? restingHr - priorRhr : null;
 
   // Weekly volume: last 11 weeks (Mon-based buckets).
-  const buckets = new Map<string, number>();
+  const buckets = new Map<string, { km: number; min: number }>();
   for (const row of activityRes.rows) {
     const date =
       row.start_date instanceof Date
         ? row.start_date.toISOString().slice(0, 10)
         : row.start_date;
     const km = (num(row.distance_m) ?? 0) / 1000;
+    const min = row.moving_time_s != null ? row.moving_time_s / 60 : 0;
     const wk = mondayOf(date);
-    buckets.set(wk, (buckets.get(wk) ?? 0) + km);
+    const current = buckets.get(wk) ?? { km: 0, min: 0 };
+    buckets.set(wk, { km: current.km + km, min: current.min + min });
   }
   const thisMonday = mondayOf(today);
   const weekly: WeeklyVolume[] = [];
@@ -151,7 +165,8 @@ export async function getProgressView(userId: string): Promise<ProgressView> {
     weekly.push({
       weekStart,
       label: shortLabel(weekStart),
-      km: Math.round((buckets.get(weekStart) ?? 0) * 10) / 10,
+      km: Math.round((buckets.get(weekStart)?.km ?? 0) * 10) / 10,
+      durationMin: Math.round(buckets.get(weekStart)?.min ?? 0),
     });
   }
 
@@ -194,7 +209,8 @@ export async function getProgressView(userId: string): Promise<ProgressView> {
     hasDecoupling: dcRecent.length > 0 || dcPrior.length > 0,
     weeksToRace: race.weeksToRace,
     raceLabel: race.label,
+    displayMode: displayModeFor(training),
     hasFitness: withCtl.length > 0,
-    hasVolume: weekly.some((w) => w.km > 0),
+    hasVolume: weekly.some((w) => w.km > 0 || w.durationMin > 0),
   };
 }

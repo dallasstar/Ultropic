@@ -1,7 +1,10 @@
 import { notFound } from "next/navigation";
 
+import { getTrainingConfigurationByUserId } from "@/lib/dashboard/user-settings";
 import { buildRunDetail } from "@/lib/runs/detail";
 import { requireUserId } from "@/lib/session";
+import { displayModeFor } from "@/lib/training-plans/display";
+import { getLatestTrainingPlanByUserId } from "@/lib/training-plans/store";
 
 import SessionDetail from "../session-detail";
 
@@ -17,5 +20,14 @@ export default async function RunDetailPage({
   if (!detail) {
     notFound();
   }
-  return <SessionDetail detail={detail} />;
+  const [training, plan] = await Promise.all([
+    getTrainingConfigurationByUserId(userId),
+    getLatestTrainingPlanByUserId(userId),
+  ]);
+  return (
+    <SessionDetail
+      detail={detail}
+      displayMode={displayModeFor(training, plan?.plan)}
+    />
+  );
 }

@@ -156,7 +156,7 @@ const SETUP_TRAINING_TOOL = {
   type: "function" as const,
   name: "set_up_training",
   description:
-    "Create the runner's training plan from scratch when they don't have one yet. Gather the details CONVERSATIONALLY first (ask only for what's missing), then call this once. Required: goal_type, distance_km, ambition, available_days, weekly_volume_km. A custom distance (e.g. 80 km) is fine. Generates the plan in the background.",
+    "Create the runner's training plan from scratch when they don't have one yet. Gather the details CONVERSATIONALLY first (ask only for what's missing), then call this once. Required: goal_type, distance_km, ambition, available_days, weekly_volume_km. weekly_duration_min is optional and useful for trail/ultra runners. A custom distance (e.g. 80 km) is fine. Generates the plan in the background.",
   strict: false,
   parameters: {
     type: "object",
@@ -182,6 +182,10 @@ const SETUP_TRAINING_TOOL = {
       weekly_volume_km: {
         type: "number",
         description: "Their CURRENT typical weekly running volume in km",
+      },
+      weekly_duration_min: {
+        type: "number",
+        description: "Optional current typical weekly running time in minutes",
       },
       surface: {
         type: "string",
@@ -280,6 +284,10 @@ const UPDATE_TRAINING_TOOL = {
       },
       elevation_gain_m: { type: "number", description: "Typical climbing (m) over the target distance" },
       weekly_volume_km: { type: "number", description: "Their current typical weekly running volume in km" },
+      weekly_duration_min: {
+        type: "number",
+        description: "Their current typical weekly running time in minutes",
+      },
       start: {
         type: "string",
         description:

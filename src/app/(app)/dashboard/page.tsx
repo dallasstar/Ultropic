@@ -16,6 +16,11 @@ import {
   resolveStructuredStart,
   type StartChoice,
 } from "@/lib/training-plans/free-start";
+import {
+  displayModeFor,
+  trainingBasisItems,
+} from "@/lib/training-plans/display";
+import { getPlanWeeks } from "@/lib/training-plans/macro-store";
 import { getLatestTrainingPlanByUserId } from "@/lib/training-plans/store";
 import { shiftDays, todayInTimeZone } from "@/lib/time";
 
@@ -52,6 +57,11 @@ function formatRaceTime(totalMinutes: number | null | undefined) {
 function formatPaceSeconds(s: number | null | undefined) {
   if (s == null || s <= 0) return "";
   return `${Math.floor(s / 60)}:${(s % 60).toString().padStart(2, "0")}`;
+}
+
+function formatHours(minutes: number | null | undefined) {
+  if (minutes == null || minutes < 0) return "";
+  return String(Math.round((minutes / 60) * 10) / 10);
 }
 
 // The survey auto-fills goals_description with a "21 km race" placeholder when no
@@ -114,6 +124,7 @@ export default async function DashboardPage({
     entitlement,
     inputs,
     watchStatus,
+    weeks,
   ] = await Promise.all([
     getConnectionByUserId(session.user.id),
     getUserProfileByUserId(session.user.id),
@@ -123,6 +134,7 @@ export default async function DashboardPage({
     getEntitlement(session.user.id),
     getOnboardingInputsByUserId(session.user.id),
     getWatchStatus(session.user.id),
+    getPlanWeeks(session.user.id),
   ]);
 
   const initialProfile: ProfileForm = {
@@ -143,6 +155,7 @@ export default async function DashboardPage({
         : "finish_strong",
     availableDays: training?.availableDays ?? [],
     weeklyVolumeKm: inputs?.weeklyVolumeKm?.toString() ?? "",
+    weeklyDurationHours: formatHours(inputs?.weeklyDurationMin),
     zone2Pace: formatPaceSeconds(inputs?.zone2PaceSPerKm),
     goalsNote: isPlaceholderGoals(training?.goalsDescription)
       ? ""
@@ -171,8 +184,10 @@ export default async function DashboardPage({
         generationError: plan.plan.generationError,
         pushError: plan.plan.pushError,
         workoutCount: plan.workouts.length,
+        structuredStartDate: plan.plan.structuredStartDate,
       }
     : null;
+  const displayMode = displayModeFor(training, plan?.plan);
 
   return (
     <DashboardClient
@@ -191,6 +206,8 @@ export default async function DashboardPage({
       planMode={training?.planMode ?? "structured"}
       coachEmailPaused={training?.coachEmailPaused ?? false}
       checkInFrequency={training?.checkInFrequency ?? "weekly"}
+      trainingBasisItems={trainingBasisItems(training, weeks, displayMode)}
+      initialStartChoice={surveyInitial.start ?? "tomorrow"}
     />
   );
 }

@@ -18,6 +18,7 @@ import { getProgressView } from "@/lib/progress/views";
 import {
   chooseEffectiveMetric,
   countDeviceActivityWeeks,
+  getEffectiveWeeklyDurationMin,
   getEffectiveWeeklyVolumeKm,
 } from "@/lib/training-plans/reconcile";
 import { routesForWorkout } from "@/lib/routes/for-workout";
@@ -25,6 +26,7 @@ import { buildRunDetail } from "@/lib/runs/detail";
 import { loadSessionActual } from "@/lib/runs/sessions";
 import {
   buildAthleteHistorySummary,
+  getRecentWeeklyDurationMin,
   getRecentWeeklyVolumeKm,
 } from "@/lib/training-plans/history-summary";
 import { getPlanWeeks } from "@/lib/training-plans/macro-store";
@@ -51,7 +53,11 @@ test("getTodayView", async () => {
 });
 
 test("getWeekView (this week + next)", async () => {
-  await getWeekView(USER, 0);
+  const current = await getWeekView(USER, 0);
+  assert.ok(
+    "weekMacro" in current,
+    "week view exposes selected-week macro context for the UI envelope",
+  );
   await getWeekView(USER, 1);
 });
 
@@ -63,6 +69,21 @@ test("getPlanWeeks", async () => {
 test("getRecentWeeklyVolumeKm", async () => {
   const km = await getRecentWeeklyVolumeKm(USER);
   assert.ok(km != null && km > 0, "expected a positive recent weekly volume");
+});
+
+test("getRecentWeeklyDurationMin", async () => {
+  const min = await getRecentWeeklyDurationMin(USER);
+  assert.ok(min != null && min > 0, "expected positive recent weekly time");
+});
+
+test("getEffectiveWeeklyDurationMin", async () => {
+  const metric = await getEffectiveWeeklyDurationMin(USER, {
+    value: 300,
+    source: "self_reported",
+    capturedAt: new Date(),
+  });
+  assert.equal(metric.value, 300, "fresh self-reported time is trusted");
+  assert.equal(metric.source, "self_reported");
 });
 
 test("buildAthleteHistorySummary", async () => {
@@ -921,6 +942,162 @@ test("book backbone — trail half uses FRR half tier, not marathon mileage", as
   const ramped = applyVolumeRamp(weeks as never, trailHalf, 50, 2, backbone);
   const peak = Math.max(...ramped.map((w) => w.targetKm ?? 0));
   assert.ok(peak < 89, `trail half should not inherit marathon mileage; got ${peak}`);
+});
+
+test("time-first macro targets — Koop ultra makes hours explicit", async () => {
+  const { selectVolumeBackbone } = await import("@/lib/training-plans/book-backbone");
+  const { applyDurationTargets, applyVolumeRamp } = await import(
+    "@/lib/training-plans/generate-macro"
+  );
+  const base = "2026-01-05";
+  const weeks = Array.from({ length: 16 }, (_, i) => ({
+    weekNumber: i + 1,
+    startDate: addUTC(base, i * 7),
+    phase: "build",
+    targetKm: null,
+    longRunKm: null,
+    targetElevationGainM: null,
+    focus: null,
+    coachNote: null,
+  }));
+  const ultra = {
+    raceDate: "2026-05-01",
+    targetDistance: 50,
+    targetDistanceUnit: "km",
+    targetSurface: "technical_trail",
+    targetElevationGain: 2500,
+    targetElevationUnit: "m",
+    priorityRaceDistanceKm: 50,
+    raceAmbition: "finish_strong",
+  } as never;
+
+  const backbone = selectVolumeBackbone(ultra, 48, weeks.length, 4);
+  assert.equal(backbone?.bookKey, "koop");
+  assert.equal(backbone?.peakDurationMin, 420);
+  const ramped = applyVolumeRamp(weeks as never, ultra, 48, 4, backbone);
+  const timed = applyDurationTargets(ramped, ultra, 420, backbone);
+  const peak = timed.reduce((max, w) => Math.max(max, w.targetDurationMin ?? 0), 0);
+  assert.equal(peak, 420, "Koop finish-strong 50K peaks at the explicit 7h tier");
+  assert.ok(
+    timed.every((w) => w.targetKm != null && w.targetDurationMin != null),
+    "Koop weeks keep km while adding time",
+  );
+});
+
+test("time-first macro targets — trail half derives time from FRR km + terrain", async () => {
+  const { selectVolumeBackbone } = await import("@/lib/training-plans/book-backbone");
+  const { applyDurationTargets, applyVertRamp, applyVolumeRamp } = await import(
+    "@/lib/training-plans/generate-macro"
+  );
+  const base = "2026-01-05";
+  const weeks = Array.from({ length: 16 }, (_, i) => ({
+    weekNumber: i + 1,
+    startDate: addUTC(base, i * 7),
+    phase: "build",
+    targetKm: null,
+    longRunKm: null,
+    targetElevationGainM: null,
+    focus: null,
+    coachNote: null,
+  }));
+  const trailHalf = {
+    raceDate: "2026-05-01",
+    targetDistance: 21.1,
+    targetDistanceUnit: "km",
+    targetSurface: "technical_trail",
+    targetElevationGain: 800,
+    targetElevationUnit: "m",
+    priorityRaceDistanceKm: 21.1,
+    raceAmbition: "finish_strong",
+  } as never;
+
+  const backbone = selectVolumeBackbone(trailHalf, 50, weeks.length, 2);
+  assert.equal(backbone?.methodologyKey, "pfitzingerFRR+koop-terrain");
+  const kmRamped = applyVolumeRamp(weeks as never, trailHalf, 50, 2, backbone);
+  const vertRamped = applyVertRamp(kmRamped, trailHalf);
+  const timed = applyDurationTargets(vertRamped, trailHalf, 360, backbone);
+  const firstWithVert = timed.find((w) => (w.targetElevationGainM ?? 0) > 0);
+  assert.ok(firstWithVert?.targetDurationMin, "trail blend stores weekly time");
+  assert.ok(firstWithVert?.longRunDurationMin, "trail blend stores long-run time");
+  assert.ok(
+    (firstWithVert?.targetDurationMin ?? 0) >
+      (firstWithVert?.targetKm ?? 0) * 6,
+    "technical trail + vertical costs more time than road easy pace",
+  );
+});
+
+test("time-first display mode — road stays distance-first", async () => {
+  const { displayModeFor } = await import("@/lib/training-plans/display");
+  const roadHalf = {
+    targetDistance: 21.1,
+    targetDistanceUnit: "km",
+    priorityRaceDistanceKm: 21.1,
+    targetSurface: "pavement",
+  } as never;
+  const trailHalf = {
+    targetDistance: 21.1,
+    targetDistanceUnit: "km",
+    priorityRaceDistanceKm: 21.1,
+    targetSurface: "runnable_trail",
+  } as never;
+  assert.equal(displayModeFor(roadHalf), "distance_first");
+  assert.equal(displayModeFor(trailHalf), "time_vert_first");
+});
+
+test("time-first display helpers — basis, stats, and week envelope", async () => {
+  const {
+    plannedWorkoutStats,
+    trainingBasisItems,
+    weekEnvelopeLine,
+  } = await import("@/lib/training-plans/display");
+  const training = {
+    raceDate: "2026-05-01",
+    targetDistance: 21.1,
+    targetDistanceUnit: "km",
+    targetSurface: "technical_trail",
+    priorityRaceDistanceKm: 21.1,
+    reportedWeeklyVolumeKm: 50,
+    reportedWeeklyDurationMin: 300,
+  } as never;
+  const weeks = [
+    {
+      weekNumber: 1,
+      startDate: "2026-01-05",
+      phase: "build",
+      targetKm: 52,
+      longRunKm: 18,
+      targetDurationMin: 380,
+      longRunDurationMin: 140,
+      targetElevationGainM: 900,
+      focus: null,
+      coachNote: null,
+    },
+  ];
+  const basis = trainingBasisItems(training, weeks as never, "time_vert_first");
+  assert.ok(basis.includes("time-first"));
+  assert.ok(basis.some((item) => item.includes("base 50 km / 5h")));
+  assert.equal(
+    weekEnvelopeLine("time_vert_first", weeks[0]),
+    "Planned: 6h 20m · ↑900 m · ≈52 km",
+  );
+  assert.deepEqual(
+    plannedWorkoutStats("time_vert_first", {
+      durationMin: 75,
+      effort: "easy · RPE 2-3",
+      targetElevationGainM: 200,
+      hrZone: 2,
+      distanceKm: 10,
+      pace: "6:00/km",
+    }).map((s) => s.key),
+    [
+      "Duration",
+      "Effort",
+      "Climb",
+      "HR zone",
+      "Estimated distance",
+      "Pace reference",
+    ],
+  );
 });
 
 test("book backbone — 89 km/week is marathon envelope, not half envelope", async () => {
@@ -3528,8 +3705,10 @@ test("adjust_plan policy: enforces macro load and allows recovery reductions", a
   );
   await pool.query(
     `INSERT INTO training_plan_weeks
-       (id, plan_id, user_id, week_number, start_date, phase, target_km, long_run_km)
-     VALUES ('adj-load-week', 'adj-load-plan', $1, 1, $2::date, 'build', 10, 8)`,
+       (id, plan_id, user_id, week_number, start_date, phase, target_km,
+        long_run_km, target_duration_min, long_run_duration_min)
+     VALUES ('adj-load-week', 'adj-load-plan', $1, 1, $2::date, 'build',
+        10, 8, 60, 50)`,
     [uid, weekStart],
   );
   await pool.query(
@@ -3560,6 +3739,30 @@ test("adjust_plan policy: enforces macro load and allows recovery reductions", a
   );
   assert.equal(Number(row.rows[0].km), 8, "macro-breaking increase rejected");
   assert.equal(row.rows[0].t, "threshold");
+
+  const tooLong = await TOOL_HANDLERS.adjust_plan(uid, {
+    reason: "make it harder",
+    changes: [
+      {
+        date: today,
+        type: null,
+        description: null,
+        planned_distance_km: null,
+        planned_duration_min: 70,
+      },
+    ],
+  });
+  assert.match(tooLong.output, /time envelope/i);
+  const audit = await pool.query<{ min: number; accepted: boolean }>(
+    `SELECT (params->'policy'->>'weeklyLoadDeltaMin')::int AS min,
+            (params->'policy'->>'accepted')::boolean AS accepted
+     FROM coach_actions
+     WHERE user_id = $1 AND tool = 'adjust_plan'
+     ORDER BY created_at DESC LIMIT 1`,
+    [uid],
+  );
+  assert.equal(audit.rows[0].accepted, false);
+  assert.equal(audit.rows[0].min, 20, "duration delta is audited");
 
   const reduced = await TOOL_HANDLERS.adjust_plan(uid, {
     reason: "fatigue is high; ease this",
@@ -3912,6 +4115,8 @@ test("structured start policy: next Monday skips current week; partial starts pr
       phase: "build",
       targetKm: 70,
       longRunKm: 28,
+      targetDurationMin: 420,
+      longRunDurationMin: 180,
       targetElevationGainM: 700,
       focus: null,
       coachNote: null,
@@ -3923,6 +4128,8 @@ test("structured start policy: next Monday skips current week; partial starts pr
       phase: "build",
       targetKm: 77,
       longRunKm: 31,
+      targetDurationMin: 462,
+      longRunDurationMin: 198,
       targetElevationGainM: 770,
       focus: null,
       coachNote: null,
@@ -3932,6 +4139,8 @@ test("structured start policy: next Monday skips current week; partial starts pr
   const todayStart = proratePartialStartWeek(weeks, today);
   assert.equal(todayStart[0].targetKm, 40, "Thu-Sun leaves 4/7 of 70 km");
   assert.equal(todayStart[0].longRunKm, 16, "long run prorated with the week");
+  assert.equal(todayStart[0].targetDurationMin, 240, "time target prorated");
+  assert.equal(todayStart[0].longRunDurationMin, 103, "long-run time prorated");
   assert.equal(todayStart[0].targetElevationGainM, 400, "vert target prorated");
   assert.equal(todayStart[1].targetKm, 77, "future full weeks are untouched");
 
@@ -3940,6 +4149,7 @@ test("structured start policy: next Monday skips current week; partial starts pr
     resolveStructuredStart(today, "tomorrow"),
   );
   assert.equal(tomorrowStart[0].targetKm, 30, "Fri-Sun leaves 3/7 of 70 km");
+  assert.equal(tomorrowStart[0].targetDurationMin, 180);
   assert.equal(tomorrowStart[0].targetElevationGainM, 300);
 
   const free = freeStartWorkout(today, today, resolveStructuredStart(today, "tomorrow"));

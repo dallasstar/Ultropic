@@ -3,11 +3,33 @@
 import Link from "next/link";
 
 import type { WeekView } from "@/lib/training-plans/views";
+import {
+  effortSummary,
+  formatEstimatedKm,
+  weekEnvelopeLine,
+} from "@/lib/training-plans/display";
 
 import SyncNowButton from "../sync-now-button";
 
+function fmtStartDate(date: string) {
+  return new Intl.DateTimeFormat(undefined, {
+    weekday: "short",
+    month: "short",
+    day: "numeric",
+    timeZone: "UTC",
+  }).format(new Date(`${date}T00:00:00.000Z`));
+}
+
 export default function WeekClient({ view }: { view: WeekView }) {
   const { weekOffset } = view;
+  const timeFirst = view.displayMode === "time_vert_first";
+  const envelope = weekEnvelopeLine(view.displayMode, view.weekMacro);
+  const futureStart =
+    weekOffset === 0 &&
+    view.structuredStartDate != null &&
+    view.structuredStartDate > view.today
+      ? `Structured training starts ${fmtStartDate(view.structuredStartDate)}. Until then, these are free days with no weekly target.`
+      : null;
   // Planned runs are reachable by tapping their calendar tile; this list only
   // surfaces self-directed runs, which have no tile.
   const otherRuns = view.runs.filter((r) => !r.matched);
@@ -48,6 +70,10 @@ export default function WeekClient({ view }: { view: WeekView }) {
         </div>
       ) : null}
 
+      {futureStart ?? envelope ? (
+        <div className="week-envelope">{futureStart ?? envelope}</div>
+      ) : null}
+
       <div className="grid">
         {view.slots.map((slot) => {
           const w = slot.workout;
@@ -80,12 +106,20 @@ export default function WeekClient({ view }: { view: WeekView }) {
                   {w.durationMin ? (
                     <div className="wd">{w.durationMin} min</div>
                   ) : null}
+                  {timeFirst && effortSummary(w.structure) ? (
+                    <div className="pc">{effortSummary(w.structure)}</div>
+                  ) : null}
                   {w.paceRange || w.distanceKm ? (
                     <div className="pc">
-                      {[
-                        w.paceRange,
-                        w.distanceKm ? `~${w.distanceKm} km` : null,
-                      ]
+                      {(timeFirst
+                        ? [
+                            formatEstimatedKm(w.distanceKm),
+                            w.paceRange ? `pace ref ${w.paceRange}` : null,
+                          ]
+                        : [
+                            w.paceRange,
+                            w.distanceKm ? `~${w.distanceKm} km` : null,
+                          ])
                         .filter(Boolean)
                         .join(" · ")}
                     </div>
@@ -143,8 +177,17 @@ export default function WeekClient({ view }: { view: WeekView }) {
                 <span className="rr-day">{r.weekday}</span>
                 <span className="rr-label">{r.label}</span>
                 <span className="rr-stat">
-                  {r.distanceKm != null ? `${r.distanceKm.toFixed(1)} km` : ""}
+                  {timeFirst && r.durationMin != null
+                    ? `${r.durationMin} min`
+                    : r.distanceKm != null
+                      ? `${r.distanceKm.toFixed(1)} km`
+                      : ""}
                 </span>
+                {timeFirst ? (
+                  <span className="rr-stat">
+                    {r.distanceKm != null ? `${r.distanceKm.toFixed(1)} km` : ""}
+                  </span>
+                ) : null}
                 <span className="rr-stat">{r.pace ?? ""}</span>
                 <span className="rr-go" aria-hidden="true">
                   →

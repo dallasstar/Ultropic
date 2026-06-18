@@ -1,6 +1,9 @@
 import type { MetricSource } from "@/lib/dashboard/user-settings";
 import { pool } from "@/lib/db";
-import { getRecentWeeklyVolumeKm } from "@/lib/training-plans/history-summary";
+import {
+  getRecentWeeklyDurationMin,
+  getRecentWeeklyVolumeKm,
+} from "@/lib/training-plans/history-summary";
 
 // Reconciliation: self-reported survey values vs real device-recorded data.
 // Rule (per onboarding design): trust the self-report at plan-creation time;
@@ -85,6 +88,28 @@ export async function getEffectiveWeeklyVolumeKm(
 ): Promise<EffectiveMetric> {
   const [device, deviceWeeks] = await Promise.all([
     getRecentWeeklyVolumeKm(userId),
+    countDeviceActivityWeeks(userId),
+  ]);
+  return chooseEffectiveMetric({
+    reported: selfReport.value,
+    reportedSource: selfReport.source,
+    reportedCapturedAt: selfReport.capturedAt,
+    device,
+    deviceWeeks,
+    nowMs: Date.now(),
+  });
+}
+
+/**
+ * Time-on-feet counterpart to weekly distance. Used for trail/ultra display and
+ * audit, while km remains the book-tier safety input.
+ */
+export async function getEffectiveWeeklyDurationMin(
+  userId: string,
+  selfReport: SelfReport,
+): Promise<EffectiveMetric> {
+  const [device, deviceWeeks] = await Promise.all([
+    getRecentWeeklyDurationMin(userId),
     countDeviceActivityWeeks(userId),
   ]);
   return chooseEffectiveMetric({

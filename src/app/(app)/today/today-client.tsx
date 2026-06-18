@@ -6,6 +6,12 @@ import { useEffect, useState } from "react";
 
 import type { TodayView, WorkoutView } from "@/lib/training-plans/views";
 import type { WorkoutSegment } from "@/lib/training-plans/store";
+import {
+  actualRunStats,
+  effortSummary,
+  formatEstimatedKm,
+  type PlanDisplayMode,
+} from "@/lib/training-plans/display";
 
 import {
   formatSegmentDuration,
@@ -38,6 +44,15 @@ function shortDate(date: string) {
   }).format(new Date(`${date}T00:00:00.000Z`));
 }
 
+function fmtStartDate(date: string) {
+  return new Intl.DateTimeFormat(undefined, {
+    weekday: "short",
+    month: "short",
+    day: "numeric",
+    timeZone: "UTC",
+  }).format(new Date(`${date}T00:00:00.000Z`));
+}
+
 function heroTitle(w: WorkoutView) {
   const running = ["easy", "recovery", "long", "tempo", "threshold", "intervals"];
   if (w.type && running.includes(w.type)) {
@@ -46,10 +61,17 @@ function heroTitle(w: WorkoutView) {
   return w.typeLabel;
 }
 
-function heroSub(w: WorkoutView) {
+function heroSub(w: WorkoutView, mode: PlanDisplayMode) {
   const parts: string[] = [];
   if (w.durationMin) parts.push(`${w.durationMin} min`);
-  if (w.distanceKm) parts.push(`~${w.distanceKm} km`);
+  if (mode === "time_vert_first") {
+    const effort = effortSummary(w.structure);
+    if (effort) parts.push(effort);
+    const estimate = formatEstimatedKm(w.distanceKm);
+    if (estimate) parts.push(estimate);
+  } else if (w.distanceKm) {
+    parts.push(`~${w.distanceKm} km`);
+  }
   if (w.hrZone) parts.push(`Zone ${w.hrZone}`);
   return parts.join(" · ") || w.description;
 }
@@ -60,6 +82,7 @@ export default function TodayClient({ view }: { view: TodayView }) {
   const [retrying, setRetrying] = useState(false);
   const focus = view.today ?? view.upcoming[0] ?? null;
   const rest = view.today ? view.upcoming : view.upcoming.slice(1);
+  const timeFirst = view.displayMode === "time_vert_first";
   const building =
     view.planStatus === "queued" || view.planStatus === "generating";
   // Only a real generation failure shows the "we hit a snag" retry state.
@@ -67,6 +90,12 @@ export default function TodayClient({ view }: { view: TodayView }) {
   // belongs here — the workout renders normally and the device nudge handles
   // connecting the watch.
   const failed = view.planStatus === "generation_failed";
+  const futureStart =
+    view.todayDate != null &&
+    view.structuredStartDate != null &&
+    view.structuredStartDate > view.todayDate
+      ? `Structured training starts ${fmtStartDate(view.structuredStartDate)}. Until then, these are free days with no weekly target.`
+      : null;
 
   // While generating, poll so the plan appears (or flips to a failed state)
   // without the user having to refresh manually.
@@ -147,6 +176,19 @@ export default function TodayClient({ view }: { view: TodayView }) {
         notes: todayActual.note,
       }
     : null;
+  const actualStats = completed
+    ? actualRunStats(view.displayMode, {
+        distanceKm: todayActual?.distanceKm ?? focus.completed?.distanceKm,
+        durationMin: todayActual?.durationMin ?? focus.completed?.durationMin,
+        elevationGainM: todayActual?.elevationGainM,
+        avgPace: todayActual?.avgPace ?? focus.completed?.pace,
+        avgHr: todayActual?.avgHr ?? focus.completed?.avgHr,
+        maxHr: todayActual?.maxHr,
+        load: todayActual?.load,
+        decoupling: todayActual?.decoupling,
+        rpe: todayActual?.rpe,
+      }).slice(0, timeFirst ? 5 : 4)
+    : [];
 
   const segRow = (seg: WorkoutSegment, key: string) => (
     <div className="seg" key={key}>
@@ -198,12 +240,14 @@ export default function TodayClient({ view }: { view: TodayView }) {
         </div>
       ) : null}
 
+      {futureStart ? <div className="week-envelope">{futureStart}</div> : null}
+
       <section className="hero">
         <div className="tag">
           {focus.isToday ? "Today" : focus.weekday} · {focus.typeLabel}
         </div>
         <h2>{heroTitle(focus)}</h2>
-        <div className="sub">{heroSub(focus)}</div>
+        <div className="sub">{heroSub(focus, view.displayMode)}</div>
         <div className="badges">
           {focus.heatNote ? (
             <span
@@ -234,6 +278,7 @@ export default function TodayClient({ view }: { view: TodayView }) {
             status={focus.status}
             canEdit={canEditLog}
             initial={logInitial}
+            displayMode={view.displayMode}
           />
         </div>
       </section>
@@ -265,6 +310,7 @@ export default function TodayClient({ view }: { view: TodayView }) {
                 workoutId={view.todayWorkoutId}
                 initial={view.todayRoutes}
                 basePostal={view.homePostal}
+                displayMode={view.displayMode}
                 compact
               />
             </div>
@@ -274,26 +320,56 @@ export default function TodayClient({ view }: { view: TodayView }) {
         <div className="panel">
           <h3>{completed ? "Planned vs actual" : "Targets"}</h3>
           <div className="cards">
-            <div className="pc">
-              <div className="k">Pace</div>
-              <div className="v">{focus.paceRange ?? "—"}</div>
-            </div>
+            {timeFirst ? (
+              <div className="pc">
+                <div className="k">Duration</div>
+                <div className="v">
+                  {focus.durationMin ? `${focus.durationMin} min` : "—"}
+                </div>
+              </div>
+            ) : null}
+            {timeFirst ? (
+              <div className="pc">
+                <div className="k">Effort</div>
+                <div className="v">{effortSummary(focus.structure) ?? "—"}</div>
+              </div>
+            ) : null}
+            {!timeFirst ? (
+              <div className="pc">
+                <div className="k">Pace</div>
+                <div className="v">{focus.paceRange ?? "—"}</div>
+              </div>
+            ) : null}
             <div className="pc">
               <div className="k">HR zone</div>
               <div className="v">{focus.hrZone ? `Z${focus.hrZone}` : "—"}</div>
             </div>
+            {focus.targetElevationGainM ? (
+              <div className="pc">
+                <div className="k">Climb</div>
+                <div className="v">↑{focus.targetElevationGainM} m</div>
+              </div>
+            ) : null}
             <div className="pc">
-              <div className="k">Distance</div>
+              <div className="k">
+                {timeFirst ? "Estimated distance" : "Distance"}
+              </div>
               <div className="v">
-                {focus.distanceKm ? `${focus.distanceKm} km` : "—"}
+                {timeFirst
+                  ? (formatEstimatedKm(focus.distanceKm) ?? "—")
+                  : focus.distanceKm
+                    ? `${focus.distanceKm} km`
+                    : "—"}
               </div>
             </div>
-            <div className="pc">
-              <div className="k">Duration</div>
-              <div className="v">
-                {focus.durationMin ? `${focus.durationMin} min` : "—"}
+            {!timeFirst ? (
+              <div className="pc">
+                <div className="k">Duration</div>
+                <div className="v">
+                  {focus.durationMin ? `${focus.durationMin} min` : "—"}
+                </div>
               </div>
-            </div>
+            ) : null}
           </div>
           {completed ? (
             <div className="actual">
@@ -304,18 +380,11 @@ export default function TodayClient({ view }: { view: TodayView }) {
                   : ""}
               </div>
               <div className="arow">
-                <span>
-                  {(todayActual?.distanceKm ?? focus.completed?.distanceKm)?.toFixed(
-                    1,
-                  ) ?? "—"}{" "}
-                  km
-                </span>
-                <span>{todayActual?.avgPace ?? focus.completed?.pace ?? "—"}</span>
-                <span>
-                  {(todayActual?.avgHr ?? focus.completed?.avgHr) != null
-                    ? `${todayActual?.avgHr ?? focus.completed?.avgHr} bpm`
-                    : "—"}
-                </span>
+                {actualStats.map((stat) => (
+                  <span key={stat.key}>
+                    {stat.key}: {stat.value}
+                  </span>
+                ))}
               </div>
             </div>
           ) : null}
@@ -328,6 +397,7 @@ export default function TodayClient({ view }: { view: TodayView }) {
             actual={todayActual}
             heading="Your run, segment by segment"
             showStats={false}
+            displayMode={view.displayMode}
           />
           <Link className="run-more" href={`/workout/${focus.id}`}>
             View full run details →
@@ -347,7 +417,15 @@ export default function TodayClient({ view }: { view: TodayView }) {
               >
                 <div className="cd">{shortDate(d.date)}</div>
                 <div className="ct">{d.typeLabel}</div>
-                <div className="cm">{d.distanceKm ? `${d.distanceKm} km` : "—"}</div>
+                <div className="cm">
+                  {timeFirst
+                    ? d.durationMin
+                      ? `${d.durationMin} min`
+                      : "—"
+                    : d.distanceKm
+                      ? `${d.distanceKm} km`
+                      : "—"}
+                </div>
               </Link>
             ))}
           </div>
@@ -357,4 +435,3 @@ export default function TodayClient({ view }: { view: TodayView }) {
     </div>
   );
 }
-

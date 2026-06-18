@@ -258,3 +258,23 @@ export async function getRecentWeeklyVolumeKm(
   if (totalM == null || totalM <= 0) return null;
   return totalM / 1000 / 4;
 }
+
+/**
+ * Recent weekly time on feet in minutes. Trailing 28 days ÷ 4, matching the
+ * distance baseline used by the deterministic volume ramp.
+ */
+export async function getRecentWeeklyDurationMin(
+  userId: string,
+): Promise<number | null> {
+  const result = await pool.query<{ total_s: string | null }>(
+    `SELECT SUM(moving_time_s) AS total_s
+     FROM intervals_activities
+     WHERE user_id = $1
+       AND start_date >= CURRENT_DATE - 28
+       AND moving_time_s IS NOT NULL`,
+    [userId],
+  );
+  const totalS = num(result.rows[0]?.total_s ?? null);
+  if (totalS == null || totalS <= 0) return null;
+  return Math.round(totalS / 60 / 4);
+}

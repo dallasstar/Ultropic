@@ -31,6 +31,7 @@ type ScheduleProfile = {
   downWeekMult: number;
   longRunShare: number;
   longRunCapKm: number | null;
+  peakDurationMin: number | null;
 };
 
 export type VolumeBackbone = {
@@ -48,6 +49,7 @@ export type VolumeBackbone = {
   downWeekMult: number;
   longRunShare: number;
   longRunCapKm: number | null;
+  peakDurationMin: number | null;
   baseBuildRequired: boolean;
 };
 
@@ -106,6 +108,7 @@ function profile(
   raceWeekMult = 0.4,
   downWeekMult = 0.75,
   longRunShare = 0.38,
+  peakDurationMin: number | null = null,
 ): ScheduleProfile {
   return {
     key,
@@ -122,6 +125,7 @@ function profile(
     downWeekMult,
     longRunShare,
     longRunCapKm,
+    peakDurationMin,
   };
 }
 
@@ -216,6 +220,7 @@ function koopProfile(distanceKm: number, ambition: RaceAmbition): ScheduleProfil
     downWeekMult: 0.7,
     longRunShare: 0.38,
     longRunCapKm: Math.round(distanceKm * 0.75),
+    peakDurationMin: ambitionHours * 60,
   };
 }
 
@@ -240,6 +245,7 @@ function toBackbone(
     downWeekMult: profile.downWeekMult,
     longRunShare: profile.longRunShare,
     longRunCapKm: profile.longRunCapKm,
+    peakDurationMin: profile.peakDurationMin,
     baseBuildRequired,
   };
 }

@@ -3,6 +3,7 @@
 import { useState } from "react";
 
 import type { RouteSuggestion } from "@/lib/routes/recommend";
+import type { PlanDisplayMode } from "@/lib/training-plans/display";
 
 import RouteSuggestions from "./route-suggestions";
 
@@ -16,11 +17,13 @@ export default function RouteOptions({
   initial,
   basePostal = null,
   compact = false,
+  displayMode = "distance_first",
 }: {
   workoutId: string;
   initial: RouteSuggestion[];
   basePostal?: string | null;
   compact?: boolean;
+  displayMode?: PlanDisplayMode;
 }) {
   const [routes, setRoutes] = useState(initial);
   const [open, setOpen] = useState(false);
@@ -105,7 +108,11 @@ export default function RouteOptions({
         )}
         {error ? <span className="rs-origin-err">{error}</span> : null}
       </div>
-      <RouteSuggestions routes={routes} compact={compact} />
+      <RouteSuggestions
+        routes={routes}
+        compact={compact}
+        displayMode={displayMode}
+      />
     </div>
   );
 }

@@ -24,6 +24,7 @@ import {
 } from "@/lib/training-plans/methodology";
 import { stripTerrainLanguage } from "@/lib/training-plans/sanitize";
 import {
+  getEffectiveWeeklyDurationMin,
   getEffectiveWeeklyVolumeKm,
   getEffectiveZone2PaceSPerKm,
 } from "@/lib/training-plans/reconcile";
@@ -319,6 +320,102 @@ export function applyVolumeRamp(
   });
 }
 
+const TIME = {
+  fallbackEasyPaceSPerKm: 390,
+  runnableTrailFactor: 1.1,
+  technicalTrailFactor: 1.2,
+  vertPenaltyMinPer100M: 6,
+  longRunVertShare: 2 / 3,
+};
+
+function roundTo5(min: number) {
+  return Math.max(0, Math.round(min / 5) * 5);
+}
+
+function isTimeFirstPlan(
+  training: TrainingConfiguration,
+  volumeBackbone?: VolumeBackbone | null,
+) {
+  const methodology = methodologyFromTraining(training);
+  return (
+    methodology.surfaceMode !== "road" ||
+    methodology.bookKey === "koop" ||
+    volumeBackbone?.bookKey === "koop"
+  );
+}
+
+function trailPaceMinPerKm(
+  training: TrainingConfiguration,
+  zone2PaceSPerKm: number | null,
+) {
+  const factor =
+    training.targetSurface === "technical_trail"
+      ? TIME.technicalTrailFactor
+      : training.targetSurface === "runnable_trail"
+        ? TIME.runnableTrailFactor
+        : 1;
+  return ((zone2PaceSPerKm ?? TIME.fallbackEasyPaceSPerKm) / 60) * factor;
+}
+
+/**
+ * Add deterministic macro time targets for trail/ultra display + guardrails.
+ * The book km backbone remains in place; these fields make the intended
+ * time-first prescription explicit for Koop and trail-blend plans.
+ */
+export function applyDurationTargets(
+  weeks: PlanWeekInput[],
+  training: TrainingConfiguration,
+  zone2PaceSPerKm: number | null,
+  volumeBackbone?: VolumeBackbone | null,
+): PlanWeekInput[] {
+  if (!isTimeFirstPlan(training, volumeBackbone)) {
+    return weeks.map((w) => ({
+      ...w,
+      targetDurationMin: null,
+      longRunDurationMin: null,
+    }));
+  }
+
+  if (
+    volumeBackbone?.bookKey === "koop" &&
+    volumeBackbone.peakDurationMin != null &&
+    volumeBackbone.peakDurationMin > 0 &&
+    volumeBackbone.peakKm > 0
+  ) {
+    const minPerKm = volumeBackbone.peakDurationMin / volumeBackbone.peakKm;
+    return weeks.map((w) => ({
+      ...w,
+      targetDurationMin:
+        w.targetKm != null ? roundTo5(w.targetKm * minPerKm) : null,
+      longRunDurationMin:
+        w.longRunKm != null ? roundTo5(w.longRunKm * minPerKm) : null,
+    }));
+  }
+
+  const paceMinPerKm = trailPaceMinPerKm(training, zone2PaceSPerKm);
+  return weeks.map((w) => {
+    const vert = w.targetElevationGainM ?? 0;
+    const longVert = vert * TIME.longRunVertShare;
+    return {
+      ...w,
+      targetDurationMin:
+        w.targetKm != null
+          ? roundTo5(
+              w.targetKm * paceMinPerKm +
+                (vert / 100) * TIME.vertPenaltyMinPer100M,
+            )
+          : null,
+      longRunDurationMin:
+        w.longRunKm != null
+          ? roundTo5(
+              w.longRunKm * paceMinPerKm +
+                (longVert / 100) * TIME.vertPenaltyMinPer100M,
+            )
+          : null,
+    };
+  });
+}
+
 function parseUTC(date: string) {
   return new Date(`${date}T00:00:00.000Z`);
 }
@@ -381,6 +478,8 @@ export function proratePartialStartWeek(
       ...first,
       targetKm: prorateNumber(first.targetKm, ratio),
       longRunKm: prorateNumber(first.longRunKm, ratio),
+      targetDurationMin: prorateNumber(first.targetDurationMin ?? null, ratio),
+      longRunDurationMin: prorateNumber(first.longRunDurationMin ?? null, ratio),
       targetElevationGainM: prorateNumber(first.targetElevationGainM, ratio),
     },
     ...weeks.slice(1),
@@ -415,6 +514,7 @@ async function generateMacroWeeks(opts: {
   today: string;
   history: string | null;
   currentWeeklyKm: number | null;
+  zone2PaceSPerKm: number | null;
   volumeBackbone: VolumeBackbone | null;
   config: NonNullable<ReturnType<typeof getOpenAIConfig>>;
 }): Promise<PlanWeekInput[]> {
@@ -427,6 +527,7 @@ async function generateMacroWeeks(opts: {
     today,
     history,
     currentWeeklyKm,
+    zone2PaceSPerKm,
     volumeBackbone,
     config,
   } = opts;
@@ -586,6 +687,8 @@ async function generateMacroWeeks(opts: {
     phase: (WEEK_PHASES as readonly string[]).includes(w.phase) ? w.phase : "base",
     targetKm: Number.isFinite(w.target_km) ? w.target_km : null,
     longRunKm: Number.isFinite(w.long_run_km) ? w.long_run_km : null,
+    targetDurationMin: null,
+    longRunDurationMin: null,
     targetElevationGainM:
       typeof w.target_elevation_gain_m === "number" &&
       Number.isFinite(w.target_elevation_gain_m)
@@ -606,8 +709,14 @@ async function generateMacroWeeks(opts: {
   // any hill language the LLM authored into the focus / coach_note prose so a
   // flat plan reads flat end to end.
   const vertRamped = applyVertRamp(volRamped, training);
-  if (isVert) return vertRamped;
-  return vertRamped.map((w) => ({
+  const durationRamped = applyDurationTargets(
+    vertRamped,
+    training,
+    zone2PaceSPerKm,
+    volumeBackbone,
+  );
+  if (isVert) return durationRamped;
+  return durationRamped.map((w) => ({
     ...w,
     focus: stripTerrainLanguage(w.focus),
     coachNote: stripTerrainLanguage(w.coachNote),
@@ -671,12 +780,17 @@ export async function buildMacroPlan(
     source: inputs?.zone2PaceSource ?? null,
     capturedAt: inputs?.zone2PaceCapturedAt ?? null,
   });
-  const [history, effectiveVolume] = await Promise.all([
+  const [history, effectiveVolume, effectiveDuration] = await Promise.all([
     buildAthleteHistorySummary(userId),
     getEffectiveWeeklyVolumeKm(userId, {
       value: inputs?.weeklyVolumeKm ?? null,
       source: inputs?.weeklyVolumeKmSource ?? null,
       capturedAt: inputs?.weeklyVolumeKmCapturedAt ?? null,
+    }),
+    getEffectiveWeeklyDurationMin(userId, {
+      value: inputs?.weeklyDurationMin ?? null,
+      source: inputs?.weeklyDurationSource ?? null,
+      capturedAt: inputs?.weeklyDurationCapturedAt ?? null,
     }),
   ]);
   const currentWeeklyKm = effectiveVolume.value;
@@ -697,6 +811,7 @@ export async function buildMacroPlan(
     today,
     history,
     currentWeeklyKm,
+    zone2PaceSPerKm: effectivePace.value,
     volumeBackbone,
     config,
   });
@@ -727,6 +842,12 @@ export async function buildMacroPlan(
       effectiveVolume.source === "device"
         ? now
         : (inputs?.weeklyVolumeKmCapturedAt ?? null),
+    weeklyDurationMin: effectiveDuration.value,
+    weeklyDurationSource: effectiveDuration.source,
+    weeklyDurationCapturedAt:
+      effectiveDuration.source === "device"
+        ? now
+        : (inputs?.weeklyDurationCapturedAt ?? null),
     zone2PaceSPerKm: effectivePace.value,
     zone2PaceSource: effectivePace.source,
     zone2PaceCapturedAt:
@@ -767,6 +888,11 @@ export async function extendGeneralPlan(userId: string): Promise<ExtendResult> {
 
   const today = todayInTimeZone(await getUserTimezone(userId));
   const inputs = await getOnboardingInputsByUserId(userId);
+  const effectivePace = getEffectiveZone2PaceSPerKm({
+    value: inputs?.zone2PaceSPerKm ?? null,
+    source: inputs?.zone2PaceSource ?? null,
+    capturedAt: inputs?.zone2PaceCapturedAt ?? null,
+  });
   const [history, effectiveVolume] = await Promise.all([
     buildAthleteHistorySummary(userId),
     getEffectiveWeeklyVolumeKm(userId, {
@@ -785,6 +911,7 @@ export async function extendGeneralPlan(userId: string): Promise<ExtendResult> {
     today,
     history,
     currentWeeklyKm: effectiveVolume.value,
+    zone2PaceSPerKm: effectivePace.value,
     volumeBackbone: selectVolumeBackbone(
       training,
       effectiveVolume.value,

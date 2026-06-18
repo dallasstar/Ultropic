@@ -30,6 +30,7 @@ const DAYS = new Set(["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]);
 // Sane bounds so a fat-fingered entry can't drive an absurd ramp before device
 // data can correct it (reconcile.ts trusts the number at plan-creation time).
 const VOLUME_MAX_KM = 250;
+const DURATION_MAX_MIN = 60 * 60; // 60 h / week
 const PACE_MIN_S = 180; // 3:00 / km
 const PACE_MAX_S = 900; // 15:00 / km
 const ELEV_MAX_M = 30000;
@@ -45,6 +46,9 @@ export type SetupTrainingInput = {
   // Current typical weekly running volume (km). null ONLY with useDeviceVolume.
   weeklyVolumeKm: number | null;
   useDeviceVolume?: boolean;
+  // Optional current weekly running time, used for trail/ultra display context.
+  weeklyDurationMin?: number | null;
+  useDeviceDuration?: boolean;
   zone2PaceSPerKm?: number | null;
   useDevicePace?: boolean;
   surface?: Surface | null;
@@ -102,6 +106,18 @@ export async function setupTraining(
     weeklyVolumeKm = Math.min(v, VOLUME_MAX_KM);
   }
 
+  const useDeviceDuration = input.useDeviceDuration === true || useDeviceVolume;
+  let weeklyDurationMin: number | null = null;
+  if (!useDeviceDuration && input.weeklyDurationMin != null) {
+    if (typeof input.weeklyDurationMin !== "number" || input.weeklyDurationMin < 0) {
+      return { ok: false, error: "weekly running time must be a positive duration." };
+    }
+    weeklyDurationMin = Math.min(
+      Math.round(input.weeklyDurationMin),
+      DURATION_MAX_MIN,
+    );
+  }
+
   const useDevicePace = input.useDevicePace === true;
   let zone2PaceSPerKm: number | null = null;
   if (!useDevicePace && input.zone2PaceSPerKm != null) {
@@ -153,6 +169,12 @@ export async function setupTraining(
     availableDays,
     weeklyVolumeKm,
     weeklyVolumeKmSource: useDeviceVolume ? "device" : "self_reported",
+    weeklyDurationMin,
+    weeklyDurationSource: useDeviceDuration
+      ? "device"
+      : weeklyDurationMin != null
+        ? "self_reported"
+        : null,
     zone2PaceSPerKm,
     zone2PaceSource: useDevicePace ? "device" : zone2PaceSPerKm != null ? "self_reported" : null,
     upcomingRaceDistanceKm: datedRace ? raceDistanceKm : null,

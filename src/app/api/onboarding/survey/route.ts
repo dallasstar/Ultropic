@@ -38,6 +38,8 @@ export async function POST(request: Request) {
       : [],
     weeklyVolumeKm: num(body.weeklyVolumeKm),
     useDeviceVolume: body.useDeviceVolume === true,
+    weeklyDurationMin: num(body.weeklyDurationMin),
+    useDeviceDuration: body.useDeviceDuration === true,
     zone2PaceSPerKm: num(body.zone2PaceSeconds),
     useDevicePace: body.useDevicePace === true,
     surface: (body.surface as Surface) ?? null,

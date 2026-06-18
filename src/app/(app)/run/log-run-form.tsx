@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 
+import type { PlanDisplayMode } from "@/lib/training-plans/display";
 import type { WorkoutStatus } from "@/lib/training-plans/store";
 
 // Mark-complete + optional manual metrics, in one control. Used on Today and on
@@ -38,11 +39,13 @@ export default function LogRunControl({
   status,
   canEdit,
   initial,
+  displayMode = "distance_first",
 }: {
   workoutId: string;
   status: WorkoutStatus;
   canEdit: boolean;
   initial?: LogRunInitial | null;
+  displayMode?: PlanDisplayMode;
 }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
@@ -81,54 +84,53 @@ export default function LogRunControl({
   }
 
   if (open) {
+    const fields = [
+      {
+        key: "distanceKm" as const,
+        label: "Distance (km)",
+        inputMode: "decimal" as const,
+      },
+      {
+        key: "durationMin" as const,
+        label: "Time (min)",
+        inputMode: "numeric" as const,
+      },
+      {
+        key: "elevationGainM" as const,
+        label: "Elevation (m)",
+        inputMode: "numeric" as const,
+      },
+      { key: "avgHr" as const, label: "Avg HR", inputMode: "numeric" as const },
+      {
+        key: "rpe" as const,
+        label: "Effort (RPE 1–10)",
+        inputMode: "numeric" as const,
+      },
+    ];
+    const ordered =
+      displayMode === "time_vert_first"
+        ? [
+            fields[1],
+            fields[2],
+            fields[4],
+            fields[3],
+            fields[0],
+          ]
+        : fields;
     return (
       <div className="logrun">
         <div className="logrun-grid">
-          <label>
-            <span>Distance (km)</span>
-            <input
-              inputMode="decimal"
-              value={form.distanceKm}
-              onChange={(e) => set("distanceKm", e.target.value)}
-              placeholder="—"
-            />
-          </label>
-          <label>
-            <span>Time (min)</span>
-            <input
-              inputMode="numeric"
-              value={form.durationMin}
-              onChange={(e) => set("durationMin", e.target.value)}
-              placeholder="—"
-            />
-          </label>
-          <label>
-            <span>Elevation (m)</span>
-            <input
-              inputMode="numeric"
-              value={form.elevationGainM}
-              onChange={(e) => set("elevationGainM", e.target.value)}
-              placeholder="—"
-            />
-          </label>
-          <label>
-            <span>Avg HR</span>
-            <input
-              inputMode="numeric"
-              value={form.avgHr}
-              onChange={(e) => set("avgHr", e.target.value)}
-              placeholder="—"
-            />
-          </label>
-          <label>
-            <span>Effort (RPE 1–10)</span>
-            <input
-              inputMode="numeric"
-              value={form.rpe}
-              onChange={(e) => set("rpe", e.target.value)}
-              placeholder="—"
-            />
-          </label>
+          {ordered.map((field) => (
+            <label key={field.key}>
+              <span>{field.label}</span>
+              <input
+                inputMode={field.inputMode}
+                value={form[field.key]}
+                onChange={(e) => set(field.key, e.target.value)}
+                placeholder="—"
+              />
+            </label>
+          ))}
         </div>
         <label className="logrun-note">
           <span>Note</span>

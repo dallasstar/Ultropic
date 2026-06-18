@@ -10,6 +10,8 @@ export type PlanWeekInput = {
   phase: string;
   targetKm: number | null;
   longRunKm: number | null;
+  targetDurationMin?: number | null;
+  longRunDurationMin?: number | null;
   targetElevationGainM: number | null;
   focus: string | null;
   coachNote: string | null;
@@ -24,6 +26,8 @@ type WeekRow = {
   phase: string | null;
   target_km: string | null;
   long_run_km: string | null;
+  target_duration_min: number | null;
+  long_run_duration_min: number | null;
   target_elevation_gain_m: string | null;
   focus: string | null;
   coach_note: string | null;
@@ -41,6 +45,8 @@ function mapWeek(row: WeekRow): PlanWeek {
     phase: row.phase ?? "",
     targetKm: row.target_km === null ? null : Number(row.target_km),
     longRunKm: row.long_run_km === null ? null : Number(row.long_run_km),
+    targetDurationMin: row.target_duration_min,
+    longRunDurationMin: row.long_run_duration_min,
     targetElevationGainM:
       row.target_elevation_gain_m === null
         ? null
@@ -115,9 +121,9 @@ export async function replacePlanWeeks(
       await client.query(
         `INSERT INTO training_plan_weeks (
            id, plan_id, user_id, week_number, start_date,
-           phase, target_km, long_run_km, focus, coach_note,
-           target_elevation_gain_m
-         ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
+           phase, target_km, long_run_km, target_duration_min,
+           long_run_duration_min, focus, coach_note, target_elevation_gain_m
+         ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`,
         [
           randomUUID(),
           planId,
@@ -127,6 +133,8 @@ export async function replacePlanWeeks(
           w.phase,
           w.targetKm,
           w.longRunKm,
+          w.targetDurationMin ?? null,
+          w.longRunDurationMin ?? null,
           w.focus,
           w.coachNote,
           w.targetElevationGainM,
@@ -160,9 +168,9 @@ export async function appendPlanWeeks(
       await client.query(
         `INSERT INTO training_plan_weeks (
            id, plan_id, user_id, week_number, start_date,
-           phase, target_km, long_run_km, focus, coach_note,
-           target_elevation_gain_m
-         ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
+           phase, target_km, long_run_km, target_duration_min,
+           long_run_duration_min, focus, coach_note, target_elevation_gain_m
+         ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`,
         [
           randomUUID(),
           planId,
@@ -172,6 +180,8 @@ export async function appendPlanWeeks(
           w.phase,
           w.targetKm,
           w.longRunKm,
+          w.targetDurationMin ?? null,
+          w.longRunDurationMin ?? null,
           w.focus,
           w.coachNote,
           w.targetElevationGainM,
@@ -228,7 +238,8 @@ export async function getPlanRollState(
 export async function getPlanWeeks(userId: string): Promise<PlanWeek[]> {
   const result = await pool.query<WeekRow>(
     `SELECT w.id, w.week_number, w.start_date, w.phase, w.target_km,
-            w.long_run_km, w.target_elevation_gain_m, w.focus, w.coach_note
+            w.long_run_km, w.target_duration_min, w.long_run_duration_min,
+            w.target_elevation_gain_m, w.focus, w.coach_note
      FROM training_plan_weeks w
      JOIN training_plans p ON p.id = w.plan_id
      WHERE w.user_id = $1

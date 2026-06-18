@@ -5,10 +5,18 @@ import {
   getTrainingConfigurationByUserId,
   getUserTimezone,
 } from "@/lib/dashboard/user-settings";
+import {
+  displayModeFor,
+  formatDurationShort,
+  formatEstimatedKm,
+  trainingBasisItems,
+} from "@/lib/training-plans/display";
 import { getPlanWeeks } from "@/lib/training-plans/macro-store";
 import { isVertGoal } from "@/lib/training-plans/methodology";
 import { requireSession } from "@/lib/session";
 import { todayInTimeZone } from "@/lib/time";
+
+import TrainingBasisSummary from "../training-basis-summary";
 
 function parseUTC(date: string) {
   return new Date(`${date}T00:00:00.000Z`);
@@ -39,6 +47,9 @@ export default async function PlanPage() {
   const today = todayInTimeZone(tz);
   const isRacePlan = Boolean(training?.raceDate);
   const showClimbingTargets = training ? isVertGoal(training) : false;
+  const displayMode = displayModeFor(training);
+  const timeFirst = displayMode === "time_vert_first";
+  const basisItems = trainingBasisItems(training, weeks, displayMode);
   const upcomingRaces = races
     .filter((r) => r.status === "planned" && r.raceDate >= today)
     .sort((a, b) => a.raceDate.localeCompare(b.raceDate));
@@ -74,6 +85,7 @@ export default async function PlanPage() {
           Ultropic publishes the next two weeks to your watch and adapts the
           rest as you go.
         </p>
+        <TrainingBasisSummary items={basisItems} />
       </header>
 
       {upcomingRaces.length > 0 ? (
@@ -92,8 +104,9 @@ export default async function PlanPage() {
             ))}
           </div>
           <p className="plan-races-note">
-            A-races anchor your plan; B and C races are tracked (plan tailoring
-            coming soon). <Link href="/races">Manage races →</Link>
+            A-races anchor your plan; B races get light local easing and C races
+            replace a quality session without changing the anchor.{" "}
+            <Link href="/races">Manage races →</Link>
           </p>
         </div>
       ) : null}
@@ -121,15 +134,29 @@ export default async function PlanPage() {
                 <div className="wk-top">
                   {w.phase ? <span className={`phase-pill ${w.phase}`}>{w.phase}</span> : null}
                   <span className="wk-metrics">
-                    {w.targetKm != null ? `${Math.round(w.targetKm)} km` : "—"}
-                    {w.longRunKm != null
-                      ? ` · long ${Math.round(w.longRunKm)} km`
-                      : ""}
+                    {timeFirst
+                      ? (formatDurationShort(w.targetDurationMin) ?? "—")
+                      : w.targetKm != null
+                        ? `${Math.round(w.targetKm)} km`
+                        : "—"}
+                    {timeFirst
+                      ? w.longRunDurationMin != null
+                        ? ` · long ${formatDurationShort(w.longRunDurationMin)}`
+                        : ""
+                      : w.longRunKm != null
+                        ? ` · long ${Math.round(w.longRunKm)} km`
+                        : ""}
                     {showClimbingTargets &&
                     w.targetElevationGainM != null &&
                     w.targetElevationGainM > 0
                       ? ` · ↑${w.targetElevationGainM.toLocaleString()} m`
                       : ""}
+                    {timeFirst && formatEstimatedKm(w.targetKm) ? (
+                      <span className="wk-estimate">
+                        {" "}
+                        · {formatEstimatedKm(w.targetKm)}
+                      </span>
+                    ) : null}
                   </span>
                 </div>
                 {w.focus ? <div className="wk-focus">{w.focus}</div> : null}
