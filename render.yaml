@@ -165,6 +165,13 @@ envVarGroups:
         sync: false
       - key: INTERVALS_SCOPES
         sync: false
+      # Inbound Intervals webhook (ACTIVITY_UPLOADED). SECRET = the value shown on
+      # the app's webhook config (echoed in the payload); AUTH = optional fixed
+      # Authorization header. Same shared Intervals app as staging.
+      - key: INTERVALS_WEBHOOK_SECRET
+        sync: false
+      - key: INTERVALS_WEBHOOK_AUTH
+        sync: false
       - key: STRIPE_SECRET_KEY
         sync: false
       - key: STRIPE_PRICE_MONTHLY
@@ -202,6 +209,12 @@ envVarGroups:
       - key: INTERVALS_CLIENT_SECRET
         sync: false
       - key: INTERVALS_SCOPES
+        sync: false
+      # Shared Intervals app, so the same webhook secret/auth as prod — but the
+      # webhook URL is only registered against prod, so this is normally unused.
+      - key: INTERVALS_WEBHOOK_SECRET
+        sync: false
+      - key: INTERVALS_WEBHOOK_AUTH
         sync: false
       - key: STRIPE_SECRET_KEY
         sync: false

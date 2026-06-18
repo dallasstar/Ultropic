@@ -2965,6 +2965,49 @@ test("proactive sweep: enumerates eligible users, sends nothing without email", 
   }
 });
 
+// ── Intervals webhook plumbing ──────────────────────────────────────────────
+
+// The inbound webhook maps a runner by their Intervals athlete_id, and only acts
+// on ACTIVITY_UPLOADED events.
+test("intervals webhook: athlete-id reverse lookup + trigger extraction", async () => {
+  const { pool } = await import("@/lib/db");
+  const { getUserIdsByAthleteId } = await import("@/lib/intervals/connections");
+  const { triggerAthleteIds } = await import(
+    "@/app/api/integrations/intervals/webhook/route"
+  );
+  const uid = "iw-user";
+  await pool.query(`DELETE FROM "user" WHERE id = $1`, [uid]);
+  await pool.query(
+    `INSERT INTO "user" (id, name, email, "emailVerified", "createdAt", "updatedAt")
+     VALUES ($1, 'IW', $2, true, NOW(), NOW())`,
+    [uid, `${uid}@example.com`],
+  );
+  await pool.query(
+    `INSERT INTO intervals_connections
+       (user_id, athlete_id, access_token, refresh_token, expires_at)
+     VALUES ($1, 'i98765', 'tok', 'ref', NOW() + INTERVAL '1 day')`,
+    [uid],
+  );
+
+  assert.deepEqual(await getUserIdsByAthleteId("i98765"), [uid], "maps athlete → user");
+  assert.deepEqual(await getUserIdsByAthleteId("nope"), [], "unknown athlete → empty");
+
+  // Only ACTIVITY_UPLOADED fires the refresh; ids are deduped; others ignored.
+  const ids = triggerAthleteIds({
+    secret: "x",
+    events: [
+      { athlete_id: "i98765", type: "ACTIVITY_UPLOADED" },
+      { athlete_id: "i98765", type: "ACTIVITY_UPLOADED" },
+      { athlete_id: "i55555", type: "ACTIVITY_ANALYZED" },
+      { athlete_id: 42, type: "ACTIVITY_UPLOADED" },
+      { type: "ACTIVITY_UPLOADED" },
+    ],
+  });
+  assert.deepEqual(ids.sort(), ["42", "i98765"], "deduped upload-event athletes only");
+
+  await pool.query(`DELETE FROM "user" WHERE id = $1`, [uid]);
+});
+
 // Deleting the user row must wipe ALL of their data via ON DELETE CASCADE — the
 // guarantee behind the account-deletion flow. Runs LAST: it destroys the seed.
 test("account deletion: removing the user row cascades to every table", async () => {

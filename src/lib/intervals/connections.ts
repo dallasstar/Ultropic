@@ -58,6 +58,19 @@ export async function getConnectionByUserId(userId: string) {
   return mapRow(result.rows[0]);
 }
 
+/**
+ * Reverse lookup for inbound Intervals webhooks, which identify the runner by
+ * their Intervals athlete_id. Returns every Ultropic user linked to that athlete
+ * (normally one; a list keeps a shared-athlete edge case safe).
+ */
+export async function getUserIdsByAthleteId(athleteId: string): Promise<string[]> {
+  const result = await pool.query<{ user_id: string }>(
+    `SELECT user_id FROM intervals_connections WHERE athlete_id = $1`,
+    [athleteId],
+  );
+  return result.rows.map((r) => r.user_id);
+}
+
 export async function upsertConnection(
   userId: string,
   athleteId: string,
