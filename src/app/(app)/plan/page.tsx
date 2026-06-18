@@ -82,8 +82,8 @@ export default async function PlanPage() {
           {isRacePlan
             ? `${total} weeks to race day. `
             : "Your continuous training block. "}
-          Ultropic publishes the next two weeks to your watch and adapts the
-          rest as you go.
+          Ultropic keeps at least two full training weeks on your watch and
+          adapts the rest as you go.
         </p>
         <TrainingBasisSummary items={basisItems} />
       </header>

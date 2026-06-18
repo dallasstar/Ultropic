@@ -10,10 +10,9 @@ import type { Methodology } from "@/lib/training-plans/methodology";
 //  - prescription(): a precise, watch-ready text prescription for a session,
 //    with the athlete's own paces filled in and reps stated one-per-segment.
 //
-// These are GUIDANCE for the window detailer (the LLM still places sessions on
-// days, scales reps to the athlete's volume, and writes prose) — not a
-// deterministic injection. So a low-volume athlete is never over-prescribed.
-// The deterministic volume/vert ramps still own the weekly km.
+// These are the book-aware key-session choices. The weekly-rhythm helper places
+// them on dates; the window detailer scales reps to the athlete's volume and
+// writes prose. The deterministic volume/vert ramps still own the weekly load.
 // ---------------------------------------------------------------------------
 
 export type KeySession =
@@ -197,5 +196,5 @@ export function renderWeekSessions(
   const lines = [...picked.quality, ...picked.endurance].map(
     (s) => `- ${prescription(s, z, { ...paramsFor(s, phase), isVert })}`,
   );
-  return `Key sessions to include this block (place on available days, scale reps to the athlete's volume, keep hard days non-consecutive):\n${lines.join("\n")}`;
+  return `Key sessions to include on their assigned rhythm dates (scale reps to the athlete's volume; keep the assigned hard-day spacing):\n${lines.join("\n")}`;
 }

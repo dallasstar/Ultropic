@@ -36,6 +36,8 @@ export async function POST(request: Request) {
     availableDays: Array.isArray(body.availableDays)
       ? body.availableDays.filter((d): d is string => typeof d === "string")
       : [],
+    preferredLongRunDay:
+      typeof body.preferredLongRunDay === "string" ? body.preferredLongRunDay : null,
     weeklyVolumeKm: num(body.weeklyVolumeKm),
     useDeviceVolume: body.useDeviceVolume === true,
     weeklyDurationMin: num(body.weeklyDurationMin),

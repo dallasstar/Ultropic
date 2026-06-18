@@ -3,6 +3,7 @@ import { after, NextResponse } from "next/server";
 import {
   getTrainingConfigurationByUserId,
   getUserTimezone,
+  type WeekdayAbbr,
   upsertTrainingConfiguration,
 } from "@/lib/dashboard/user-settings";
 import { requireSession } from "@/lib/session";
@@ -147,6 +148,7 @@ export async function GET() {
       targetSurface: training?.targetSurface ?? "",
       raceAmbition: training?.raceAmbition ?? "",
       raceDate: training?.raceDate ?? "",
+      preferredLongRunDay: training?.preferredLongRunDay ?? "",
     },
     trainingPlan: toPublicTrainingPlan(trainingPlan),
   });
@@ -200,6 +202,13 @@ export async function PUT(request: Request) {
       ? payload.raceDate
       : null;
   const startChoice = parseStartChoice(payload?.start);
+  const preferredLongRunDay: WeekdayAbbr | null =
+    typeof payload?.preferredLongRunDay === "string" &&
+    ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].includes(
+      payload.preferredLongRunDay,
+    )
+      ? (payload.preferredLongRunDay as WeekdayAbbr)
+      : null;
 
   if (
     !goalsDescription ||
@@ -234,6 +243,7 @@ export async function PUT(request: Request) {
     targetSurface,
     raceAmbition,
     raceDate,
+    preferredLongRunDay,
   });
 
   const trainingResponse = {
@@ -246,6 +256,7 @@ export async function PUT(request: Request) {
     targetSurface: training.targetSurface ?? "",
     raceAmbition: training.raceAmbition ?? "",
     raceDate: training.raceDate ?? "",
+    preferredLongRunDay: training.preferredLongRunDay ?? "",
   };
 
   // Onboarding saves the config across steps without generating yet; the
@@ -286,6 +297,7 @@ export async function PUT(request: Request) {
       targetSurface: training.targetSurface ?? "",
       raceAmbition: training.raceAmbition ?? "",
       raceDate: training.raceDate ?? "",
+      preferredLongRunDay: training.preferredLongRunDay ?? "",
     },
     trainingPlan: toPublicTrainingPlan(queuedPlan),
   });

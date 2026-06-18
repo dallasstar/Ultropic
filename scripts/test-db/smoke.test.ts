@@ -2817,6 +2817,91 @@ test("workout-library — prescriptions + week-session selection", async () => {
   assert.match(renderWeekSessions(pick5k("taper", true), "taper", z), /4 ×/, "taper VO2 = 4 reps (reduced)");
 });
 
+test("weekly-rhythm — places long runs, spaces quality, and repairs drift", async () => {
+  const { buildWeeklyRhythm, enforceWeeklyRhythm } = await import(
+    "@/lib/training-plans/weekly-rhythm"
+  );
+
+  const rhythm = buildWeeklyRhythm({
+    startDate: "2026-06-22", // Monday
+    days: 14,
+    availableDays: ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"],
+    preferredLongRunDay: "Sun",
+    picked: { quality: ["ltTempo", "vo2max"], endurance: ["longRun"] },
+  });
+
+  const firstSunday = rhythm.find((s) => s.date === "2026-06-28");
+  const nextMonday = rhythm.find((s) => s.date === "2026-06-29");
+  assert.equal(firstSunday?.kind, "long", "preferred Sunday gets the long run");
+  assert.equal(nextMonday?.kind, "recovery", "day after long run becomes recovery");
+  const hardDates = rhythm
+    .filter((s) => s.kind === "quality" || s.kind === "long")
+    .map((s) => s.date);
+  for (let i = 1; i < hardDates.length; i += 1) {
+    assert.notEqual(
+      addUTC(hardDates[i - 1], 1),
+      hardDates[i],
+      "hard sessions are not adjacent",
+    );
+  }
+
+  const drifted = [
+    {
+      date: "2026-06-27",
+      description: "Long run",
+      workoutType: "long",
+      plannedDistanceKm: 18,
+      plannedDurationMin: 120,
+      targetPaceMinSPerKm: null,
+      targetPaceMaxSPerKm: null,
+      targetHrZone: null,
+      targetElevationGainM: null,
+      structure: [],
+      coachRationale: null,
+    },
+    {
+      date: "2026-06-28",
+      description: "Easy run",
+      workoutType: "easy",
+      plannedDistanceKm: 8,
+      plannedDurationMin: 50,
+      targetPaceMinSPerKm: null,
+      targetPaceMaxSPerKm: null,
+      targetHrZone: 2,
+      targetElevationGainM: null,
+      structure: [],
+      coachRationale: null,
+    },
+  ];
+  const repaired = enforceWeeklyRhythm(
+    drifted,
+    rhythm.filter((s) => s.date === "2026-06-27" || s.date === "2026-06-28"),
+  );
+  assert.equal(
+    repaired.find((w) => w.date === "2026-06-28")?.workoutType,
+    "long",
+    "long-run prescription is moved onto the deterministic long-run day",
+  );
+});
+
+test("weekly-rhythm — ultra back-to-back lands on adjacent preferred weekend", async () => {
+  const { buildWeeklyRhythm } = await import("@/lib/training-plans/weekly-rhythm");
+  const rhythm = buildWeeklyRhythm({
+    startDate: "2026-06-22",
+    days: 7,
+    availableDays: ["Fri", "Sat", "Sun"],
+    preferredLongRunDay: "Sun",
+    picked: { quality: ["effortClimb"], endurance: ["backToBack"] },
+  });
+  assert.equal(rhythm.find((s) => s.date === "2026-06-27")?.kind, "long");
+  assert.equal(rhythm.find((s) => s.date === "2026-06-28")?.kind, "long");
+  assert.equal(
+    rhythm.filter((s) => s.kind === "quality").length,
+    1,
+    "remaining day carries the climb quality session",
+  );
+});
+
 test("racePrep — A/B/C plan levers + single-source taper", async () => {
   const { racePrep } = await import("@/lib/training-plans/race-prep");
   const a = racePrep("A");
@@ -3912,20 +3997,24 @@ test("update_training tool: partial change merges, preserves the rest", async ()
     available_days: ["Mon", "Wed", "Fri", "Sat"],
     ambition: "personal_best",
     weekly_volume_km: 45,
+    preferred_long_run_day: "Sat",
   });
   const a = await pool.query<{
     days: string[];
+    long_day: string | null;
     amb: string;
     dist: string;
     vol: string;
     src: string;
   }>(
-    `SELECT available_days AS days, race_ambition AS amb, priority_race_distance_km AS dist,
+    `SELECT available_days AS days, preferred_long_run_day AS long_day,
+            race_ambition AS amb, priority_race_distance_km AS dist,
             reported_weekly_volume_km AS vol, reported_weekly_volume_km_source AS src
      FROM training_configurations WHERE user_id = $1`,
     [uid],
   );
   assert.deepEqual([...a.rows[0].days].sort(), ["Fri", "Mon", "Sat", "Wed"], "days updated");
+  assert.equal(a.rows[0].long_day, "Sat", "preferred long-run day updated");
   assert.equal(a.rows[0].amb, "personal_best", "ambition updated");
   assert.equal(Number(a.rows[0].vol), 45, "volume updated");
   assert.equal(a.rows[0].src, "self_reported", "volume re-stamped as self-reported");
@@ -4085,6 +4174,9 @@ test("structured start policy: next Monday skips current week; partial starts pr
     proratePartialStartWeek,
     resolveEffectiveStructuredStart,
   } = await import("@/lib/training-plans/generate-macro");
+  const { rollingWindowDays, rollingWindowEnd } = await import(
+    "@/lib/training-plans/window-range"
+  );
 
   const today = "2026-06-18"; // Thursday.
   const currentMonday = "2026-06-15";
@@ -4106,6 +4198,28 @@ test("structured start policy: next Monday skips current week; partial starts pr
     today,
     "past structured starts are treated as already started",
   );
+  assert.equal(
+    rollingWindowEnd("2026-06-17", "2026-06-17"),
+    "2026-07-05",
+    "Wednesday structured starts show the partial week plus two full weeks",
+  );
+  assert.equal(
+    rollingWindowDays("2026-06-17", "2026-06-17"),
+    19,
+    "Wednesday start stores 5 partial-week days + 14 full-week days",
+  );
+  assert.equal(
+    rollingWindowEnd(nextMonday, nextMonday),
+    "2026-07-05",
+    "Monday structured starts show exactly two Monday-Sunday weeks",
+  );
+  assert.equal(rollingWindowDays(nextMonday, nextMonday), 14);
+  assert.equal(
+    rollingWindowEnd(today, resolveStructuredStart(today, "tomorrow")),
+    "2026-07-05",
+    "tomorrow starts preserve the free day and still include two full weeks after the partial week",
+  );
+  assert.equal(rollingWindowDays(today, resolveStructuredStart(today, "tomorrow")), 18);
 
   const weeks = [
     {

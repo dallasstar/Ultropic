@@ -31,6 +31,7 @@ import {
   updateTrainingPreferences,
   type RaceInput,
   type RacePriority,
+  type WeekdayAbbr,
 } from "@/lib/dashboard/user-settings";
 import { logManualRun } from "@/lib/runs/manual";
 import { todayInTimeZone, shiftDays } from "@/lib/time";
@@ -40,13 +41,14 @@ import {
 } from "@/lib/training-plans/free-start";
 import { regeneratePlanInBackground } from "@/lib/training-plans/regen";
 import { getWorkoutByDate } from "@/lib/training-plans/store";
+import { getPlanRollState } from "@/lib/training-plans/macro-store";
 import {
   setupTraining,
   type Ambition,
   type SetupTrainingInput,
   type Surface,
 } from "@/lib/training-plans/setup";
-import { WINDOW_DAYS } from "@/lib/training-plans/window";
+import { rollingWindowEnd } from "@/lib/training-plans/window-range";
 
 const SURFACE_VALUES = new Set<Surface>([
   "technical_trail",
@@ -54,6 +56,15 @@ const SURFACE_VALUES = new Set<Surface>([
   "pavement",
 ]);
 const AMBITION_VALUES = new Set<Ambition>(["finish", "finish_strong", "personal_best"]);
+const WEEKDAY_VALUES = new Set<WeekdayAbbr>([
+  "Mon",
+  "Tue",
+  "Wed",
+  "Thu",
+  "Fri",
+  "Sat",
+  "Sun",
+]);
 
 function asSurface(v: unknown): Surface | null {
   return typeof v === "string" && SURFACE_VALUES.has(v as Surface) ? (v as Surface) : null;
@@ -61,10 +72,20 @@ function asSurface(v: unknown): Surface | null {
 function asAmbition(v: unknown): Ambition | null {
   return typeof v === "string" && AMBITION_VALUES.has(v as Ambition) ? (v as Ambition) : null;
 }
+function asWeekday(v: unknown): WeekdayAbbr | null {
+  return typeof v === "string" && WEEKDAY_VALUES.has(v as WeekdayAbbr)
+    ? (v as WeekdayAbbr)
+    : null;
+}
 
 function asNumber(v: unknown): number | null {
   const n = typeof v === "number" ? v : Number.parseFloat(String(v));
   return Number.isFinite(n) ? n : null;
+}
+
+async function actionableWindowEnd(userId: string, today: string) {
+  const state = await getPlanRollState(userId).catch(() => null);
+  return rollingWindowEnd(today, state?.structuredStartDate);
 }
 
 export type StreamedAction = {
@@ -110,7 +131,7 @@ async function handleAdjustPlan(userId: string, args: unknown): Promise<ToolResu
     if (adaptations.length === 0) {
       return {
         output:
-          "No changes were applicable (only future, not-yet-completed days in the next two weeks can change).",
+          "No changes were applicable (only future, not-yet-completed days in the published training window can change).",
       };
     }
     const id = await recordCoachAction(userId, {
@@ -231,7 +252,7 @@ async function handleEaseOrPause(userId: string, args: unknown): Promise<ToolRes
         : "injury";
     const tz = await getUserTimezone(userId);
     const today = todayInTimeZone(tz);
-    const windowEnd = shiftDays(today, WINDOW_DAYS - 1);
+    const windowEnd = await actionableWindowEnd(userId, today);
     const startRaw = typeof a.start_date === "string" ? a.start_date : today;
     const endRaw = typeof a.end_date === "string" ? a.end_date : windowEnd;
     const startDate = startRaw < today ? today : startRaw;
@@ -324,6 +345,7 @@ async function handleSetupTraining(userId: string, args: unknown): Promise<ToolR
       priorityRaceDistanceKm: distanceKm,
       ambition: a.ambition as Ambition,
       availableDays,
+      preferredLongRunDay: asWeekday(a.preferred_long_run_day),
       weeklyVolumeKm: asNumber(a.weekly_volume_km),
       weeklyDurationMin: asNumber(a.weekly_duration_min),
       surface: (a.surface as Surface) ?? null,
@@ -575,6 +597,7 @@ async function handleUpdateTraining(userId: string, args: unknown): Promise<Tool
 
     const partial = {
       availableDays: days && days.length > 0 ? days : null,
+      preferredLongRunDay: asWeekday(a.preferred_long_run_day),
       raceAmbition: asAmbition(a.ambition),
       targetSurface: asSurface(a.surface),
       targetElevationGainM: elev,
@@ -697,7 +720,7 @@ async function handleReschedule(userId: string, args: unknown): Promise<ToolResu
     const toDate = isDate(a.to_date) ? a.to_date : "";
     const mode = a.mode === "move" ? "move" : "swap";
     if (!fromDate || !toDate) {
-      return { output: "Ask the runner which session to move and to which day (both within the next two weeks)." };
+      return { output: "Ask the runner which session to move and to which day (both within the published training window)." };
     }
 
     const { adaptations, beforeSnapshot } = await reschedulePrescription(
@@ -709,7 +732,7 @@ async function handleReschedule(userId: string, args: unknown): Promise<ToolResu
     if (adaptations.length === 0) {
       return {
         output:
-          "Couldn't move those days — both need to be different, future, not-yet-done days inside the next two weeks. Ask the runner to pick valid days.",
+          "Couldn't move those days — both need to be different, future, not-yet-done days inside the published training window. Ask the runner to pick valid days.",
       };
     }
     const id = await recordCoachAction(userId, {

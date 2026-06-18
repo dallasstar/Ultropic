@@ -10,6 +10,7 @@ import {
   getUserTimezone,
   markOnboardingCompleted,
   setTrainingConfigSurveyFields,
+  type WeekdayAbbr,
   upsertOnboardingInputs,
   upsertSurveyRace,
 } from "@/lib/dashboard/user-settings";
@@ -43,6 +44,7 @@ export type SetupTrainingInput = {
   priorityRaceDistanceKm: number;
   ambition: Ambition;
   availableDays: string[];
+  preferredLongRunDay?: string | null;
   // Current typical weekly running volume (km). null ONLY with useDeviceVolume.
   weeklyVolumeKm: number | null;
   useDeviceVolume?: boolean;
@@ -95,6 +97,10 @@ export async function setupTraining(
   if (availableDays.length < 1) {
     return { ok: false, error: "at least one available training day (Mon–Sun) is required." };
   }
+  const preferredLongRunDay: WeekdayAbbr | null =
+    input.preferredLongRunDay && DAYS.has(input.preferredLongRunDay)
+      ? (input.preferredLongRunDay as WeekdayAbbr)
+      : null;
 
   const useDeviceVolume = input.useDeviceVolume === true;
   let weeklyVolumeKm: number | null = null;
@@ -167,6 +173,7 @@ export async function setupTraining(
     priorityRaceDistanceKm,
     ambition,
     availableDays,
+    preferredLongRunDay,
     weeklyVolumeKm,
     weeklyVolumeKmSource: useDeviceVolume ? "device" : "self_reported",
     weeklyDurationMin,
@@ -188,6 +195,7 @@ export async function setupTraining(
     goalType: effectiveGoalType,
     priorityRaceDistanceKm,
     availableDays,
+    preferredLongRunDay,
     raceAmbition: ambition,
     goalsDescription: datedRace
       ? goalsDescription ?? `${Math.round(raceDistanceKm ?? 0)} km race`

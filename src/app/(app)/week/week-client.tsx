@@ -20,6 +20,24 @@ function fmtStartDate(date: string) {
   }).format(new Date(`${date}T00:00:00.000Z`));
 }
 
+function rhythmLine(view: WeekView) {
+  const key = view.slots
+    .filter((slot) =>
+      ["race", "long", "tempo", "threshold", "intervals"].includes(
+        slot.workout?.type ?? "",
+      ),
+    )
+    .map((slot) => `${slot.weekday} ${slot.workout?.typeLabel}`);
+  const rest = view.slots
+    .filter((slot) => !slot.workout || slot.workout.type === "rest")
+    .map((slot) => slot.weekday);
+  const parts = [
+    ...key,
+    rest.length > 0 ? `rest ${rest.join("/")}` : null,
+  ].filter(Boolean);
+  return parts.length > 0 ? `Week rhythm: ${parts.join(" · ")}` : null;
+}
+
 export default function WeekClient({ view }: { view: WeekView }) {
   const { weekOffset } = view;
   const timeFirst = view.displayMode === "time_vert_first";
@@ -30,6 +48,7 @@ export default function WeekClient({ view }: { view: WeekView }) {
     view.structuredStartDate > view.today
       ? `Structured training starts ${fmtStartDate(view.structuredStartDate)}. Until then, these are free days with no weekly target.`
       : null;
+  const rhythm = futureStart ? null : rhythmLine(view);
   // Planned runs are reachable by tapping their calendar tile; this list only
   // surfaces self-directed runs, which have no tile.
   const otherRuns = view.runs.filter((r) => !r.matched);
@@ -73,6 +92,7 @@ export default function WeekClient({ view }: { view: WeekView }) {
       {futureStart ?? envelope ? (
         <div className="week-envelope">{futureStart ?? envelope}</div>
       ) : null}
+      {rhythm ? <div className="week-envelope rhythm">{rhythm}</div> : null}
 
       <div className="grid">
         {view.slots.map((slot) => {

@@ -1,20 +1,21 @@
 import { addCoachMessage } from "@/lib/coach/store";
 import { getUserTimezone } from "@/lib/dashboard/user-settings";
 import { todayInTimeZone } from "@/lib/time";
-import { getPlanWeeks, type PlanWeek } from "@/lib/training-plans/macro-store";
+import {
+  getPlanRollState,
+  getPlanWeeks,
+  type PlanWeek,
+} from "@/lib/training-plans/macro-store";
 import {
   getWorkoutsInRange,
   type StoredTrainingPlanWorkout,
 } from "@/lib/training-plans/store";
+import {
+  addDaysUTC as addDays,
+  rollingWindowEnd,
+} from "@/lib/training-plans/window-range";
 
-const WINDOW_DAYS = 14;
 const KEY_TYPES = new Set(["long", "tempo", "threshold", "intervals"]);
-
-function addDays(date: string, days: number): string {
-  const d = new Date(`${date}T00:00:00.000Z`);
-  d.setUTCDate(d.getUTCDate() + days);
-  return d.toISOString().slice(0, 10);
-}
 
 function weekday(date: string): string {
   return new Intl.DateTimeFormat("en", {
@@ -45,14 +46,14 @@ function sessionLine(w: StoredTrainingPlanWorkout): string {
  * callers wrap this so a failure never breaks generation/roll-forward.
  */
 const OPENING_LINE: Record<string, string> = {
-  generated: "Your plan is ready — I've scheduled the next two weeks to Intervals.",
-  rolled: "I've rolled your plan forward — your next two weeks are set.",
+  generated: "Your plan is ready — I've scheduled your upcoming training window to Intervals.",
+  rolled: "I've rolled your plan forward — your upcoming training window is set.",
   extended:
     "Your current block is wrapping up, so I've added a fresh training block right after it — you won't run out of structure.",
   race_to_general:
-    "Race done — nice work. I've switched you to general-fitness training and built a fresh block, with the next two weeks already scheduled.",
+    "Race done — nice work. I've switched you to general-fitness training and built a fresh block, with the upcoming training window already scheduled.",
   re_anchored:
-    "Race done — nice work. Your next A-race is now the focus; I've rebuilt your plan to point at it, with the next two weeks scheduled.",
+    "Race done — nice work. Your next A-race is now the focus; I've rebuilt your plan to point at it, with the upcoming training window scheduled.",
 };
 
 export async function postPlanMilestone(
@@ -60,11 +61,12 @@ export async function postPlanMilestone(
   kind: "generated" | "rolled" | "extended" | "race_to_general" | "re_anchored",
 ): Promise<void> {
   const today = todayInTimeZone(await getUserTimezone(userId));
-  const end = addDays(today, WINDOW_DAYS - 1);
-  const [weeks, workouts] = await Promise.all([
+  const [state, weeks] = await Promise.all([
+    getPlanRollState(userId),
     getPlanWeeks(userId),
-    getWorkoutsInRange(userId, today, end),
   ]);
+  const end = rollingWindowEnd(today, state?.structuredStartDate);
+  const workouts = await getWorkoutsInRange(userId, today, end);
   if (workouts.length === 0) {
     return;
   }

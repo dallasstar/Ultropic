@@ -16,7 +16,8 @@ import {
   type StoredTrainingPlanWorkout,
   type WorkoutPrescriptionFields,
 } from "@/lib/training-plans/store";
-import { publishWindow, WINDOW_DAYS } from "@/lib/training-plans/window";
+import { publishWindow } from "@/lib/training-plans/window";
+import { rollingWindowEnd } from "@/lib/training-plans/window-range";
 
 export type ProposedChange = {
   date: string;
@@ -36,12 +37,6 @@ export type AdaptResult = {
 };
 
 const EMPTY: AdaptResult = { adaptations: [], beforeSnapshot: { workouts: [] } };
-
-function addDays(date: string, days: number) {
-  const d = new Date(`${date}T00:00:00.000Z`);
-  d.setUTCDate(d.getUTCDate() + days);
-  return d.toISOString().slice(0, 10);
-}
 
 function weekday(date: string) {
   return new Intl.DateTimeFormat("en", {
@@ -76,13 +71,22 @@ function snapshot(w: StoredTrainingPlanWorkout): WorkoutSnapshot {
 
 /**
  * Clamp a requested [start, end] to the actionable range: no earlier than today,
- * no later than the rolling 2-week window end (athlete-local).
+ * no later than the visible rolling window end (athlete-local).
  */
-function clampToWindow(today: string, start: string, end: string) {
+function clampToWindow(
+  today: string,
+  start: string,
+  end: string,
+  windowEnd = rollingWindowEnd(today),
+) {
   const from = start < today ? today : start;
-  const windowEnd = addDays(today, WINDOW_DAYS - 1);
   const to = end > windowEnd ? windowEnd : end;
   return { from, to, windowEnd };
+}
+
+async function actionableWindowEnd(userId: string, today: string) {
+  const state = await getPlanRollState(userId).catch(() => null);
+  return rollingWindowEnd(today, state?.structuredStartDate);
 }
 
 /**
@@ -158,7 +162,7 @@ async function republish(userId: string) {
 
 /**
  * Apply coach-proposed workout changes. Guardrails: only future,
- * not-yet-completed days inside the rolling 2-week window; capped; only the
+ * not-yet-completed days inside the visible rolling window; capped; only the
  * fields the coach set. Re-publishes the window so Intervals stays in sync.
  * Returns human-readable old→new summaries for the "Plan updated" card, plus a
  * before-snapshot so the edit can be undone in one tap.
@@ -168,7 +172,7 @@ export async function applyPlanAdjustments(
   changes: ProposedChange[],
 ): Promise<AdaptResult> {
   const today = todayInTimeZone(await getUserTimezone(userId));
-  const windowEnd = addDays(today, WINDOW_DAYS - 1);
+  const windowEnd = await actionableWindowEnd(userId, today);
   const result = await withUserLockAndTransaction(
     userId,
     { blocking: true },
@@ -269,7 +273,7 @@ export async function reschedulePrescription(
 ): Promise<AdaptResult> {
   if (fromDate === toDate) return EMPTY;
   const today = todayInTimeZone(await getUserTimezone(userId));
-  const windowEnd = addDays(today, WINDOW_DAYS - 1);
+  const windowEnd = await actionableWindowEnd(userId, today);
   for (const d of [fromDate, toDate]) {
     if (d < today || d > windowEnd) return EMPTY;
   }
@@ -323,7 +327,7 @@ export async function delayByRewrite(
   reason: string,
 ): Promise<AdaptResult> {
   const today = todayInTimeZone(await getUserTimezone(userId));
-  const windowEnd = addDays(today, WINDOW_DAYS - 1);
+  const windowEnd = await actionableWindowEnd(userId, today);
   const result = await withUserLockAndTransaction(
     userId,
     { blocking: true },
@@ -492,7 +496,7 @@ export async function easePlanInRangeTx(
  * Pause running over a date range — set the days to rest AND record the no-run
  * window, both in ONE transaction so a paused stretch and its exclusion window
  * commit together (or not at all). The rest-conversions are clamped to the
- * rolling 2-week window; the no-run window spans the full requested [start, end]
+ * visible rolling window; the no-run window spans the full requested [start, end]
  * (an injury pause can legitimately run longer than the published window).
  * Pass `noRunWindowId` (pre-minted by the caller so it lives in the Undo
  * snapshot before the row exists) to create the window.

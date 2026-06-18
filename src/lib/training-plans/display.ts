@@ -240,6 +240,9 @@ export function trainingBasisItems(
     goal || null,
     surface && !goal.toLowerCase().includes(surface) ? surface : null,
     mode === "time_vert_first" ? "time-first" : "distance-first",
+    training.preferredLongRunDay
+      ? `long run ${training.preferredLongRunDay}`
+      : null,
     base,
     peak,
     peakClimb > 0 ? formatClimb(peakClimb) : null,

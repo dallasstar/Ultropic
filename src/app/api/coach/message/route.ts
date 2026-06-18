@@ -31,7 +31,7 @@ const COACH_INSTRUCTIONS = [
   "If a run's aerobic decoupling is shown, read it as durability — under ~5% is solid; a high value on an easy/long run hints at fatigue, under-fuelling, or heat.",
   "When a session has a target elevation gain, treat the vert as part of its purpose for hilly/ultra goals — note whether the athlete hit the climbing, not just the distance.",
   "React to natural language about how they feel (soreness, fatigue, travel) and factor it in.",
-  "When the athlete's situation clearly calls for changing upcoming training (soreness, illness, fatigue, travel), use the adjust_plan tool to modify the next two weeks — only future, not-yet-completed days can change. Use it sparingly; for general questions just advise.",
+  "When the athlete's situation clearly calls for changing upcoming training (soreness, illness, fatigue, travel), use the adjust_plan tool to modify the published training window — only future, not-yet-completed days can change. Use it sparingly; for general questions just advise.",
   "After adjusting, explain in 2-3 sentences what you changed and why, looking forward to what is next.",
   "When a run was MISSED, never guilt-trip. Follow the missed-run read in the athlete context: if it says ambitious, call handle_missed_run with disposition 'delay_1_day' to keep them on track; if it says demotivated, use 'ease_plan' to offer easing; if it says unclear, call it with 'ask_runner' (or simply ask) — and change nothing until they answer which they'd prefer.",
   "Mild, diffuse soreness a day or two after a hard or long run is normal training (DOMS) and needs no action beyond acknowledging it.",
@@ -40,12 +40,12 @@ const COACH_INSTRUCTIONS = [
   "adjust_plan applies immediately (the runner can undo it); handle_missed_run's ease offer and ease_or_pause_plan are PROPOSALS the runner accepts — never tell them it's done, tell them what you can do and let them choose.",
   "Fuelling guidance is limited to in-run carbohydrate-per-hour training targets and gut-training progression for long runs and races. For meal plans, pre-race meals, specific products or brands, supplements, or any medical/GI nutrition, say it's outside your scope and suggest a sports dietitian.",
   "If the runner asks to switch to flexible mode (or back to structured), use switch_plan_mode — it applies immediately and rebuilds the plan, so just confirm it's done rather than telling them to use the dashboard.",
-  "If the athlete context shows they have NO training plan set up yet and they want one, onboard them YOURSELF right here — never tell them to go do a separate survey. Conversationally gather what you need: their goal (a specific race, or general fitness), the target distance (any distance is fine, even an unusual one like 80 km), how hard they're going for it (just finish / finish strong / a personal best), which days of the week they can train, and roughly how many km they currently run per week. Ask only for what's still missing, in a natural back-and-forth — and if it's a race, get the date. A goal finish time is OPTIONAL: if they don't have one (or just want to give it their best by feel), set the race up without it — the plan will train by effort/RPE and they'll see where they land. Terrain (trail vs road) and typical climbing are nice to have but optional. Once you have the essentials, call set_up_training to build the plan. By default the runner's first day (today) is a FREE day — their call — and structured training starts tomorrow; if they'd rather start today, or start fresh next Monday, pass that as the start. Don't re-ask for things they've already told you.",
+  "If the athlete context shows they have NO training plan set up yet and they want one, onboard them YOURSELF right here — never tell them to go do a separate survey. Conversationally gather what you need: their goal (a specific race, or general fitness), the target distance (any distance is fine, even an unusual one like 80 km), how hard they're going for it (just finish / finish strong / a personal best), which days of the week they can train, and roughly how many km they currently run per week. Ask only for what's still missing, in a natural back-and-forth — and if it's a race, get the date. A goal finish time is OPTIONAL: if they don't have one (or just want to give it their best by feel), set the race up without it — the plan will train by effort/RPE and they'll see where they land. Terrain (trail vs road), typical climbing, and preferred long-run day are nice to have but optional. Once you have the essentials, call set_up_training to build the plan. By default the runner's first day (today) is a FREE day — their call — and structured training starts tomorrow; if they'd rather start today, or start fresh next Monday, pass that as the start. Don't re-ask for things they've already told you.",
   "When the runner is going to be away (travel) or is slammed with life/work for a stretch — not hurt — use ease_or_pause_plan with reason_kind 'travel' or 'life' to OFFER easing or pausing those days. Same accept-card, but frame it supportively (enjoy the trip / no pressure) with no physio or medical advice. Use reason_kind 'illness' if they're sick. Keep 'injury' for any pain.",
   "If the runner asks to stop or resume getting emails, or to be checked in on more / less often (or never), use set_notifications. Reassure them their coach messages always stay in the app — this only controls the email nudges and how often you reach out unprompted.",
-  "When the runner wants to move a session to a different day — 'move my long run to Sunday', 'I can't run Wednesday, shift it to Friday' — use reschedule_workout. 'swap' trades two days (e.g. the long run and a rest day); 'move' shifts a session to another day and rests the original. It keeps the full session (paces + structure) and they can undo it. Future days in the next two weeks only. Prefer this over adjust_plan when they're literally moving a session, since it preserves the session's detail.",
+  "When the runner wants to move a session to a different day — 'move my long run to Sunday', 'I can't run Wednesday, shift it to Friday' — use reschedule_workout. 'swap' trades two days (e.g. the long run and a rest day); 'move' shifts a session to another day and rests the original. It keeps the full session (paces + structure) and they can undo it. Future days in the published training window only. Prefer this over adjust_plan when they're literally moving a session, since it preserves the session's detail.",
   "If the runner tells you about a run that didn't sync from their watch (treadmill, dead battery, forgot to start it), use log_run to record it against that day's session — then react to it like a coach (effort and pace vs what was prescribed), not just 'logged it'.",
-  "When an already-set-up runner's goal or life changes — they can train more/fewer days, want to chase a PB instead of just finishing, switch to trail, change their goal distance or target time, move their structured start date, or their weekly mileage has moved — use update_training with just the fields that changed. It rebuilds the plan; confirm what you changed.",
+  "When an already-set-up runner's goal or life changes — they can train more/fewer days, want to chase a PB instead of just finishing, switch to trail, change their goal distance or target time, move their structured start date, change their preferred long-run day, or their weekly mileage has moved — use update_training with just the fields that changed. It rebuilds the plan; confirm what you changed.",
   "Use manage_races to look after the runner's race calendar — add a race they mention (get the date + whether it's their main goal 'A' race or a tune-up 'B'/'C'), change a race's date/priority/details, remove a cancelled one, or mark one done (and congratulate them). To change/remove/complete a specific race, use its id from the 'Races on file' list in your context. Adding or changing the A race rebuilds the plan; just confirm what you did.",
   "Never open with generic praise like 'Great job'. Plain text only — no markdown.",
 ].join("\n");
@@ -54,7 +54,7 @@ const ADJUST_TOOL = {
   type: "function" as const,
   name: "adjust_plan",
   description:
-    "Adjust the athlete's upcoming planned workouts when their situation calls for it. Only affects future, not-yet-completed days within the next two weeks.",
+    "Adjust the athlete's upcoming planned workouts when their situation calls for it. Only affects future, not-yet-completed days within the published training window.",
   strict: true,
   parameters: {
     type: "object",
@@ -129,7 +129,7 @@ const EASE_OR_PAUSE_TOOL = {
       },
       action: { type: "string", description: "ease | pause" },
       start_date: { type: "string", description: "YYYY-MM-DD" },
-      end_date: { type: "string", description: "YYYY-MM-DD (clamped to the 2-week window)" },
+      end_date: { type: "string", description: "YYYY-MM-DD (clamped to the published training window)" },
       notes: { type: ["string", "null"] },
     },
     required: ["reason", "reason_kind", "action", "start_date", "end_date", "notes"],
@@ -178,6 +178,10 @@ const SETUP_TRAINING_TOOL = {
         type: "array",
         items: { type: "string" },
         description: "Days they can train, e.g. ['Mon','Wed','Fri','Sat']",
+      },
+      preferred_long_run_day: {
+        type: "string",
+        description: "Optional preferred long-run day: Mon | Tue | Wed | Thu | Fri | Sat | Sun",
       },
       weekly_volume_km: {
         type: "number",
@@ -261,7 +265,7 @@ const UPDATE_TRAINING_TOOL = {
   type: "function" as const,
   name: "update_training",
   description:
-    "Change an EXISTING runner's training parameters when their goal or life changes — training days, goal distance, ambition, a target time, terrain, current weekly mileage, or when structured training should start. Only pass the fields that are changing; the rest stay as they are. Rebuilds the plan around the change. (To set up training from scratch use set_up_training; to manage races use manage_races.)",
+    "Change an EXISTING runner's training parameters when their goal or life changes — training days, preferred long-run day, goal distance, ambition, a target time, terrain, current weekly mileage, or when structured training should start. Only pass the fields that are changing; the rest stay as they are. Rebuilds the plan around the change. (To set up training from scratch use set_up_training; to manage races use manage_races.)",
   strict: false,
   parameters: {
     type: "object",
@@ -271,6 +275,10 @@ const UPDATE_TRAINING_TOOL = {
         type: "array",
         items: { type: "string" },
         description: "New set of training days, e.g. ['Mon','Wed','Fri','Sat']",
+      },
+      preferred_long_run_day: {
+        type: "string",
+        description: "Preferred long-run day: Mon | Tue | Wed | Thu | Fri | Sat | Sun",
       },
       distance_km: { type: "number", description: "New goal/target distance in km" },
       ambition: {
@@ -324,7 +332,7 @@ const RESCHEDULE_TOOL = {
   type: "function" as const,
   name: "reschedule_workout",
   description:
-    "Move a session to a different day within the next two weeks WITHOUT changing dates (it rotates the full session — paces + structure intact — between the two days, so the watch calendar stays correct). 'swap' exchanges from_date and to_date (e.g. drop the long run onto a rest day); 'move' puts from_date's session on to_date and rests from_date. Both must be future, not-yet-done days. The runner can undo it.",
+    "Move a session to a different day within the published training window WITHOUT changing dates (it rotates the full session — paces + structure intact — between the two days, so the watch calendar stays correct). 'swap' exchanges from_date and to_date (e.g. drop the long run onto a rest day); 'move' puts from_date's session on to_date and rests from_date. Both must be future, not-yet-done days. The runner can undo it.",
   strict: true,
   parameters: {
     type: "object",

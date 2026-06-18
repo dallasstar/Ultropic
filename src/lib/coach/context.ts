@@ -176,6 +176,16 @@ export async function buildCoachContext(userId: string): Promise<string> {
   } else {
     lines.push("Goal: no target race set yet.");
   }
+  if (config?.availableDays?.length || config?.preferredLongRunDay) {
+    const parts = [];
+    if (config.availableDays?.length) {
+      parts.push(`run days ${config.availableDays.join(", ")}`);
+    }
+    if (config.preferredLongRunDay) {
+      parts.push(`preferred long run ${config.preferredLongRunDay}`);
+    }
+    lines.push(`Training availability: ${parts.join("; ")}.`);
+  }
 
   // Full race calendar so the coach is aware of B/C races (and any further A's),
   // not just the anchor. Read-only context — the engine doesn't tailor for B/C

@@ -22,6 +22,7 @@ export type MetricSource = "self_reported" | "device";
 export type GoalType = "general" | "race";
 export type RacePriority = "A" | "B" | "C";
 export type RaceStatus = "planned" | "completed" | "skipped";
+export type WeekdayAbbr = "Mon" | "Tue" | "Wed" | "Thu" | "Fri" | "Sat" | "Sun";
 
 // A first-class race on the athlete's calendar (migration 026). Field names
 // mirror the training_configurations scalar names INCLUDING units, so promoting
@@ -64,6 +65,7 @@ export type TrainingConfiguration = {
   goalType: GoalType | null;
   priorityRaceDistanceKm: number | null;
   availableDays: string[] | null;
+  preferredLongRunDay: WeekdayAbbr | null;
   // The race whose scalars + goal_type currently populate this row's race
   // columns (the "anchor"). NULL = general / no anchor. Written only by
   // recomputeAnchor (migration 027).
@@ -124,6 +126,7 @@ type TrainingConfigurationRow = {
   goal_type: GoalType | null;
   priority_race_distance_km: string | null;
   available_days: string[] | null;
+  preferred_long_run_day: WeekdayAbbr | null;
   anchor_race_id: string | null;
   reported_weekly_volume_km: string | null;
   reported_weekly_volume_km_source: MetricSource | null;
@@ -201,6 +204,7 @@ function mapTrainingConfiguration(
     goalType: row.goal_type,
     priorityRaceDistanceKm: numOrNull(row.priority_race_distance_km),
     availableDays: row.available_days,
+    preferredLongRunDay: row.preferred_long_run_day,
     anchorRaceId: row.anchor_race_id,
     reportedWeeklyVolumeKm: numOrNull(row.reported_weekly_volume_km),
     reportedWeeklyVolumeKmSource: row.reported_weekly_volume_km_source,
@@ -804,6 +808,7 @@ export async function getTrainingConfigurationByUserId(userId: string) {
        goal_type,
        priority_race_distance_km,
        available_days,
+       preferred_long_run_day,
        anchor_race_id,
        reported_weekly_volume_km,
        reported_weekly_volume_km_source,
@@ -850,6 +855,7 @@ export async function upsertTrainingConfiguration(
     targetSurface: "technical_trail" | "runnable_trail" | "pavement" | null;
     raceAmbition: "finish" | "finish_strong" | "personal_best" | null;
     raceDate: string | null;
+    preferredLongRunDay?: WeekdayAbbr | null;
   },
 ) {
   const priorityDistanceKm = distanceToKm(
@@ -868,8 +874,9 @@ export async function upsertTrainingConfiguration(
        target_surface,
        race_ambition,
        race_date,
-       priority_race_distance_km
-     ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+       priority_race_distance_km,
+       preferred_long_run_day
+     ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
      ON CONFLICT (user_id) DO UPDATE SET
        goals_description = EXCLUDED.goals_description,
        target_distance = EXCLUDED.target_distance,
@@ -881,6 +888,7 @@ export async function upsertTrainingConfiguration(
        race_ambition = EXCLUDED.race_ambition,
        race_date = EXCLUDED.race_date,
        priority_race_distance_km = EXCLUDED.priority_race_distance_km,
+       preferred_long_run_day = COALESCE(EXCLUDED.preferred_long_run_day, training_configurations.preferred_long_run_day),
        updated_at = NOW()
      RETURNING
        user_id,
@@ -896,6 +904,7 @@ export async function upsertTrainingConfiguration(
        goal_type,
        priority_race_distance_km,
        available_days,
+       preferred_long_run_day,
        anchor_race_id,
        reported_weekly_volume_km,
        reported_weekly_volume_km_source,
@@ -920,6 +929,7 @@ export async function upsertTrainingConfiguration(
       values.raceAmbition,
       values.raceDate,
       priorityDistanceKm,
+      values.preferredLongRunDay ?? null,
     ],
   );
 
@@ -1054,6 +1064,7 @@ export type OnboardingInputs = {
   priorityRaceDistanceKm: number | null;
   ambition: Ambition | null;
   availableDays: string[];
+  preferredLongRunDay: WeekdayAbbr | null;
   weeklyVolumeKm: number | null;
   weeklyVolumeKmCapturedAt: Date | null;
   weeklyVolumeKmSource: MetricSource | null;
@@ -1078,6 +1089,7 @@ type OnboardingInputsRow = {
   priority_race_distance_km: string | null;
   ambition: Ambition | null;
   available_days: string[];
+  preferred_long_run_day: WeekdayAbbr | null;
   weekly_volume_km: string | null;
   weekly_volume_km_captured_at: Date | null;
   weekly_volume_km_source: MetricSource | null;
@@ -1103,6 +1115,7 @@ function mapOnboardingInputs(row: OnboardingInputsRow): OnboardingInputs {
     priorityRaceDistanceKm: numOrNull(row.priority_race_distance_km),
     ambition: row.ambition,
     availableDays: row.available_days ?? [],
+    preferredLongRunDay: row.preferred_long_run_day,
     weeklyVolumeKm: numOrNull(row.weekly_volume_km),
     weeklyVolumeKmCapturedAt: row.weekly_volume_km_captured_at,
     weeklyVolumeKmSource: row.weekly_volume_km_source,
@@ -1127,6 +1140,7 @@ function mapOnboardingInputs(row: OnboardingInputsRow): OnboardingInputs {
 
 const ONBOARDING_INPUTS_COLUMNS = `
   user_id, goal_type, priority_race_distance_km, ambition, available_days,
+  preferred_long_run_day,
   weekly_volume_km, weekly_volume_km_captured_at, weekly_volume_km_source,
   weekly_duration_min, weekly_duration_captured_at, weekly_duration_source,
   zone2_pace_s_per_km, zone2_pace_captured_at, zone2_pace_source,
@@ -1148,6 +1162,7 @@ export type OnboardingInputsWrite = {
   priorityRaceDistanceKm: number | null;
   ambition: Ambition | null;
   availableDays: string[];
+  preferredLongRunDay: WeekdayAbbr | null;
   weeklyVolumeKm: number | null;
   weeklyVolumeKmSource: MetricSource | null;
   weeklyDurationMin: number | null;
@@ -1173,6 +1188,7 @@ export async function upsertOnboardingInputs(
   const result = await pool.query<OnboardingInputsRow>(
     `INSERT INTO onboarding_inputs (
        user_id, goal_type, priority_race_distance_km, ambition, available_days,
+       preferred_long_run_day,
        weekly_volume_km, weekly_volume_km_source, weekly_volume_km_captured_at,
        weekly_duration_min, weekly_duration_source, weekly_duration_captured_at,
        zone2_pace_s_per_km, zone2_pace_source, zone2_pace_captured_at,
@@ -1181,16 +1197,18 @@ export async function upsertOnboardingInputs(
        upcoming_race_date, updated_at
      ) VALUES (
        $1, $2, $3, $4, $5,
-       $6, $7, CASE WHEN $6::numeric IS NULL THEN NULL ELSE NOW() END,
-       $8, $9, CASE WHEN $8::integer IS NULL THEN NULL ELSE NOW() END,
-       $10, $11, CASE WHEN $10::integer IS NULL THEN NULL ELSE NOW() END,
-       $12, $13, $14, $15, $16, NOW()
+       $6,
+       $7, $8, CASE WHEN $7::numeric IS NULL THEN NULL ELSE NOW() END,
+       $9, $10, CASE WHEN $9::integer IS NULL THEN NULL ELSE NOW() END,
+       $11, $12, CASE WHEN $11::integer IS NULL THEN NULL ELSE NOW() END,
+       $13, $14, $15, $16, $17, NOW()
      )
      ON CONFLICT (user_id) DO UPDATE SET
        goal_type = EXCLUDED.goal_type,
        priority_race_distance_km = EXCLUDED.priority_race_distance_km,
        ambition = EXCLUDED.ambition,
        available_days = EXCLUDED.available_days,
+       preferred_long_run_day = EXCLUDED.preferred_long_run_day,
        weekly_volume_km = EXCLUDED.weekly_volume_km,
        weekly_volume_km_source = EXCLUDED.weekly_volume_km_source,
        weekly_volume_km_captured_at = EXCLUDED.weekly_volume_km_captured_at,
@@ -1213,6 +1231,7 @@ export async function upsertOnboardingInputs(
       v.priorityRaceDistanceKm,
       v.ambition,
       v.availableDays,
+      v.preferredLongRunDay,
       v.weeklyVolumeKm,
       v.weeklyVolumeKmSource,
       v.weeklyDurationMin,
@@ -1261,6 +1280,7 @@ export async function setTrainingConfigSurveyFields(
     goalType: GoalType | null;
     priorityRaceDistanceKm: number | null;
     availableDays: string[] | null;
+    preferredLongRunDay?: WeekdayAbbr | null;
     raceAmbition: Ambition | null;
     goalsDescription?: string | null;
     targetSurface: "technical_trail" | "runnable_trail" | "pavement" | null;
@@ -1274,14 +1294,16 @@ export async function setTrainingConfigSurveyFields(
 ): Promise<void> {
   await pool.query(
     `INSERT INTO training_configurations
-       (user_id, goal_type, priority_race_distance_km, available_days, race_ambition,
+       (user_id, goal_type, priority_race_distance_km, available_days,
+        preferred_long_run_day, race_ambition,
         goals_description, target_surface, target_elevation_gain, target_elevation_unit,
         target_distance, target_distance_unit, target_race_time_minutes, race_date)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
      ON CONFLICT (user_id) DO UPDATE SET
        goal_type = EXCLUDED.goal_type,
        priority_race_distance_km = EXCLUDED.priority_race_distance_km,
        available_days = EXCLUDED.available_days,
+       preferred_long_run_day = EXCLUDED.preferred_long_run_day,
        race_ambition = EXCLUDED.race_ambition,
        -- Preserve any prior free-text note when this submit didn't include one.
        goals_description = COALESCE(EXCLUDED.goals_description, training_configurations.goals_description),
@@ -1298,6 +1320,7 @@ export async function setTrainingConfigSurveyFields(
       v.goalType,
       v.priorityRaceDistanceKm,
       v.availableDays,
+      v.preferredLongRunDay ?? null,
       v.raceAmbition,
       v.goalsDescription ?? null,
       v.targetSurface,
@@ -1329,6 +1352,7 @@ export async function updateTrainingPreferences(
     priorityRaceDistanceKm?: number | null;
     weeklyVolumeKm?: number | null;
     weeklyDurationMin?: number | null;
+    preferredLongRunDay?: WeekdayAbbr | null;
   },
 ): Promise<boolean> {
   const r = await pool.query(
@@ -1363,6 +1387,7 @@ export async function updateTrainingPreferences(
          CASE WHEN $9::integer IS NOT NULL THEN 'self_reported' ELSE reported_weekly_duration_source END,
        reported_weekly_duration_captured_at =
          CASE WHEN $9::integer IS NOT NULL THEN NOW() ELSE reported_weekly_duration_captured_at END,
+       preferred_long_run_day = COALESCE($10::text, preferred_long_run_day),
        updated_at = NOW()
      WHERE user_id = $1`,
     [
@@ -1375,6 +1400,7 @@ export async function updateTrainingPreferences(
       p.priorityRaceDistanceKm ?? null,
       p.weeklyVolumeKm ?? null,
       p.weeklyDurationMin ?? null,
+      p.preferredLongRunDay ?? null,
     ],
   );
   if ((r.rowCount ?? 0) === 0) return false;

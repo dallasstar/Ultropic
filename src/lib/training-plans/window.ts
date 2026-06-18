@@ -8,13 +8,11 @@ import {
   deleteFutureUltropicWorkoutsFromIntervals,
   pushTrainingPlanWorkoutsToIntervals,
 } from "@/lib/intervals/calendar";
-import { getConnectionByUserId } from "@/lib/intervals/connections";
 import { withUserLock } from "@/lib/locks";
 import { todayInTimeZone } from "@/lib/time";
 import { displayModeFor, formatDurationShort } from "@/lib/training-plans/display";
 import { freeStartWorkout } from "@/lib/training-plans/free-start";
 import { generateWindowWorkouts } from "@/lib/training-plans/generate";
-import { resolveEffectiveStructuredStart } from "@/lib/training-plans/generate-macro";
 import { buildAthleteHistorySummary } from "@/lib/training-plans/history-summary";
 import { isVertGoal } from "@/lib/training-plans/methodology";
 import {
@@ -30,29 +28,16 @@ import {
   replaceWindowWorkouts,
   unpublishWorkouts,
 } from "@/lib/training-plans/store";
+import {
+  addDaysUTC as addDays,
+  daySpanInclusive,
+  effectiveWindowStructuredStart,
+  rollingWindowDays,
+  rollingWindowEnd,
+} from "@/lib/training-plans/window-range";
 import { isRunningType } from "@/lib/training-plans/workout-types";
 import { weeksToRace } from "@/lib/training-plans/views";
 import { getActiveNoRunWindows } from "@/lib/dashboard/no-run-windows";
-
-export const WINDOW_DAYS = 14;
-
-function parseUTC(date: string) {
-  return new Date(`${date}T00:00:00.000Z`);
-}
-
-function addDays(date: string, days: number) {
-  const d = parseUTC(date);
-  d.setUTCDate(d.getUTCDate() + days);
-  return d.toISOString().slice(0, 10);
-}
-
-function daySpanInclusive(start: string, end: string) {
-  return (
-    Math.round(
-      (parseUTC(end).getTime() - parseUTC(start).getTime()) / 86_400_000,
-    ) + 1
-  );
-}
 
 function weeksOverlapping(weeks: PlanWeek[], start: string, end: string) {
   return weeks.filter((w) => {
@@ -116,7 +101,9 @@ function weekByDate(
 
 /**
  * Generate (or re-detail) the daily workouts for the rolling window, guided by
- * the macro week targets + recent actuals. Non-destructive to completed days.
+ * the macro week targets + recent actuals. The window always includes two full
+ * Monday-Sunday weeks after any partial first week. Non-destructive to completed
+ * days.
  */
 export async function detailWindow(
   userId: string,
@@ -129,13 +116,14 @@ export async function detailWindow(
   }
 
   const start = todayInTimeZone(await getUserTimezone(userId));
-  const end = addDays(start, WINDOW_DAYS - 1);
   let structuredStart = structuredStartDate;
   if (!structuredStart) {
     const plan = await getTrainingPlanById(planId, userId);
     structuredStart = plan?.structuredStartDate ?? undefined;
   }
-  structuredStart = resolveEffectiveStructuredStart(start, structuredStart);
+  structuredStart = effectiveWindowStructuredStart(start, structuredStart);
+  const end = rollingWindowEnd(start, structuredStart);
+  const windowDays = rollingWindowDays(start, structuredStart);
   const detailStart = structuredStart;
   const detailDays = detailStart <= end ? daySpanInclusive(detailStart, end) : 0;
   const [weeks, history, races] = await Promise.all([
@@ -151,7 +139,7 @@ export async function detailWindow(
     (w) => detailStart >= w.startDate && detailStart <= addDays(w.startDate, 6),
   );
 
-  const dates = Array.from({ length: WINDOW_DAYS }, (_, i) => addDays(start, i));
+  const dates = Array.from({ length: windowDays }, (_, i) => addDays(start, i));
   const freeWorkouts = dates
     .filter((date) => date < structuredStart)
     .map((date) => freeStartWorkout(date, start, structuredStart));
@@ -202,7 +190,8 @@ export async function detailWindow(
  */
 export async function publishWindow(userId: string, planId: string) {
   const start = todayInTimeZone(await getUserTimezone(userId));
-  const end = addDays(start, WINDOW_DAYS - 1);
+  const plan = await getTrainingPlanById(planId, userId);
+  const end = rollingWindowEnd(start, plan?.structuredStartDate);
 
   const windowWorkouts = await getWorkoutsInRange(userId, start, end);
 
@@ -248,12 +237,10 @@ export async function publishWindow(userId: string, planId: string) {
   }
 }
 
-const ROLL_BUFFER_DAYS = 7;
-
 /**
- * Keep the rolling window ~2 weeks ahead on Intervals.icu without a manual
- * regenerate. Called opportunistically on app load. Re-details the window
- * from recent actuals and republishes when the published buffer runs low.
+ * Keep the rolling window at two full visible weeks without a manual regenerate.
+ * Called opportunistically on app load. Re-details the window from recent
+ * actuals and republishes when the visible Sunday boundary moves.
  * Cheap pre-check; serialized with a global advisory lock; never throws.
  */
 export async function maybeRollForward(userId: string) {
@@ -264,12 +251,8 @@ export async function maybeRollForward(userId: string) {
   if (!state.publishedThrough) return;
 
   const today = todayInTimeZone(await getUserTimezone(userId));
-  const threshold = addDays(today, ROLL_BUFFER_DAYS);
-  if (state.publishedThrough >= threshold) return; // still enough buffer
-
-  // Nothing to publish if Intervals isn't linked; skip to avoid wasted work.
-  const connection = await getConnectionByUserId(userId);
-  if (!connection) return;
+  const targetEnd = rollingWindowEnd(today, state.structuredStartDate);
+  if (state.publishedThrough >= targetEnd) return; // still has two full weeks
 
   // Non-blocking: if generation or another roll holds the lock, skip this load.
   await withUserLock(userId, { blocking: false }, async () => {
@@ -282,7 +265,7 @@ export async function maybeRollForward(userId: string) {
         fresh.status === "queued" ||
         fresh.status === "generating" ||
         !fresh.publishedThrough ||
-        fresh.publishedThrough >= threshold
+        fresh.publishedThrough >= rollingWindowEnd(today, fresh.structuredStartDate)
       ) {
         return;
       }

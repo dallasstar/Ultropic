@@ -17,6 +17,11 @@ import {
   pickWeekSessions,
   renderWeekSessions,
 } from "@/lib/training-plans/workout-library";
+import {
+  buildWeeklyRhythm,
+  enforceWeeklyRhythm,
+  renderWeeklyRhythm,
+} from "@/lib/training-plans/weekly-rhythm";
 import { racePrep } from "@/lib/training-plans/race-prep";
 import { getActiveNoRunWindows } from "@/lib/dashboard/no-run-windows";
 import { getAthleteMemory, getRecentDailyState } from "@/lib/coach/agent";
@@ -647,24 +652,49 @@ export async function generateWindowWorkouts(values: {
     ? `Target paces (min/km) — easy ${formatPaceSecPerKm(zones.easySecPerKm)}, lactate-threshold/tempo ${formatPaceSecPerKm(zones.thresholdSecPerKm)}, VO2max ${formatPaceSecPerKm(zones.vo2SecPerKm)}, marathon-pace ${formatPaceSecPerKm(zones.marathonSecPerKm)}. Prescribe the matching session types at these paces (tight ranges around them).${zones.confidence === "low" ? " These are estimated from the athlete's easy pace — treat as approximate and lean on effort/HR for the hardest reps." : ""}`
     : null;
 
-  // The methodology-correct key sessions for this block (the LLM places them on
-  // days + scales reps to the athlete's volume; the deterministic km ramp still
-  // governs total weekly volume).
+  // The methodology-correct key sessions for this block. Code owns the weekly
+  // rhythm (long-run day, hard-day spacing); the model fills watch-ready details
+  // inside the deterministic macro targets.
   const phase = values.phaseHint ?? "build";
+  const endDate = toDateString(
+    addDays(new Date(`${startDate}T00:00:00.000Z`), days - 1),
+  );
+  const pickedSessions = pickWeekSessions({
+    methodology,
+    phase,
+    availableDays: training.availableDays?.length || 6,
+    isInTaper: phase === "taper",
+  });
   const sessionsBlock = renderWeekSessions(
-    pickWeekSessions({
-      methodology,
-      phase,
-      availableDays: training.availableDays?.length || 6,
-      isInTaper: phase === "taper",
-    }),
+    pickedSessions,
     phase,
     zones,
     isVert,
   );
-  const endDate = toDateString(
-    addDays(new Date(`${startDate}T00:00:00.000Z`), days - 1),
-  );
+  const raceDates = [
+    ...(values.races ?? [])
+      .filter(
+        (r) =>
+          r.status === "planned" &&
+          r.raceDate >= startDate &&
+          r.raceDate <= endDate,
+      )
+      .map((r) => r.raceDate),
+    ...(training.raceDate &&
+    training.raceDate >= startDate &&
+    training.raceDate <= endDate
+      ? [training.raceDate]
+      : []),
+  ];
+  const rhythm = buildWeeklyRhythm({
+    startDate,
+    days,
+    availableDays: training.availableDays,
+    preferredLongRunDay: training.preferredLongRunDay,
+    picked: pickedSessions,
+    raceDates,
+  });
+  const rhythmBlock = renderWeeklyRhythm(rhythm);
   const openai = createOpenAIClient();
 
   const availabilityBlock =
@@ -804,6 +834,7 @@ export async function generateWindowWorkouts(values: {
       windowVolumeLine,
       windowElevationLine,
       "If recent training history is provided, calibrate volume, pace, and intensity to it. Respect a safe weekly progression and do not prescribe more than the athlete's recent training supports.",
+      "Follow the deterministic weekly rhythm exactly: dates assigned rest stay rest, dates assigned long stay long, and quality sessions stay on their assigned dates. Do not move key sessions to different days.",
       "Create one calendar item for each date in the requested range. Calendar items must be running workouts, rest days, or races only.",
       "Keep descriptions concise but specific enough to execute. Prefer running-specific prescriptions, effort cues, terrain notes, and recovery instructions.",
       courseSimLine,
@@ -828,6 +859,7 @@ export async function generateWindowWorkouts(values: {
           `Methodology: this is a ${methodology.label}. ${methodology.emphasis} Shape the key sessions accordingly.`,
           paceLine ?? "",
           sessionsBlock,
+          rhythmBlock,
           "",
           availabilityBlock ?? "",
           raceDayNote ?? "",
@@ -876,10 +908,11 @@ export async function generateWindowWorkouts(values: {
     ...w,
     structure: normalizeStructure(w.structure),
   }));
+  const rhythmAligned = enforceWeeklyRhythm(normalized, rhythm);
   // Availability first (force rest on off-days), then no-run windows (force rest
   // on travel/illness/injury-pause days), then races on top — a race wins even
   // on a normally-unavailable / paused day.
-  const available = enforceAvailability(normalized, training.availableDays);
+  const available = enforceAvailability(rhythmAligned, training.availableDays);
   const withNoRun = await enforceNoRunWindows(available, values.userId, startDate);
   const calendarRaces = values.races ?? [];
   let withRaces = applyRaceCalendarLevers(

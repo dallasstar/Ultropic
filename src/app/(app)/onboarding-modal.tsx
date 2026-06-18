@@ -24,6 +24,7 @@ export type OnboardingInitial = {
   distanceKm: number;
   ambition: Ambition;
   availableDays: string[];
+  preferredLongRunDay?: string | null;
   weeklyVolumeKm: string;
   weeklyDurationHours: string;
   zone2Pace: string;
@@ -80,6 +81,9 @@ export default function OnboardingModal({
     initial ? false : intervalsConnected,
   );
   const [days, setDays] = useState<string[]>(initial?.availableDays ?? []);
+  const [preferredLongRunDay, setPreferredLongRunDay] = useState(
+    initial?.preferredLongRunDay ?? "",
+  );
   // One distance for everything: a preset, or "custom" → a free km field (so a
   // quirky race like 80K works). The goal type is DERIVED from the race date —
   // a date makes it a race (this distance is the race distance), blank = general
@@ -145,6 +149,9 @@ export default function OnboardingModal({
           ambition,
           priorityDistanceKm: distanceKm,
           availableDays: days,
+          preferredLongRunDay: days.includes(preferredLongRunDay)
+            ? preferredLongRunDay
+            : null,
           goalsDescription: goalsNote.trim(),
           surface,
           elevationGainM: elev ? Number(elev) : null,
@@ -338,6 +345,24 @@ export default function OnboardingModal({
             ))}
           </div>
         </div>
+
+        <label className="ob-q">
+          Preferred long run day · optional
+          <select
+            onChange={(e) => setPreferredLongRunDay(e.target.value)}
+            value={days.includes(preferredLongRunDay) ? preferredLongRunDay : ""}
+          >
+            <option value="">Auto-pick from my run days</option>
+            {days.map((d) => (
+              <option key={d} value={d}>
+                {d}
+              </option>
+            ))}
+          </select>
+          <span className="ob-note">
+            Used when your week calls for a long run or ultra back-to-back.
+          </span>
+        </label>
 
         <label className="ob-q">
           Distance to train for

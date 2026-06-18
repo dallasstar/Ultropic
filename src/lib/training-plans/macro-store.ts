@@ -206,6 +206,7 @@ export type PlanRollState = {
   planId: string;
   status: string;
   publishedThrough: string | null;
+  structuredStartDate: string | null;
 };
 
 export async function getPlanRollState(
@@ -215,8 +216,9 @@ export async function getPlanRollState(
     id: string;
     status: string;
     published_through: string | Date | null;
+    structured_start_date: string | Date | null;
   }>(
-    `SELECT id, status, published_through
+    `SELECT id, status, published_through, structured_start_date
      FROM training_plans WHERE user_id = $1
      ORDER BY updated_at DESC LIMIT 1`,
     [userId],
@@ -232,6 +234,10 @@ export async function getPlanRollState(
       row.published_through instanceof Date
         ? row.published_through.toISOString().slice(0, 10)
         : row.published_through,
+    structuredStartDate:
+      row.structured_start_date instanceof Date
+        ? row.structured_start_date.toISOString().slice(0, 10)
+        : row.structured_start_date,
   };
 }
 

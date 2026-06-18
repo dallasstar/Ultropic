@@ -22,7 +22,7 @@ import { detailWindow, publishWindow } from "@/lib/training-plans/window";
 /**
  * Full plan lifecycle for an enqueued plan:
  *   sync history → (re)build the macro periodization → detail the rolling
- *   2-week window from macro + actuals → publish/reconcile that window to
+ *   visible window from macro + actuals → publish/reconcile that window to
  *   Intervals.icu.
  *
  * Non-destructive: macro regen only replaces weeks, and window detailing
@@ -62,7 +62,7 @@ export async function runPlanGeneration(userId: string, planId: string) {
       // the window then falls back to a rolling base block).
       await buildMacroPlan(userId, structuredStartDate);
 
-      // Detail the next two weeks from the macro targets + recent actuals.
+      // Detail the visible window from the macro targets + recent actuals.
       await detailWindow(userId, planId, structuredStartDate);
     } catch (error) {
       const message =

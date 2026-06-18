@@ -154,6 +154,7 @@ export default async function DashboardPage({
         ? training.raceAmbition
         : "finish_strong",
     availableDays: training?.availableDays ?? [],
+    preferredLongRunDay: training?.preferredLongRunDay ?? null,
     weeklyVolumeKm: inputs?.weeklyVolumeKm?.toString() ?? "",
     weeklyDurationHours: formatHours(inputs?.weeklyDurationMin),
     zone2Pace: formatPaceSeconds(inputs?.zone2PaceSPerKm),
