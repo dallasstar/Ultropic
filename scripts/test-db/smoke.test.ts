@@ -86,6 +86,59 @@ test("buildCoachContext", async () => {
   await buildCoachContext(USER);
 });
 
+test("buildCoachContext surfaces the private book coaching contract", async () => {
+  const { pool } = await import("@/lib/db");
+  const uid = "coach-book-context";
+  await pool.query(`DELETE FROM "user" WHERE id = $1`, [uid]);
+  await pool.query(
+    `INSERT INTO "user" (id, name, email, "emailVerified", "createdAt", "updatedAt")
+     VALUES ($1, 'Book Context', $2, true, NOW(), NOW())`,
+    [uid, `${uid}@example.com`],
+  );
+  await pool.query(
+    `INSERT INTO user_profiles (user_id, name, email, timezone)
+     VALUES ($1, 'Book Context', $2, 'Asia/Singapore')`,
+    [uid, `${uid}@example.com`],
+  );
+  await pool.query(
+    `INSERT INTO training_configurations
+       (user_id, goal_type, race_date, target_distance, target_distance_unit,
+        priority_race_distance_km, race_ambition)
+     VALUES ($1, 'race', CURRENT_DATE + 90, 21.1, 'km', 21.1, 'finish_strong')`,
+    [uid],
+  );
+  await pool.query(
+    `INSERT INTO training_plans
+       (id, user_id, status, plan_start_date, total_weeks, published_through,
+        methodology_key, book_schedule_key, volume_rule_version)
+     VALUES ('book-context-plan', $1, 'generated', CURRENT_DATE, 12,
+             CURRENT_DATE + 13, 'pfitzingerFRR', 'frr-half-31-47',
+             'book-backbone-v1')`,
+    [uid],
+  );
+  const today = await p4Today();
+  const weekStart = addUTC(
+    today,
+    -((new Date(`${today}T00:00:00.000Z`).getUTCDay() + 6) % 7),
+  );
+  await pool.query(
+    `INSERT INTO training_plan_weeks
+       (id, plan_id, user_id, week_number, start_date, phase, target_km,
+        long_run_km, target_elevation_gain_m, focus)
+     VALUES ('book-context-week', 'book-context-plan', $1, 1, $2::date,
+             'build', 50, 18, NULL, 'threshold endurance')`,
+    [uid, weekStart],
+  );
+
+  const ctx = await buildCoachContext(uid);
+  assert.match(ctx, /Book coaching contract:/);
+  assert.match(ctx, /book schedule frr-half-31-47/);
+  assert.match(ctx, /current week target 50km/);
+  assert.match(ctx, /Stay inside this envelope/);
+
+  await pool.query(`DELETE FROM "user" WHERE id = $1`, [uid]);
+});
+
 test("routesForWorkout", async () => {
   await routesForWorkout(USER, {
     workoutType: "long",
@@ -352,6 +405,58 @@ test("injectRaceFromCalendar — A/B/C races on the calendar", async () => {
     "easy",
   );
   assert.deepEqual(injectRaceFromCalendar(base, []), base);
+});
+
+test("applyRaceCalendarLevers — B/C races replace quality without re-anchoring", async () => {
+  const { applyRaceCalendarLevers, injectRaceFromCalendar } = await import(
+    "@/lib/training-plans/generate"
+  );
+  const dates = [
+    "2026-06-15",
+    "2026-06-16",
+    "2026-06-17",
+    "2026-06-18",
+    "2026-06-19",
+    "2026-06-20",
+  ];
+  const base = dates.map((date, i) => ({
+    date,
+    description: i === 1 ? "Threshold session." : "Easy run.",
+    workoutType: i === 1 ? "threshold" : "easy",
+    plannedDistanceKm: i === 1 ? 12 : 8,
+    plannedDurationMin: i === 1 ? 70 : 45,
+    targetPaceMinSPerKm: 360,
+    targetPaceMaxSPerKm: 390,
+    targetHrZone: i === 1 ? 4 : 2,
+    targetElevationGainM: null,
+    structure: [],
+    coachRationale: "base",
+  }));
+  const bRace = {
+    raceId: "b-race",
+    status: "planned",
+    raceDate: "2026-06-19",
+    priority: "B",
+    distance: 10,
+    distanceUnit: "km",
+    elevationGain: null,
+    elevationUnit: null,
+    targetTimeMinutes: 42,
+    targetSurface: "pavement",
+  };
+
+  const withRace = injectRaceFromCalendar(base, [bRace] as never);
+  const out = applyRaceCalendarLevers(withRace, [bRace] as never);
+  assert.equal(out.find((w) => w.date === "2026-06-19")?.workoutType, "race");
+  assert.equal(out.find((w) => w.date === "2026-06-16")?.workoutType, "easy");
+  assert.match(
+    out.find((w) => w.date === "2026-06-16")?.description ?? "",
+    /replaces this week's quality session/i,
+  );
+  assert.match(
+    out.find((w) => w.date === "2026-06-18")?.description ?? "",
+    /light day around a B-priority race/i,
+  );
 });
 
 // Plan-lifecycle decisions: race finished, and general plan near its end.
@@ -782,6 +887,98 @@ test("applyVolumeRamp — methodology taper length changes the ramp", async () =
   // Race week is well below peak in both.
   const peak2 = Math.max(...r2.map((w) => w.targetKm ?? 0));
   assert.ok((r2[n - 1].targetKm ?? 0) < peak2 * 0.6, "race week is well below peak");
+});
+
+test("book backbone — trail half uses FRR half tier, not marathon mileage", async () => {
+  const { selectVolumeBackbone } = await import("@/lib/training-plans/book-backbone");
+  const { applyVolumeRamp } = await import("@/lib/training-plans/generate-macro");
+  const base = "2026-01-05";
+  const weeks = Array.from({ length: 16 }, (_, i) => ({
+    weekNumber: i + 1,
+    startDate: addUTC(base, i * 7),
+    phase: "build",
+    targetKm: null,
+    longRunKm: null,
+    targetElevationGainM: null,
+    focus: null,
+    coachNote: null,
+  }));
+  const trailHalf = {
+    raceDate: "2026-05-01",
+    targetDistance: 21.1,
+    targetDistanceUnit: "km",
+    targetSurface: "technical_trail",
+    targetElevationGain: 800,
+    targetElevationUnit: "m",
+    priorityRaceDistanceKm: 21.1,
+    raceAmbition: "personal_best",
+  } as never;
+
+  const backbone = selectVolumeBackbone(trailHalf, 50, weeks.length, 2);
+  assert.equal(backbone?.methodologyKey, "pfitzingerFRR+koop-terrain");
+  assert.equal(backbone?.scheduleKey, "frr-half-31-47");
+
+  const ramped = applyVolumeRamp(weeks as never, trailHalf, 50, 2, backbone);
+  const peak = Math.max(...ramped.map((w) => w.targetKm ?? 0));
+  assert.ok(peak < 89, `trail half should not inherit marathon mileage; got ${peak}`);
+});
+
+test("book backbone — 89 km/week is marathon envelope, not half envelope", async () => {
+  const { selectVolumeBackbone } = await import("@/lib/training-plans/book-backbone");
+  const { applyVolumeRamp } = await import("@/lib/training-plans/generate-macro");
+  const base = "2026-01-05";
+  const weeks = Array.from({ length: 18 }, (_, i) => ({
+    weekNumber: i + 1,
+    startDate: addUTC(base, i * 7),
+    phase: "build",
+    targetKm: null,
+    longRunKm: null,
+    targetElevationGainM: null,
+    focus: null,
+    coachNote: null,
+  }));
+  const marathon = {
+    raceDate: "2026-05-01",
+    targetDistance: 42.2,
+    targetDistanceUnit: "km",
+    targetSurface: "pavement",
+    targetElevationGain: 0,
+    targetElevationUnit: "m",
+    priorityRaceDistanceKm: 42.2,
+    raceAmbition: "personal_best",
+  } as never;
+
+  const backbone = selectVolumeBackbone(marathon, 50, weeks.length, 3);
+  assert.equal(backbone?.scheduleKey, "am-marathon-up-to-55");
+  const ramped = applyVolumeRamp(weeks as never, marathon, 50, 3, backbone);
+  const peak = Math.max(...ramped.map((w) => w.targetKm ?? 0));
+  assert.equal(peak, 89, "89 km/week belongs to the AM marathon up-to-55 schedule");
+});
+
+test("applyVertRamp — technical trail with unknown gain does not invent elevation", async () => {
+  const { applyVertRamp } = await import("@/lib/training-plans/generate-macro");
+  const weeks = [
+    {
+      weekNumber: 1,
+      startDate: "2026-01-05",
+      phase: "build",
+      targetKm: 50,
+      longRunKm: 18,
+      targetElevationGainM: 500,
+      focus: null,
+      coachNote: null,
+    },
+  ];
+  const trailUnknownGain = {
+    targetDistance: 21.1,
+    targetDistanceUnit: "km",
+    priorityRaceDistanceKm: 21.1,
+    targetSurface: "technical_trail",
+    targetElevationGain: null,
+    targetElevationUnit: null,
+  } as never;
+  const ramped = applyVertRamp(weeks as never, trailUnknownGain);
+  assert.equal(ramped[0].targetElevationGainM, null);
 });
 
 test("applyVolumeRamp — flexible mode holds flat maintenance (no ramp/taper)", async () => {
@@ -3227,6 +3424,166 @@ test("reschedule_workout tool: swap rotates content, keeps dates, undoes", async
   await pool.query(`DELETE FROM "user" WHERE id = $1`, [uid]);
 });
 
+test("adjust_plan policy: rejects supplemental and unknown workout types", async () => {
+  const { pool } = await import("@/lib/db");
+  const { TOOL_HANDLERS } = await import("@/lib/coach/tool-handlers");
+  const uid = "adjust-policy-reject";
+  await pool.query(`DELETE FROM "user" WHERE id = $1`, [uid]);
+  await pool.query(
+    `INSERT INTO "user" (id, name, email, "emailVerified", "createdAt", "updatedAt")
+     VALUES ($1, 'Adjust Reject', $2, true, NOW(), NOW())`,
+    [uid, `${uid}@example.com`],
+  );
+  await pool.query(
+    `INSERT INTO training_plans
+       (id, user_id, status, plan_start_date, total_weeks, published_through,
+        methodology_key, book_schedule_key, volume_rule_version)
+     VALUES ('adj-reject-plan', $1, 'generated', CURRENT_DATE, 4, CURRENT_DATE + 13,
+             'pfitzingerFRR', 'frr-half-31-47', 'book-backbone-v1')`,
+    [uid],
+  );
+  const today = await p4Today();
+  await pool.query(
+    `INSERT INTO training_plan_workouts
+       (id, plan_id, user_id, workout_date, description, intervals_external_id,
+        workout_type, planned_distance_km, structure, status, week_number)
+     VALUES ('adj-reject-wo', 'adj-reject-plan', $1, $2::date, 'Easy 8k',
+        'adj-reject-ext', 'easy', 8, '[]'::jsonb, 'planned', 1)`,
+    [uid, today],
+  );
+
+  const supplemental = await TOOL_HANDLERS.adjust_plan(uid, {
+    reason: "add body maintenance",
+    changes: [
+      {
+        date: today,
+        type: "strength",
+        description: "Body maintenance strength session",
+        planned_distance_km: null,
+        planned_duration_min: 30,
+      },
+    ],
+  });
+  assert.match(supplemental.output, /Do not change the plan/i);
+  let row = await pool.query<{ t: string; d: string }>(
+    `SELECT workout_type AS t, description AS d FROM training_plan_workouts WHERE id = 'adj-reject-wo'`,
+  );
+  assert.equal(row.rows[0].t, "easy", "supplemental edit did not persist");
+  assert.equal(row.rows[0].d, "Easy 8k");
+
+  const unknown = await TOOL_HANDLERS.adjust_plan(uid, {
+    reason: "make this a custom workout",
+    changes: [
+      {
+        date: today,
+        type: "plyometrics",
+        description: "Custom plyometrics",
+        planned_distance_km: null,
+        planned_duration_min: 20,
+      },
+    ],
+  });
+  assert.match(unknown.output, /Do not change the plan/i);
+  const audit = await pool.query<{ accepted: boolean; kind: string }>(
+    `SELECT (params->'policy'->>'accepted')::boolean AS accepted,
+            params->'policy'->>'actionKind' AS kind
+     FROM coach_actions
+     WHERE user_id = $1 AND tool = 'adjust_plan'
+     ORDER BY created_at DESC LIMIT 1`,
+    [uid],
+  );
+  assert.equal(audit.rows[0].accepted, false, "rejected decision audited");
+  assert.equal(audit.rows[0].kind, "near_term_adaptation");
+
+  await pool.query(`DELETE FROM "user" WHERE id = $1`, [uid]);
+});
+
+test("adjust_plan policy: enforces macro load and allows recovery reductions", async () => {
+  const { pool } = await import("@/lib/db");
+  const { TOOL_HANDLERS } = await import("@/lib/coach/tool-handlers");
+  const uid = "adjust-policy-load";
+  await pool.query(`DELETE FROM "user" WHERE id = $1`, [uid]);
+  await pool.query(
+    `INSERT INTO "user" (id, name, email, "emailVerified", "createdAt", "updatedAt")
+     VALUES ($1, 'Adjust Load', $2, true, NOW(), NOW())`,
+    [uid, `${uid}@example.com`],
+  );
+  await pool.query(
+    `INSERT INTO user_profiles (user_id, name, email, timezone)
+     VALUES ($1, 'Adjust Load', $2, 'Asia/Singapore')`,
+    [uid, `${uid}@example.com`],
+  );
+  await pool.query(
+    `INSERT INTO training_plans
+       (id, user_id, status, plan_start_date, total_weeks, published_through,
+        methodology_key, book_schedule_key, volume_rule_version)
+     VALUES ('adj-load-plan', $1, 'generated', CURRENT_DATE, 4, CURRENT_DATE + 13,
+             'pfitzingerFRR', 'frr-half-31-47', 'book-backbone-v1')`,
+    [uid],
+  );
+  const today = await p4Today();
+  const weekStart = addUTC(
+    today,
+    -((new Date(`${today}T00:00:00.000Z`).getUTCDay() + 6) % 7),
+  );
+  await pool.query(
+    `INSERT INTO training_plan_weeks
+       (id, plan_id, user_id, week_number, start_date, phase, target_km, long_run_km)
+     VALUES ('adj-load-week', 'adj-load-plan', $1, 1, $2::date, 'build', 10, 8)`,
+    [uid, weekStart],
+  );
+  await pool.query(
+    `INSERT INTO training_plan_workouts
+       (id, plan_id, user_id, workout_date, description, intervals_external_id,
+        workout_type, planned_distance_km, planned_duration_min, structure, status, week_number)
+     VALUES ('adj-load-wo', 'adj-load-plan', $1, $2::date, 'Threshold 8k',
+        'adj-load-ext', 'threshold', 8, 50, '[]'::jsonb, 'planned', 1)`,
+    [uid, today],
+  );
+
+  const tooMuch = await TOOL_HANDLERS.adjust_plan(uid, {
+    reason: "make it harder",
+    changes: [
+      {
+        date: today,
+        type: null,
+        description: null,
+        planned_distance_km: 12,
+        planned_duration_min: null,
+      },
+    ],
+  });
+  assert.match(tooMuch.output, /book-derived plan envelope/i);
+  let row = await pool.query<{ km: string; t: string }>(
+    `SELECT planned_distance_km AS km, workout_type AS t
+     FROM training_plan_workouts WHERE id = 'adj-load-wo'`,
+  );
+  assert.equal(Number(row.rows[0].km), 8, "macro-breaking increase rejected");
+  assert.equal(row.rows[0].t, "threshold");
+
+  const reduced = await TOOL_HANDLERS.adjust_plan(uid, {
+    reason: "fatigue is high; ease this",
+    changes: [
+      {
+        date: today,
+        type: "easy",
+        description: "Easy 5k because fatigue is high",
+        planned_distance_km: 5,
+        planned_duration_min: 35,
+      },
+    ],
+  });
+  assert.match(reduced.output, /Applied/i);
+  row = await pool.query<{ km: string; t: string }>(
+    `SELECT planned_distance_km AS km, workout_type AS t
+     FROM training_plan_workouts WHERE id = 'adj-load-wo'`,
+  );
+  assert.equal(row.rows[0].t, "easy", "recovery edit downgraded intensity");
+  assert.equal(Number(row.rows[0].km), 5, "recovery edit reduced load");
+
+  await pool.query(`DELETE FROM "user" WHERE id = $1`, [uid]);
+});
+
 // ease_or_pause_plan frames by reason_kind: injury MUST keep the physio safety
 // advice; travel/life must drop all medical framing.
 test("ease_or_pause_plan: injury keeps physio advice, travel drops it", async () => {
@@ -3384,6 +3741,66 @@ test("update_training tool: partial change merges, preserves the rest", async ()
 
   // No config row → no-op (the handler then suggests set_up_training).
   assert.equal(await updateTrainingPreferences("no-such-user", { weeklyVolumeKm: 20 }), false);
+
+  await pool.query(`DELETE FROM "user" WHERE id = $1`, [uid]);
+});
+
+test("update_training tool: race distance update keeps target, priority, and anchor in sync", async () => {
+  const { pool } = await import("@/lib/db");
+  const { TOOL_HANDLERS } = await import("@/lib/coach/tool-handlers");
+  const { upsertSurveyRace } = await import("@/lib/dashboard/user-settings");
+  const uid = "upd-train-race-distance";
+  await pool.query(`DELETE FROM "user" WHERE id = $1`, [uid]);
+  await pool.query(
+    `INSERT INTO "user" (id, name, email, "emailVerified", "createdAt", "updatedAt")
+     VALUES ($1, 'Upd Race', $2, true, NOW(), NOW())`,
+    [uid, `${uid}@example.com`],
+  );
+  await pool.query(
+    `INSERT INTO training_configurations
+       (user_id, goal_type, race_date, target_distance, target_distance_unit,
+        priority_race_distance_km, target_surface, target_elevation_gain,
+        target_elevation_unit, race_ambition)
+     VALUES ($1, 'race', CURRENT_DATE + 120, 42.2, 'km', 42.2,
+             'pavement', 0, 'm', 'personal_best')`,
+    [uid],
+  );
+  await upsertSurveyRace(uid, {
+    raceDate: addUTC(await p4Today(), 120),
+    distanceKm: 42.2,
+    elevationGainM: 0,
+    targetSurface: "pavement",
+    targetTimeMinutes: null,
+    ambition: "personal_best",
+  });
+
+  await TOOL_HANDLERS.update_training(uid, {
+    distance_km: 21.1,
+    surface: "technical_trail",
+    elevation_gain_m: 800,
+  });
+
+  const cfg = await pool.query<{
+    target: string;
+    priority: string;
+    surface: string;
+    anchor: string;
+  }>(
+    `SELECT target_distance AS target, priority_race_distance_km AS priority,
+            target_surface AS surface, anchor_race_id AS anchor
+     FROM training_configurations WHERE user_id = $1`,
+    [uid],
+  );
+  assert.equal(Number(cfg.rows[0].target), 21.1, "race target distance updated");
+  assert.equal(Number(cfg.rows[0].priority), 21.1, "priority distance mirrored");
+  assert.equal(cfg.rows[0].surface, "technical_trail", "surface updated");
+
+  const race = await pool.query<{ distance: string; surface: string }>(
+    `SELECT distance, target_surface AS surface FROM races WHERE race_id = $1`,
+    [cfg.rows[0].anchor],
+  );
+  assert.equal(Number(race.rows[0].distance), 21.1, "anchor race distance synced");
+  assert.equal(race.rows[0].surface, "technical_trail", "anchor race surface synced");
 
   await pool.query(`DELETE FROM "user" WHERE id = $1`, [uid]);
 });

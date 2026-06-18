@@ -114,6 +114,18 @@ function toPlanView(plan: ApiPlan): PlanStatusView {
   };
 }
 
+function queuedPlanView(previous: PlanStatusView): PlanStatusView {
+  const now = new Date().toISOString();
+  return {
+    status: "queued",
+    updatedAt: now,
+    requestedAt: now,
+    generationError: null,
+    pushError: null,
+    workoutCount: previous?.workoutCount ?? 0,
+  };
+}
+
 function inFlight(plan: PlanStatusView) {
   return Boolean(plan && IN_FLIGHT.includes(plan.status));
 }
@@ -793,6 +805,10 @@ export default function DashboardClient({
           initial={surveyInitial}
           intervalsConnected={intervalsConnected}
           onClose={() => setEditGoalsOpen(false)}
+          onPlanQueued={() => {
+            setPlan((current) => queuedPlanView(current));
+            setTrainingMsg("Generating your plan…");
+          }}
           open
           title="Edit your goals"
         />

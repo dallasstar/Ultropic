@@ -17,6 +17,7 @@ import {
   pickWeekSessions,
   renderWeekSessions,
 } from "@/lib/training-plans/workout-library";
+import { racePrep } from "@/lib/training-plans/race-prep";
 import { getActiveNoRunWindows } from "@/lib/dashboard/no-run-windows";
 import { getAthleteMemory, getRecentDailyState } from "@/lib/coach/agent";
 import { computeFuelingTarget } from "@/lib/training-plans/fueling-targets";
@@ -355,6 +356,7 @@ function fmtHM(min: number): string {
 }
 
 const PRIORITY_RANK: Record<"A" | "B" | "C", number> = { A: 3, B: 2, C: 1 };
+const QUALITY_TYPES = new Set(["tempo", "threshold", "intervals"]);
 
 // Build the race-day workout for one race, framed by priority. A = goal race; B =
 // a sharpener (race it, but ease only 1–2 days and recover quickly); C = a hard
@@ -426,6 +428,101 @@ function buildRaceWorkout(params: {
   };
 }
 
+function shiftDate(date: string, days: number) {
+  return toDateString(addDays(new Date(`${date}T00:00:00.000Z`), days));
+}
+
+function mondayOf(date: string) {
+  const d = new Date(`${date}T00:00:00.000Z`);
+  return shiftDate(date, -((d.getUTCDay() + 6) % 7));
+}
+
+function isQualityWorkout(w: GeneratedWorkout) {
+  return QUALITY_TYPES.has((w.workoutType ?? "").toLowerCase());
+}
+
+function easeAroundRace(
+  w: GeneratedWorkout,
+  reason: string,
+  distanceMult = 0.75,
+): GeneratedWorkout {
+  if (w.workoutType === "rest" || w.workoutType === "race") return w;
+  const km = w.plannedDistanceKm != null ? Math.round(w.plannedDistanceKm * distanceMult * 10) / 10 : null;
+  const dur = w.plannedDurationMin != null ? Math.round(w.plannedDurationMin * distanceMult) : null;
+  return {
+    ...w,
+    description: km != null
+      ? `Easy ${km}km — ${reason}`
+      : `Easy run — ${reason}`,
+    workoutType: "easy",
+    plannedDistanceKm: km,
+    plannedDurationMin: dur,
+    targetPaceMinSPerKm: null,
+    targetPaceMaxSPerKm: null,
+    targetHrZone: 2,
+    targetElevationGainM: null,
+    structure: [],
+    coachRationale: reason,
+  };
+}
+
+/**
+ * B/C races are plan levers without becoming anchors. The race itself replaces
+ * that week's hard session. B races also get light pre/post easing; C races do
+ * not taper.
+ */
+export function applyRaceCalendarLevers(
+  workouts: GeneratedWorkout[],
+  races: Race[],
+): GeneratedWorkout[] {
+  let out = workouts;
+  const inWindow = (date: string) => out.some((w) => w.date === date);
+  const tuneUps = races
+    .filter((r) => r.status === "planned" && r.priority !== "A" && inWindow(r.raceDate))
+    .sort((a, b) => a.raceDate.localeCompare(b.raceDate));
+
+  for (const race of tuneUps) {
+    const prep = racePrep(race.priority);
+    const weekStart = mondayOf(race.raceDate);
+    const weekEnd = shiftDate(weekStart, 6);
+    const quality = out.find(
+      (w) =>
+        w.date >= weekStart &&
+        w.date <= weekEnd &&
+        w.date !== race.raceDate &&
+        isQualityWorkout(w),
+    );
+    if (quality) {
+      out = out.map((w) =>
+        w.date === quality.date
+          ? easeAroundRace(
+              w,
+              `${race.priority}-priority race replaces this week's quality session.`,
+              0.7,
+            )
+          : w,
+      );
+    }
+
+    if (race.priority !== "B") continue;
+    const easeDates = [
+      ...Array.from({ length: prep.taperLeadDays }, (_, i) =>
+        shiftDate(race.raceDate, -(i + 1)),
+      ),
+      ...Array.from({ length: prep.recoveryCostDays }, (_, i) =>
+        shiftDate(race.raceDate, i + 1),
+      ),
+    ];
+    out = out.map((w) =>
+      easeDates.includes(w.date)
+        ? easeAroundRace(w, "light day around a B-priority race.", 0.65)
+        : w,
+    );
+  }
+
+  return out;
+}
+
 /**
  * Put the athlete's goal (A) race on the calendar as a real prescribed workout
  * on race day. Deterministic from the config's race params; overrides the LLM
@@ -454,7 +551,8 @@ export function injectRaceDay(
  * Put EVERY in-window planned race (A/B/C) from the calendar on its day as a real
  * "race" workout, built from that race's OWN parameters and framed by priority.
  * Runs after availability so a race on a normally-rest day still appears; when
- * two races share a day the higher priority wins. No-op when no in-window races.
+ * two races share a day the higher priority wins. B/C tune-up load adjustments
+ * are applied separately by applyRaceCalendarLevers.
  */
 export function injectRaceFromCalendar(
   workouts: GeneratedWorkout[],
@@ -776,7 +874,10 @@ export async function generateWindowWorkouts(values: {
   const available = enforceAvailability(normalized, training.availableDays);
   const withNoRun = await enforceNoRunWindows(available, values.userId, startDate);
   const calendarRaces = values.races ?? [];
-  let withRaces = injectRaceFromCalendar(withNoRun, calendarRaces);
+  let withRaces = applyRaceCalendarLevers(
+    injectRaceFromCalendar(withNoRun, calendarRaces),
+    calendarRaces,
+  );
   // Fallback: an anchor race not yet represented in the calendar (legacy).
   if (
     training.raceDate &&

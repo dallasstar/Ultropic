@@ -4,6 +4,7 @@
 // with identical audit + regen semantics in both places.
 
 import { recordCoachAction } from "@/lib/coach/agent";
+import { policyForTool } from "@/lib/coach/action-policy";
 import {
   getTrainingConfigurationByUserId,
   isPlannableConfiguration,
@@ -44,7 +45,12 @@ export async function switchPlanMode(
       mode === "flexible"
         ? "Switched to flexible mode — lighter, optional sessions while life is busy."
         : "Switched back to structured training.",
-    params: { mode },
+    params: {
+      mode,
+      policy: await policyForTool(userId, "switch_plan_mode", {
+        reason: mode === "flexible" ? "flexible_off_ramp" : "structured_regeneration",
+      }),
+    },
     beforeSnapshot: { planMode: training.planMode },
   });
   await regeneratePlanInBackground(userId);

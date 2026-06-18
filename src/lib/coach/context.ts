@@ -190,7 +190,7 @@ export async function buildCoachContext(userId: string): Promise<string> {
       return `${r.priority} ${when}${r.name ? ` (${r.name})` : ""}`;
     });
     lines.push(
-      `Race calendar — ${items.join("; ")}. A = goal race (drives the plan), B = sharpen & race, C = hard session / fun run. Plan tailoring for B/C is not live yet.`,
+      `Race calendar — ${items.join("; ")}. A = goal race (drives the plan), B = sharpen & race with light local easing, C = hard session / fun run. B/C races do not change the plan anchor.`,
     );
   }
 
@@ -224,10 +224,10 @@ export async function buildCoachContext(userId: string): Promise<string> {
     lines.push("No active plan yet.");
   }
 
+  const current = weeks.find(
+    (w) => today >= w.startDate && today <= addDaysUTC(w.startDate, 6),
+  ) ?? null;
   if (weeks.length > 0) {
-    const current = weeks.find(
-      (w) => today >= w.startDate && today <= addDaysUTC(w.startDate, 6),
-    );
     const parts = [`Periodization: week ${current?.weekNumber ?? "?"} of ${weeks.length}`];
     if (current?.phase) parts.push(`${current.phase} phase`);
     if (current?.targetKm != null) parts.push(`target ${Math.round(current.targetKm)}km`);
@@ -238,6 +238,27 @@ export async function buildCoachContext(userId: string): Promise<string> {
     if (current?.focus) {
       lines.push(`This week's focus: ${current.focus}`);
     }
+  }
+
+  if (
+    plan?.plan.methodologyKey ||
+    plan?.plan.bookScheduleKey ||
+    plan?.plan.volumeRuleVersion ||
+    current
+  ) {
+    const parts = [
+      plan?.plan.methodologyKey ? `methodology ${plan.plan.methodologyKey}` : null,
+      plan?.plan.bookScheduleKey ? `book schedule ${plan.plan.bookScheduleKey}` : null,
+      plan?.plan.volumeRuleVersion ? `volume rule ${plan.plan.volumeRuleVersion}` : null,
+      current?.targetKm != null ? `current week target ${Math.round(current.targetKm)}km` : null,
+      current?.longRunKm != null ? `long run target ${Math.round(current.longRunKm)}km` : null,
+      current?.targetElevationGainM != null
+        ? `weekly climbing target ${Math.round(current.targetElevationGainM)}m`
+        : null,
+    ].filter(Boolean);
+    lines.push(
+      `Book coaching contract: ${parts.join(", ")}. Stay inside this envelope unless adapting downward for recovery, injury, illness, travel, or life stress; for harder or larger training changes, use update_training/manage_races and regenerate.`,
+    );
   }
 
   if (history) {

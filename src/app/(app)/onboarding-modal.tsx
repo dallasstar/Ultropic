@@ -50,12 +50,14 @@ function initialDistance(initial?: OnboardingInitial): { sel: string; custom: st
 export default function OnboardingModal({
   open,
   onClose,
+  onPlanQueued,
   intervalsConnected,
   initial,
   title = "Build your plan",
 }: {
   open: boolean;
   onClose: () => void;
+  onPlanQueued?: () => void;
   intervalsConnected: boolean;
   initial?: OnboardingInitial;
   title?: string;
@@ -149,6 +151,7 @@ export default function OnboardingModal({
         setBusy(false);
         return;
       }
+      onPlanQueued?.();
       onClose();
       router.refresh();
     } catch {

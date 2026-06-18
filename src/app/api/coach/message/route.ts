@@ -6,6 +6,7 @@ import {
   getCoachMessages,
   type CoachAdaptation,
 } from "@/lib/coach/store";
+import { COACH_ADJUST_WORKOUT_TYPES } from "@/lib/coach/action-policy";
 import { buildCoachContext } from "@/lib/coach/context";
 import { parseAthleteState } from "@/lib/coach/state-parser";
 import { TOOL_HANDLERS, type StreamedAction } from "@/lib/coach/tool-handlers";
@@ -69,7 +70,8 @@ const ADJUST_TOOL = {
             date: { type: "string", description: "YYYY-MM-DD" },
             type: {
               type: ["string", "null"],
-              description: "easy/recovery/long/tempo/threshold/intervals/rest, or null to keep",
+              enum: [...COACH_ADJUST_WORKOUT_TYPES, null],
+              description: "Running session type, race, rest, or null to keep. Never use strength, mobility, cross-training, or body maintenance.",
             },
             description: { type: ["string", "null"] },
             planned_distance_km: { type: ["number", "null"] },

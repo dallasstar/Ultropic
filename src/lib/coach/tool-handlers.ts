@@ -11,6 +11,10 @@ import {
   type ProposedChange,
 } from "@/lib/coach/adapt";
 import { recordCoachAction } from "@/lib/coach/agent";
+import {
+  policyForTool,
+  validateAdjustPlanChange,
+} from "@/lib/coach/action-policy";
 import { classifyMissedRunDisposition } from "@/lib/coach/missed-run";
 import { switchPlanMode } from "@/lib/coach/plan-mode";
 import type { CoachAdaptation } from "@/lib/coach/store";
@@ -88,7 +92,21 @@ async function handleAdjustPlan(userId: string, args: unknown): Promise<ToolResu
     const a = asRecord(args);
     const changes = (Array.isArray(a.changes) ? a.changes : []) as ProposedChange[];
     const reason = typeof a.reason === "string" ? a.reason : null;
-    const { adaptations, beforeSnapshot } = await applyPlanAdjustments(userId, changes);
+    const policy = await validateAdjustPlanChange(userId, changes, reason);
+    if (!policy.ok) {
+      await recordCoachAction(userId, {
+        tool: "adjust_plan",
+        tier: 1,
+        status: "rejected",
+        reason,
+        params: { changes, policy: policy.audit },
+      });
+      return { output: policy.output };
+    }
+    const { adaptations, beforeSnapshot } = await applyPlanAdjustments(
+      userId,
+      policy.changes,
+    );
     if (adaptations.length === 0) {
       return {
         output:
@@ -100,7 +118,7 @@ async function handleAdjustPlan(userId: string, args: unknown): Promise<ToolResu
       tier: 1,
       status: "applied",
       reason,
-      params: { changes },
+      params: { changes: policy.changes, policy: policy.audit },
       beforeSnapshot,
     });
     return {
@@ -145,7 +163,14 @@ async function handleMissedRun(userId: string, args: unknown): Promise<ToolResul
         tier: 1,
         status: "applied",
         reason: c.reason,
-        params: { disposition: "delay_1_day", missedDate },
+        params: {
+          disposition: "delay_1_day",
+          missedDate,
+          policy: await policyForTool(userId, "handle_missed_run", {
+            reason: "delay_1_day",
+            affectedDates: [missedDate],
+          }),
+        },
         beforeSnapshot,
       });
       return {
@@ -165,7 +190,16 @@ async function handleMissedRun(userId: string, args: unknown): Promise<ToolResul
         tier: 2,
         status: "proposed",
         reason: c.reason,
-        params: { disposition: "ease_plan", mode: "quality_to_easy", startDate: today, endDate },
+        params: {
+          disposition: "ease_plan",
+          mode: "quality_to_easy",
+          startDate: today,
+          endDate,
+          policy: await policyForTool(userId, "handle_missed_run", {
+            reason: "ease_plan",
+            affectedDates: [today, endDate],
+          }),
+        },
       });
       return {
         output:
@@ -208,7 +242,17 @@ async function handleEaseOrPause(userId: string, args: unknown): Promise<ToolRes
       tier: 2,
       status: "proposed",
       reason,
-      params: { action, startDate, endDate, reason, reasonKind },
+      params: {
+        action,
+        startDate,
+        endDate,
+        reason,
+        reasonKind,
+        policy: await policyForTool(userId, "ease_or_pause_plan", {
+          reason: reasonKind,
+          affectedDates: [startDate, endDate],
+        }),
+      },
     });
     const verb = action === "pause" ? "pause running" : "ease the sessions to easy/recovery only";
     const framing =
@@ -299,6 +343,19 @@ async function handleSetupTraining(userId: string, args: unknown): Promise<ToolR
         output: `Couldn't set up training yet (${result.error}) — ask the runner for that missing detail and call set_up_training again. Do NOT claim it's done.`,
       };
     }
+    await recordCoachAction(userId, {
+      tool: "set_up_training",
+      tier: 1,
+      status: "applied",
+      reason: "Training setup from coach chat.",
+      params: {
+        input,
+        policy: await policyForTool(userId, "set_up_training", {
+          reason: "training_setup",
+          affectedDates: raceDate ? [raceDate] : [],
+        }),
+      },
+    });
     return {
       output:
         "Training is set up and the plan is generating now. Warmly confirm to the runner that you've built their plan and it'll appear on their dashboard in a minute or two, and that you'll keep adapting it as they run. Briefly recap the goal you set up so they can correct anything.",
@@ -353,6 +410,21 @@ async function handleManageRaces(userId: string, args: unknown): Promise<ToolRes
       };
       const { anchorChanged } = await createRace(userId, input);
       await regenIfAnchorChanged(userId, anchorChanged);
+      await recordCoachAction(userId, {
+        tool: "manage_races",
+        tier: 1,
+        status: "applied",
+        reason: `add ${priority} race`,
+        params: {
+          action: "add",
+          anchorChanged,
+          raceDate,
+          policy: await policyForTool(userId, "manage_races", {
+            reason: anchorChanged ? "anchor_changed" : "calendar_only",
+            affectedDates: [raceDate],
+          }),
+        },
+      });
       return {
         output: anchorChanged
           ? "Added it as their goal race and rebuilt the plan around it — tell them the plan is regenerating and recap the goal."
@@ -368,6 +440,20 @@ async function handleManageRaces(userId: string, args: unknown): Promise<ToolRes
     if (action === "remove") {
       const anchorChanged = await deleteRace(raceId, userId);
       await regenIfAnchorChanged(userId, anchorChanged);
+      await recordCoachAction(userId, {
+        tool: "manage_races",
+        tier: 1,
+        status: "applied",
+        reason: "remove race",
+        params: {
+          action: "remove",
+          raceId,
+          anchorChanged,
+          policy: await policyForTool(userId, "manage_races", {
+            reason: anchorChanged ? "anchor_changed" : "calendar_only",
+          }),
+        },
+      });
       return {
         output: anchorChanged
           ? "Removed it. It was the goal race, so the plan is rebuilding around their next race (or general fitness) — let them know."
@@ -385,6 +471,22 @@ async function handleManageRaces(userId: string, args: unknown): Promise<ToolRes
         return { output: "Couldn't find that race to mark done — ask them to confirm which one." };
       }
       await regenIfAnchorChanged(userId, anchorChanged);
+      await recordCoachAction(userId, {
+        tool: "manage_races",
+        tier: 1,
+        status: "applied",
+        reason: `${status} race`,
+        params: {
+          action: "complete",
+          raceId,
+          status,
+          anchorChanged,
+          policy: await policyForTool(userId, "manage_races", {
+            reason: anchorChanged ? "anchor_changed" : "calendar_only",
+            affectedDates: [race.raceDate],
+          }),
+        },
+      });
       return {
         output:
           status === "completed"
@@ -420,6 +522,21 @@ async function handleManageRaces(userId: string, args: unknown): Promise<ToolRes
         return { output: "Couldn't update that race — ask them to confirm which one." };
       }
       await regenIfAnchorChanged(userId, anchorChanged);
+      await recordCoachAction(userId, {
+        tool: "manage_races",
+        tier: 1,
+        status: "applied",
+        reason: "update race",
+        params: {
+          action: "update",
+          raceId,
+          anchorChanged,
+          policy: await policyForTool(userId, "manage_races", {
+            reason: anchorChanged ? "anchor_changed" : "calendar_only",
+            affectedDates: [race.raceDate],
+          }),
+        },
+      });
       return {
         output: anchorChanged
           ? "Updated the race — it changed their goal, so the plan is rebuilding. Recap what changed."
@@ -491,6 +608,19 @@ async function handleUpdateTraining(userId: string, args: unknown): Promise<Tool
     } catch {
       // no request scope / in-flight — regenerates on next dashboard load.
     }
+    await recordCoachAction(userId, {
+      tool: "update_training",
+      tier: 1,
+      status: "applied",
+      reason: "Updated training preferences from coach chat.",
+      params: {
+        partial,
+        start: startChoice,
+        policy: await policyForTool(userId, "update_training", {
+          reason: "regenerate_plan",
+        }),
+      },
+    });
     return {
       output:
         "Updated their training and started rebuilding the plan around the change. Recap exactly what you changed and tell them the plan is regenerating.",
@@ -533,6 +663,19 @@ async function handleLogRun(userId: string, args: unknown): Promise<ToolResult> 
     if (result === null) {
       return { output: "Couldn't log that run; ask the runner to confirm the day." };
     }
+    await recordCoachAction(userId, {
+      tool: "log_run",
+      tier: 1,
+      status: "applied",
+      reason: "Manual run logged from coach chat.",
+      params: {
+        date,
+        policy: await policyForTool(userId, "log_run", {
+          reason: "manual_log",
+          affectedDates: [date],
+        }),
+      },
+    });
     return {
       output:
         "Logged the run against their session and marked it done. React like a coach to what they actually ran — pace/effort vs what was prescribed, terrain, how it felt — using the numbers they gave. Don't just say 'logged'.",
@@ -571,7 +714,15 @@ async function handleReschedule(userId: string, args: unknown): Promise<ToolResu
       tier: 1,
       status: "applied",
       reason: `${mode} ${fromDate} ↔ ${toDate}`,
-      params: { mode, fromDate, toDate },
+      params: {
+        mode,
+        fromDate,
+        toDate,
+        policy: await policyForTool(userId, "reschedule_workout", {
+          reason: mode,
+          affectedDates: [fromDate, toDate],
+        }),
+      },
       beforeSnapshot,
     });
     return {
@@ -603,6 +754,20 @@ async function handleSetNotifications(userId: string, args: unknown): Promise<To
           "Ask the runner what they'd like — coach emails on or off, and how often you check in (weekly, every two weeks, or never).",
       };
     }
+    await recordCoachAction(userId, {
+      tool: "set_notifications",
+      tier: 1,
+      status: "applied",
+      reason: "Updated notification preferences from coach chat.",
+      params: {
+        emailNotifications: typeof a.email_notifications === "boolean" ? a.email_notifications : null,
+        checkInFrequency:
+          freq === "weekly" || freq === "biweekly" || freq === "off" ? freq : null,
+        policy: await policyForTool(userId, "set_notifications", {
+          reason: "notification_preferences",
+        }),
+      },
+    });
     return {
       output:
         "Updated their notification preferences — confirm warmly what you changed, and reassure them their coach messages always stay in the app; this only controls the email nudges and how often you reach out unprompted.",

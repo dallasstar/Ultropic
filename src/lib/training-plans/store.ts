@@ -52,6 +52,9 @@ export type StoredTrainingPlan = {
   openaiResponseId: string | null;
   vectorStoreId: string | null;
   structuredStartDate: string | null;
+  methodologyKey: string | null;
+  bookScheduleKey: string | null;
+  volumeRuleVersion: string | null;
   status: TrainingPlanStatus;
   pushError: string | null;
   generationError: string | null;
@@ -98,6 +101,9 @@ type TrainingPlanRow = {
   openai_response_id: string | null;
   vector_store_id: string | null;
   structured_start_date: string | Date | null;
+  methodology_key: string | null;
+  book_schedule_key: string | null;
+  volume_rule_version: string | null;
   status: TrainingPlanStatus;
   push_error: string | null;
   generation_error: string | null;
@@ -106,7 +112,7 @@ type TrainingPlanRow = {
   updated_at: Date;
 };
 
-const PLAN_COLUMNS = `id, user_id, openai_response_id, vector_store_id, structured_start_date, status, push_error, generation_error, requested_at, created_at, updated_at`;
+const PLAN_COLUMNS = `id, user_id, openai_response_id, vector_store_id, structured_start_date, methodology_key, book_schedule_key, volume_rule_version, status, push_error, generation_error, requested_at, created_at, updated_at`;
 
 type TrainingPlanWorkoutRow = {
   id: string;
@@ -153,6 +159,9 @@ function mapPlan(row: TrainingPlanRow): StoredTrainingPlan {
       row.structured_start_date instanceof Date
         ? row.structured_start_date.toISOString().slice(0, 10)
         : row.structured_start_date,
+    methodologyKey: row.methodology_key,
+    bookScheduleKey: row.book_schedule_key,
+    volumeRuleVersion: row.volume_rule_version,
     status: row.status,
     pushError: row.push_error,
     generationError: row.generation_error,

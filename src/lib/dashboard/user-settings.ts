@@ -148,6 +148,14 @@ function numOrNull(value: string | null): number | null {
   return Number.isFinite(n) ? n : null;
 }
 
+function distanceToKm(
+  distance: number | null,
+  unit: "km" | "mi" | string | null,
+): number | null {
+  if (distance == null || !(distance > 0)) return null;
+  return unit === "mi" ? distance * 1.609344 : distance;
+}
+
 function mapUserProfile(row: UserProfileRow): UserProfile {
   return {
     userId: row.user_id,
@@ -347,10 +355,12 @@ export async function recomputeAnchor(userId: string): Promise<boolean> {
     target_surface: string | null;
     target_race_time_minutes: number | null;
     race_ambition: string | null;
+    priority_race_distance_km: string | null;
   }>(
     `SELECT anchor_race_id, goal_type, race_date, target_distance,
             target_distance_unit, target_elevation_gain, target_elevation_unit,
-            target_surface, target_race_time_minutes, race_ambition
+            target_surface, target_race_time_minutes, race_ambition,
+            priority_race_distance_km
      FROM training_configurations WHERE user_id = $1`,
     [userId],
   );
@@ -382,6 +392,8 @@ export async function recomputeAnchor(userId: string): Promise<boolean> {
       curDate !== anchor.raceDate ||
       numOrNull(cur.target_distance) !== anchor.distance ||
       cur.target_distance_unit !== anchor.distanceUnit ||
+      numOrNull(cur.priority_race_distance_km) !==
+        distanceToKm(anchor.distance, anchor.distanceUnit) ||
       numOrNull(cur.target_elevation_gain) !== anchor.elevationGain ||
       cur.target_elevation_unit !== anchor.elevationUnit ||
       cur.target_surface !== anchor.targetSurface ||
@@ -395,11 +407,12 @@ export async function recomputeAnchor(userId: string): Promise<boolean> {
            race_date = $3,
            target_distance = $4,
            target_distance_unit = $5,
-           target_elevation_gain = $6,
-           target_elevation_unit = $7,
-           target_surface = $8,
-           target_race_time_minutes = $9,
-           race_ambition = $10,
+           priority_race_distance_km = $6,
+           target_elevation_gain = $7,
+           target_elevation_unit = $8,
+           target_surface = $9,
+           target_race_time_minutes = $10,
+           race_ambition = $11,
            updated_at = NOW()
          WHERE user_id = $1`,
         [
@@ -408,6 +421,7 @@ export async function recomputeAnchor(userId: string): Promise<boolean> {
           anchor.raceDate,
           anchor.distance,
           anchor.distanceUnit,
+          distanceToKm(anchor.distance, anchor.distanceUnit),
           anchor.elevationGain,
           anchor.elevationUnit,
           anchor.targetSurface,
@@ -826,6 +840,10 @@ export async function upsertTrainingConfiguration(
     raceDate: string | null;
   },
 ) {
+  const priorityDistanceKm = distanceToKm(
+    values.targetDistance,
+    values.targetDistanceUnit,
+  );
   const result = await pool.query<TrainingConfigurationRow>(
     `INSERT INTO training_configurations (
        user_id,
@@ -837,8 +855,9 @@ export async function upsertTrainingConfiguration(
        target_race_time_minutes,
        target_surface,
        race_ambition,
-       race_date
-     ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+       race_date,
+       priority_race_distance_km
+     ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
      ON CONFLICT (user_id) DO UPDATE SET
        goals_description = EXCLUDED.goals_description,
        target_distance = EXCLUDED.target_distance,
@@ -849,6 +868,7 @@ export async function upsertTrainingConfiguration(
        target_surface = EXCLUDED.target_surface,
        race_ambition = EXCLUDED.race_ambition,
        race_date = EXCLUDED.race_date,
+       priority_race_distance_km = EXCLUDED.priority_race_distance_km,
        updated_at = NOW()
      RETURNING
        user_id,
@@ -884,10 +904,73 @@ export async function upsertTrainingConfiguration(
       values.targetSurface,
       values.raceAmbition,
       values.raceDate,
+      priorityDistanceKm,
     ],
   );
 
-  return mapTrainingConfiguration(result.rows[0]);
+  const training = mapTrainingConfiguration(result.rows[0]);
+  await syncAnchorRaceFromTrainingConfiguration(userId, training);
+  return (await getTrainingConfigurationByUserId(userId)) ?? training;
+}
+
+async function syncAnchorRaceFromTrainingConfiguration(
+  userId: string,
+  training: TrainingConfiguration,
+): Promise<void> {
+  if (
+    !training.raceDate ||
+    training.targetDistance == null ||
+    !(training.targetDistance > 0) ||
+    !training.targetDistanceUnit
+  ) {
+    return;
+  }
+
+  if (training.anchorRaceId) {
+    await pool.query(
+      `UPDATE races SET
+         race_date = $3,
+         priority = 'A',
+         distance = $4,
+         distance_unit = $5,
+         elevation_gain = $6,
+         elevation_unit = $7,
+         target_surface = $8,
+         target_time_minutes = $9,
+         ambition = $10,
+         status = 'planned',
+         updated_at = NOW()
+       WHERE race_id = $1 AND user_id = $2`,
+      [
+        training.anchorRaceId,
+        userId,
+        training.raceDate,
+        training.targetDistance,
+        training.targetDistanceUnit,
+        training.targetElevationGain,
+        training.targetElevationUnit,
+        training.targetSurface,
+        training.targetRaceTimeMinutes,
+        training.raceAmbition,
+      ],
+    );
+    await recomputeAnchor(userId);
+    return;
+  }
+
+  await upsertSurveyRace(userId, {
+    raceDate: training.raceDate,
+    distanceKm: distanceToKm(training.targetDistance, training.targetDistanceUnit),
+    elevationGainM:
+      training.targetElevationGain == null
+        ? null
+        : training.targetElevationUnit === "ft"
+          ? training.targetElevationGain * 0.3048
+          : training.targetElevationGain,
+    targetSurface: training.targetSurface,
+    targetTimeMinutes: training.targetRaceTimeMinutes,
+    ambition: training.raceAmbition,
+  });
 }
 
 export function isUserProfileComplete(profile: {
@@ -1222,12 +1305,24 @@ export async function updateTrainingPreferences(
        target_elevation_unit =
          CASE WHEN $5 IS NOT NULL THEN 'm' ELSE target_elevation_unit END,
        target_race_time_minutes = COALESCE($6, target_race_time_minutes),
-       priority_race_distance_km = COALESCE($7, priority_race_distance_km),
-       reported_weekly_volume_km = COALESCE($8, reported_weekly_volume_km),
+       target_distance =
+         CASE
+           WHEN $7::numeric IS NOT NULL AND (goal_type = 'race' OR race_date IS NOT NULL)
+             THEN $7::numeric
+           ELSE target_distance
+         END,
+       target_distance_unit =
+         CASE
+           WHEN $7::numeric IS NOT NULL AND (goal_type = 'race' OR race_date IS NOT NULL)
+             THEN 'km'
+           ELSE target_distance_unit
+         END,
+       priority_race_distance_km = COALESCE($7::numeric, priority_race_distance_km),
+       reported_weekly_volume_km = COALESCE($8::numeric, reported_weekly_volume_km),
        reported_weekly_volume_km_source =
-         CASE WHEN $8 IS NOT NULL THEN 'self_reported' ELSE reported_weekly_volume_km_source END,
+         CASE WHEN $8::numeric IS NOT NULL THEN 'self_reported' ELSE reported_weekly_volume_km_source END,
        reported_weekly_volume_km_captured_at =
-         CASE WHEN $8 IS NOT NULL THEN NOW() ELSE reported_weekly_volume_km_captured_at END,
+         CASE WHEN $8::numeric IS NOT NULL THEN NOW() ELSE reported_weekly_volume_km_captured_at END,
        updated_at = NOW()
      WHERE user_id = $1`,
     [
@@ -1241,7 +1336,12 @@ export async function updateTrainingPreferences(
       p.weeklyVolumeKm ?? null,
     ],
   );
-  return (r.rowCount ?? 0) > 0;
+  if ((r.rowCount ?? 0) === 0) return false;
+  const training = await getTrainingConfigurationByUserId(userId);
+  if (training) {
+    await syncAnchorRaceFromTrainingConfiguration(userId, training);
+  }
+  return true;
 }
 
 /**
