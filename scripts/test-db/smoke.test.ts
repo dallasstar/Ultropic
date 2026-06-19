@@ -910,6 +910,209 @@ test("applyVolumeRamp — methodology taper length changes the ramp", async () =
   assert.ok((r2[n - 1].targetKm ?? 0) < peak2 * 0.6, "race week is well below peak");
 });
 
+test("safe-start volume ramp — personal best begins at current weekly volume", async () => {
+  const { selectVolumeBackbone } = await import("@/lib/training-plans/book-backbone");
+  const { applyVolumeRamp } = await import("@/lib/training-plans/generate-macro");
+  const base = "2026-01-05";
+  const weeks = Array.from({ length: 16 }, (_, i) => ({
+    weekNumber: i + 1,
+    startDate: addUTC(base, i * 7),
+    phase: "build",
+    targetKm: null,
+    longRunKm: null,
+    targetElevationGainM: null,
+    focus: null,
+    coachNote: null,
+  }));
+  const half = {
+    raceDate: "2026-05-01",
+    targetDistance: 21.1,
+    targetDistanceUnit: "km",
+    targetSurface: "pavement",
+    priorityRaceDistanceKm: 21.1,
+    raceAmbition: "personal_best",
+  } as never;
+
+  const backbone = selectVolumeBackbone(half, 50, weeks.length, 2);
+  assert.equal(backbone?.scheduleKey, "frr-half-31-47");
+  assert.equal(backbone?.volumeRuleVersion, "book-backbone-v2-safe-start");
+
+  const ramped = applyVolumeRamp(weeks as never, half, 50, 2, backbone);
+  assert.equal(ramped[0].targetKm, 50, "week 1 is the current base, not a PB bump");
+  assert.ok((ramped[1].targetKm ?? 0) <= 55, "week 2 is at most one safe ramp step");
+  assert.ok(
+    Math.max(...ramped.map((w) => w.targetKm ?? 0)) > 50,
+    "ambition still affects the later build",
+  );
+});
+
+test("safe-start volume ramp — partial first week prorates from current base", async () => {
+  const { selectVolumeBackbone } = await import("@/lib/training-plans/book-backbone");
+  const { applyVolumeRamp, proratePartialStartWeek } = await import(
+    "@/lib/training-plans/generate-macro"
+  );
+  const base = "2026-06-15";
+  const weeks = Array.from({ length: 16 }, (_, i) => ({
+    weekNumber: i + 1,
+    startDate: addUTC(base, i * 7),
+    phase: "build",
+    targetKm: null,
+    longRunKm: null,
+    targetElevationGainM: null,
+    focus: null,
+    coachNote: null,
+  }));
+  const half = {
+    raceDate: "2026-10-01",
+    targetDistance: 21.1,
+    targetDistanceUnit: "km",
+    targetSurface: "pavement",
+    priorityRaceDistanceKm: 21.1,
+    raceAmbition: "personal_best",
+  } as never;
+  const backbone = selectVolumeBackbone(half, 50, weeks.length, 2);
+  const ramped = applyVolumeRamp(weeks as never, half, 50, 2, backbone);
+  const prorated = proratePartialStartWeek(ramped, "2026-06-18");
+
+  assert.equal(prorated[0].targetKm, 29, "Thu-Sun is 4/7 of the 50 km base");
+  assert.ok(
+    (prorated[1].targetKm ?? 0) <= 55,
+    "the first full week after a partial start is at most one ramp step",
+  );
+});
+
+test("safe-start volume ramp — PB can bridge only with enough runway", async () => {
+  const { selectVolumeBackbone } = await import("@/lib/training-plans/book-backbone");
+  const { applyVolumeRamp } = await import("@/lib/training-plans/generate-macro");
+  const half = {
+    raceDate: "2026-10-01",
+    targetDistance: 21.1,
+    targetDistanceUnit: "km",
+    targetSurface: "pavement",
+    priorityRaceDistanceKm: 21.1,
+    raceAmbition: "personal_best",
+  } as never;
+
+  const shortRunway = selectVolumeBackbone(half, 50, 16, 2);
+  assert.equal(
+    shortRunway?.scheduleKey,
+    "frr-half-31-47",
+    "short runway stays in the ready tier",
+  );
+
+  const base = "2026-01-05";
+  const longWeeks = Array.from({ length: 24 }, (_, i) => ({
+    weekNumber: i + 1,
+    startDate: addUTC(base, i * 7),
+    phase: "build",
+    targetKm: null,
+    longRunKm: null,
+    targetElevationGainM: null,
+    focus: null,
+    coachNote: null,
+  }));
+  const longRunway = selectVolumeBackbone(half, 50, longWeeks.length, 2);
+  assert.equal(longRunway?.scheduleKey, "frr-half-46-63");
+  assert.equal(longRunway?.baseBuildRequired, true);
+
+  const ramped = applyVolumeRamp(longWeeks as never, half, 50, 2, longRunway);
+  assert.equal(ramped[0].targetKm, 50, "bridging still starts at current base");
+  assert.ok(
+    Math.max(...ramped.map((w) => w.targetKm ?? 0)) > 76,
+    "the higher PB envelope is reached later via progression",
+  );
+});
+
+test("safe-start volume ramp — unknown current volume uses book entry fallback", async () => {
+  const { selectVolumeBackbone } = await import("@/lib/training-plans/book-backbone");
+  const { applyVolumeRamp } = await import("@/lib/training-plans/generate-macro");
+  const base = "2026-01-05";
+  const weeks = Array.from({ length: 16 }, (_, i) => ({
+    weekNumber: i + 1,
+    startDate: addUTC(base, i * 7),
+    phase: "build",
+    targetKm: null,
+    longRunKm: null,
+    targetElevationGainM: null,
+    focus: null,
+    coachNote: null,
+  }));
+  const half = {
+    raceDate: "2026-05-01",
+    targetDistance: 21.1,
+    targetDistanceUnit: "km",
+    targetSurface: "pavement",
+    priorityRaceDistanceKm: 21.1,
+    raceAmbition: "personal_best",
+  } as never;
+
+  const backbone = selectVolumeBackbone(half, null, weeks.length, 2);
+  const ramped = applyVolumeRamp(weeks as never, half, null, 2, backbone);
+  assert.equal(ramped[0].targetKm, backbone?.prerequisiteKm);
+});
+
+test("safe-start volume ramp — recent long run caps first long run", async () => {
+  const { selectVolumeBackbone } = await import("@/lib/training-plans/book-backbone");
+  const { applyVolumeRamp } = await import("@/lib/training-plans/generate-macro");
+  const base = "2026-01-05";
+  const weeks = Array.from({ length: 16 }, (_, i) => ({
+    weekNumber: i + 1,
+    startDate: addUTC(base, i * 7),
+    phase: "build",
+    targetKm: null,
+    longRunKm: null,
+    targetElevationGainM: null,
+    focus: null,
+    coachNote: null,
+  }));
+  const half = {
+    raceDate: "2026-05-01",
+    targetDistance: 21.1,
+    targetDistanceUnit: "km",
+    targetSurface: "pavement",
+    priorityRaceDistanceKm: 21.1,
+    raceAmbition: "personal_best",
+  } as never;
+
+  const backbone = selectVolumeBackbone(half, 50, weeks.length, 2);
+  const ramped = applyVolumeRamp(weeks as never, half, 50, 2, backbone, 10);
+  assert.equal(ramped[0].targetKm, 50);
+  assert.ok((ramped[0].longRunKm ?? 0) <= 11, "week 1 long run respects recent long-run readiness");
+});
+
+test("safe-start volume ramp — recovery dips do not reset the build high-watermark", async () => {
+  const { selectVolumeBackbone } = await import("@/lib/training-plans/book-backbone");
+  const { applyVolumeRamp } = await import("@/lib/training-plans/generate-macro");
+  const base = "2026-01-05";
+  const weeks = Array.from({ length: 12 }, (_, i) => ({
+    weekNumber: i + 1,
+    startDate: addUTC(base, i * 7),
+    phase: i === 2 ? "recovery" : "build",
+    targetKm: null,
+    longRunKm: null,
+    targetElevationGainM: null,
+    focus: null,
+    coachNote: null,
+  }));
+  const half = {
+    raceDate: "2026-05-01",
+    targetDistance: 21.1,
+    targetDistanceUnit: "km",
+    targetSurface: "pavement",
+    priorityRaceDistanceKm: 21.1,
+    raceAmbition: "personal_best",
+  } as never;
+
+  const backbone = selectVolumeBackbone(half, 50, weeks.length, 2);
+  const ramped = applyVolumeRamp(weeks as never, half, 50, 2, backbone);
+  assert.equal(ramped[0].targetKm, 50);
+  assert.ok((ramped[2].targetKm ?? 0) < (ramped[1].targetKm ?? 0), "labelled recovery dips");
+  assert.ok(
+    (ramped[3].targetKm ?? 0) <= Math.round(50 * Math.pow(1.1, 3)),
+    "the post-recovery return stays inside the original safe build curve",
+  );
+});
+
 test("book backbone — trail half uses FRR half tier, not marathon mileage", async () => {
   const { selectVolumeBackbone } = await import("@/lib/training-plans/book-backbone");
   const { applyVolumeRamp } = await import("@/lib/training-plans/generate-macro");

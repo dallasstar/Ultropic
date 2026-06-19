@@ -4,7 +4,7 @@ import { methodologyFromTraining } from "@/lib/training-plans/methodology";
 const KM_PER_MI = 1.609344;
 const MIN_BASE_BRIDGE_WEEKS = 8;
 
-export const VOLUME_RULE_VERSION = "book-backbone-v1";
+export const VOLUME_RULE_VERSION = "book-backbone-v2-safe-start";
 
 type RaceAmbition = "finish" | "finish_strong" | "personal_best";
 
@@ -157,7 +157,8 @@ function canBridgeTo(profile: ScheduleProfile, currentKm: number | null, totalWe
   if (currentKm == null) return false;
   const baseWeeks = Math.max(0, totalWeeks - profile.durationWeeks);
   if (baseWeeks < MIN_BASE_BRIDGE_WEEKS) return false;
-  return currentKm * Math.pow(1.1, baseWeeks) >= profile.prerequisiteKm;
+  const requiredEntryKm = Math.max(profile.prerequisiteKm, profile.startKm);
+  return currentKm * Math.pow(1.1, baseWeeks) >= requiredEntryKm;
 }
 
 function selectProfile(

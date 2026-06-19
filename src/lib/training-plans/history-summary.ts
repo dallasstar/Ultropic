@@ -260,6 +260,26 @@ export async function getRecentWeeklyVolumeKm(
 }
 
 /**
+ * Longest recent run in km. Used only as a readiness guard for the first macro
+ * long run when real activity history exists.
+ */
+export async function getRecentLongRunKm(
+  userId: string,
+): Promise<number | null> {
+  const result = await pool.query<{ longest_m: string | null }>(
+    `SELECT MAX(distance_m) AS longest_m
+     FROM intervals_activities
+     WHERE user_id = $1
+       AND start_date >= CURRENT_DATE - $2::int
+       AND distance_m IS NOT NULL`,
+    [userId, HISTORY_DAYS],
+  );
+  const longestM = num(result.rows[0]?.longest_m ?? null);
+  if (longestM == null || longestM <= 0) return null;
+  return longestM / 1000;
+}
+
+/**
  * Recent weekly time on feet in minutes. Trailing 28 days ÷ 4, matching the
  * distance baseline used by the deterministic volume ramp.
  */
