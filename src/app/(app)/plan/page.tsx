@@ -54,6 +54,10 @@ export default async function PlanPage() {
   const displayMode = displayModeFor(training);
   const timeFirst = displayMode === "time_vert_first";
   const basisItems = trainingBasisItems(training, weeks, displayMode);
+  const phaseStrategyMode =
+    typeof plan?.plan.phaseStrategyAudit?.mode === "string"
+      ? plan.plan.phaseStrategyAudit.mode
+      : null;
   const upcomingRaces = races
     .filter((r) => r.status === "planned" && r.raceDate >= today)
     .sort((a, b) => a.raceDate.localeCompare(b.raceDate));
@@ -123,6 +127,12 @@ export default async function PlanPage() {
           const isPast = end < today;
           const isRace = isRacePlan && w.weekNumber === total;
           const volumePurpose = phaseVolumePurpose(w);
+          const hideFoundationPhase =
+            !isRacePlan &&
+            phaseStrategyMode === "conservative_progression" &&
+            w.trainingPhaseKey === "base_foundation";
+          const phaseTitle = hideFoundationPhase ? null : w.trainingPhaseTitle;
+          const publicVolumePurpose = hideFoundationPhase ? null : volumePurpose;
           return (
             <li
               className={`week ${isCurrent ? "current" : ""} ${isPast ? "past" : ""}`}
@@ -138,9 +148,9 @@ export default async function PlanPage() {
               </div>
               <div className="wk-body">
                 <div className="wk-top">
-                  {w.trainingPhaseTitle ? (
+                  {phaseTitle ? (
                     <span className={`phase-pill ${w.phase || "build"}`}>
-                      {w.trainingPhaseTitle}
+                      {phaseTitle}
                     </span>
                   ) : w.phase ? (
                     <span className={`phase-pill ${w.phase}`}>{w.phase}</span>
@@ -171,15 +181,15 @@ export default async function PlanPage() {
                     ) : null}
                   </span>
                 </div>
-                {w.trainingPhaseTitle && w.trainingPhaseWeek && w.trainingPhaseWeeks ? (
+                {phaseTitle && w.trainingPhaseWeek && w.trainingPhaseWeeks ? (
                   <div className="wk-phase-meta">
                     Week {w.trainingPhaseWeek} of {w.trainingPhaseWeeks} in{" "}
-                    {w.trainingPhaseTitle.toLowerCase()}
+                    {phaseTitle.toLowerCase()}
                   </div>
                 ) : null}
                 {w.focus ? <div className="wk-focus">{w.focus}</div> : null}
-                {volumePurpose ? (
-                  <div className="wk-phase-purpose">{volumePurpose}</div>
+                {publicVolumePurpose ? (
+                  <div className="wk-phase-purpose">{publicVolumePurpose}</div>
                 ) : null}
                 {w.coachNote ? <div className="wk-note">{w.coachNote}</div> : null}
               </div>

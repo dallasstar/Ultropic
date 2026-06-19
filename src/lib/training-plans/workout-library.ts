@@ -165,6 +165,21 @@ export function pickWeekSessions(params: {
         : trailOverlay >= 0.65
           ? ["effortClimb", "downhillReps"]
           : ["effortClimb", "hillReps"];
+  } else if (trainingPhaseKey === "terrain_specific") {
+    quality =
+      trailOverlay >= 0.65
+        ? ["effortClimb", "downhillReps"]
+        : ["effortClimb", "hillReps"];
+  } else if (trainingPhaseKey === "sharpening") {
+    quality =
+      surfaceMode === "road"
+        ? ["vo2max", "strides"]
+        : ["hillReps", "strides"];
+  } else if (trainingPhaseKey === "performance_base") {
+    quality =
+      surfaceMode === "road"
+        ? ["ltTempo", "strides"]
+        : ["effortClimb", "strides"];
   } else if (trainingPhaseKey === "marathon_specific") {
     quality = ["ltTempo"];
   } else if (bookKey === "koop") {

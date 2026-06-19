@@ -1106,6 +1106,145 @@ test("phase strategy — ultra PB gets blocks; constrained/finish remains conser
   assert.equal(constrained.strategy.mode, "conservative_progression");
 });
 
+test("phase strategy — no-race 5K PB gets a rolling performance build", async () => {
+  const { selectVolumeBackbone } = await import("@/lib/training-plans/book-backbone");
+  const { applyVolumeRamp } = await import("@/lib/training-plans/generate-macro");
+  const { methodologyFromTraining } = await import("@/lib/training-plans/methodology");
+  const { applyPhaseStrategy, phaseAllowsMultipleQuality } = await import(
+    "@/lib/training-plans/phase-backbone"
+  );
+  const base = "2026-01-05";
+  const weeks = Array.from({ length: 16 }, (_, i) => ({
+    weekNumber: i + 1,
+    startDate: addUTC(base, i * 7),
+    phase: i > 0 && i % 4 === 3 ? "recovery" : "build",
+    targetKm: null,
+    longRunKm: null,
+    targetElevationGainM: null,
+    focus: null,
+    coachNote: null,
+  }));
+  const noRace5k = {
+    goalType: "general",
+    raceDate: null,
+    priorityRaceDistanceKm: 5,
+    targetSurface: "pavement",
+    raceAmbition: "personal_best",
+    availableDays: ["Mon", "Tue", "Wed", "Thu", "Sat"],
+  } as never;
+  const backbone = selectVolumeBackbone(noRace5k, 45, weeks.length, 2);
+  const ramped = applyVolumeRamp(weeks as never, noRace5k, 45, 2, backbone);
+  const phased = applyPhaseStrategy({
+    weeks: ramped,
+    training: noRace5k,
+    methodology: methodologyFromTraining(noRace5k),
+    volumeBackbone: backbone,
+    currentWeeklyKm: 45,
+    availabilityStatus: "feasible",
+  });
+  const keys = phased.weeks.map((w) => w.trainingPhaseKey);
+  assert.equal(phased.strategy.mode, "rolling_performance");
+  assert.ok(keys.includes("speed_economy"));
+  assert.ok(keys.includes("tempo_durability"));
+  assert.ok(keys.includes("steady_endurance"));
+  assert.ok(keys.includes("sharpening"));
+  assert.ok(!keys.includes("taper"), "no-date PB builds do not taper");
+  assert.ok(!keys.includes("base_foundation"), "no-date PB is not foundation-only");
+  assert.equal(
+    phaseAllowsMultipleQuality({
+      strategyMode: phased.strategy.mode,
+      trainingPhaseKey: "speed_economy",
+      raceAmbition: "personal_best",
+      availableDays: 5,
+    }),
+    true,
+    "rolling PB can use a second quality touch when the existing gates pass",
+  );
+});
+
+test("phase strategy — dated 5K PB still uses race periodization and taper", async () => {
+  const { selectVolumeBackbone } = await import("@/lib/training-plans/book-backbone");
+  const { applyVolumeRamp } = await import("@/lib/training-plans/generate-macro");
+  const { methodologyFromTraining } = await import("@/lib/training-plans/methodology");
+  const { applyPhaseStrategy } = await import("@/lib/training-plans/phase-backbone");
+  const base = "2026-01-05";
+  const weeks = Array.from({ length: 12 }, (_, i) => ({
+    weekNumber: i + 1,
+    startDate: addUTC(base, i * 7),
+    phase: i >= 10 ? "taper" : i > 0 && i % 4 === 3 ? "recovery" : "build",
+    targetKm: null,
+    longRunKm: null,
+    targetElevationGainM: null,
+    focus: null,
+    coachNote: null,
+  }));
+  const dated5k = {
+    goalType: "race",
+    raceDate: "2026-03-28",
+    targetDistance: 5,
+    targetDistanceUnit: "km",
+    priorityRaceDistanceKm: 5,
+    targetSurface: "pavement",
+    raceAmbition: "personal_best",
+    availableDays: ["Mon", "Tue", "Wed", "Thu", "Sat"],
+  } as never;
+  const backbone = selectVolumeBackbone(dated5k, 45, weeks.length, 2);
+  const ramped = applyVolumeRamp(weeks as never, dated5k, 45, 2, backbone);
+  const phased = applyPhaseStrategy({
+    weeks: ramped,
+    training: dated5k,
+    methodology: methodologyFromTraining(dated5k),
+    volumeBackbone: backbone,
+    currentWeeklyKm: 45,
+    availabilityStatus: "feasible",
+  });
+  const keys = phased.weeks.map((w) => w.trainingPhaseKey);
+  assert.equal(phased.strategy.mode, "performance_periodized");
+  assert.ok(keys.includes("taper"));
+});
+
+test("phase strategy — no-race PB with low availability falls back to performance base", async () => {
+  const { selectVolumeBackbone } = await import("@/lib/training-plans/book-backbone");
+  const { applyVolumeRamp } = await import("@/lib/training-plans/generate-macro");
+  const { methodologyFromTraining } = await import("@/lib/training-plans/methodology");
+  const { applyPhaseStrategy } = await import("@/lib/training-plans/phase-backbone");
+  const base = "2026-01-05";
+  const weeks = Array.from({ length: 16 }, (_, i) => ({
+    weekNumber: i + 1,
+    startDate: addUTC(base, i * 7),
+    phase: i > 0 && i % 4 === 3 ? "recovery" : "build",
+    targetKm: null,
+    longRunKm: null,
+    targetElevationGainM: null,
+    focus: null,
+    coachNote: null,
+  }));
+  const lowAvailability = {
+    goalType: "general",
+    raceDate: null,
+    priorityRaceDistanceKm: 5,
+    targetSurface: "pavement",
+    raceAmbition: "personal_best",
+    availableDays: ["Mon", "Wed", "Sat"],
+  } as never;
+  const backbone = selectVolumeBackbone(lowAvailability, 35, weeks.length, 2);
+  const ramped = applyVolumeRamp(weeks as never, lowAvailability, 35, 2, backbone);
+  const phased = applyPhaseStrategy({
+    weeks: ramped,
+    training: lowAvailability,
+    methodology: methodologyFromTraining(lowAvailability),
+    volumeBackbone: backbone,
+    currentWeeklyKm: 35,
+    availabilityStatus: "feasible",
+  });
+  assert.equal(phased.strategy.mode, "conservative_progression");
+  assert.ok(
+    phased.weeks.some((w) => w.trainingPhaseKey === "performance_base"),
+    "fallback is framed as performance base rather than generic foundation",
+  );
+  assert.ok(!phased.weeks.some((w) => w.trainingPhaseKey === "speed_economy"));
+});
+
 test("volume sanity — confirmed high base uses highest ready book tier", async () => {
   const { selectVolumeBackbone } = await import("@/lib/training-plans/book-backbone");
   const half = {
@@ -1652,6 +1791,34 @@ test("plan milestone — strategy copy is deterministic and runner-friendly", as
   assert.match(copy, /Early weeks include faster workouts/);
   assert.doesNotMatch(copy, /Strategy: Performance build:/);
   assert.doesNotMatch(copy, /Sharper/);
+});
+
+test("plan milestone — no-race PB copy is a rolling build, not foundation-only", async () => {
+  const { formatMilestoneStrategyLines } = await import("@/lib/coach/plan-milestone");
+  const lines = formatMilestoneStrategyLines(
+    {
+      phaseStrategySummary:
+        "Rolling performance build: speed and economy -> tempo durability -> endurance -> sharpening. This builds distance-specific fitness without a final taper; add a race or time-trial date when you want a specific peak.",
+      phaseStrategyAudit: { mode: "rolling_performance" },
+    },
+    [
+      { trainingPhaseTitle: "Speed and economy" },
+      { trainingPhaseTitle: "Tempo durability" },
+      { trainingPhaseTitle: "Endurance" },
+      { trainingPhaseTitle: "Sharpening" },
+    ] as never,
+    {
+      goalType: "general",
+      raceDate: null,
+      priorityRaceDistanceKm: 5,
+      raceAmbition: "personal_best",
+    } as never,
+  );
+  const copy = lines.join("\n");
+  assert.match(copy, /Training block: Rolling 5K PB build\./);
+  assert.match(copy, /You'll rotate through speed and economy, tempo durability, endurance, then sharpening\./);
+  assert.match(copy, /Because there's no race date, I won't taper you yet/);
+  assert.doesNotMatch(copy, /You'll move through foundation/);
 });
 
 test("time-first macro targets — trail half derives time from FRR km + terrain", async () => {

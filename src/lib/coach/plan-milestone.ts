@@ -1,6 +1,7 @@
 import { addCoachMessage } from "@/lib/coach/store";
 import {
   getTrainingConfigurationByUserId,
+  type TrainingConfiguration,
   getUserTimezone,
 } from "@/lib/dashboard/user-settings";
 import { todayInTimeZone } from "@/lib/time";
@@ -68,12 +69,14 @@ function strategyLabel(
 ): string {
   const mode = auditString(state?.phaseStrategyAudit, "mode");
   if (mode === "performance_periodized") return "Performance build";
+  if (mode === "rolling_performance") return "Rolling performance build";
   if (mode === "conservative_progression") return "Progressive build";
 
   const legacy = state?.phaseStrategySummary?.match(
-    /^\s*(performance build|progressive build)\s*:/i,
+    /^\s*(performance build|rolling performance build|progressive build)\s*:/i,
   )?.[1];
   if (legacy?.toLowerCase() === "performance build") return "Performance build";
+  if (legacy?.toLowerCase() === "rolling performance build") return "Rolling performance build";
   if (legacy?.toLowerCase() === "progressive build") return "Progressive build";
   return "Training build";
 }
@@ -115,6 +118,22 @@ function formatThenList(items: string[]): string | null {
   return `${items.slice(0, -1).join(", ")}, then ${items[items.length - 1]}`;
 }
 
+function goalDistanceLabel(training: TrainingConfiguration | null): string {
+  const km =
+    training?.raceDate && training.targetDistance != null
+      ? training.targetDistanceUnit === "mi"
+        ? training.targetDistance * 1.609344
+        : training.targetDistance
+      : training?.priorityRaceDistanceKm;
+  if (km == null || !Number.isFinite(km) || km <= 0) return "distance";
+  if (Math.abs(km - 5) <= 0.4) return "5K";
+  if (Math.abs(km - 10) <= 0.6) return "10K";
+  if (Math.abs(km - 21.1) <= 1) return "half marathon";
+  if (Math.abs(km - 42.2) <= 1.5) return "marathon";
+  if (km < 42) return `${Math.round(km)}K`;
+  return `${Math.round(km)} km`;
+}
+
 function phasePurpose(goal: string): string {
   const trimmed = goal.trim().replace(/[.!?]$/, "");
   const conversions: Array<[RegExp, string]> = [
@@ -138,17 +157,39 @@ function phasePurpose(goal: string): string {
 export function formatMilestoneStrategyLines(
   state: Pick<PlanRollState, "phaseStrategySummary" | "phaseStrategyAudit"> | null,
   weeks: Pick<PlanWeek, "trainingPhaseTitle">[],
+  training: TrainingConfiguration | null = null,
 ): string[] {
   const weekSequence = phaseSequenceFromWeeks(weeks);
   const sequence = weekSequence.length > 0
     ? weekSequence
     : phaseSequenceFromSummary(state?.phaseStrategySummary);
-  const lines = [`Long-term plan: ${strategyLabel(state)}.`];
+  const mode = auditString(state?.phaseStrategyAudit, "mode");
+  if (mode === "rolling_performance") {
+    const sequenceText = formatThenList(sequence);
+    const lines = [`Training block: Rolling ${goalDistanceLabel(training)} PB build.`];
+    if (sequenceText) {
+      lines.push(`You'll rotate through ${sequenceText}.`);
+    }
+    lines.push(
+      "Because there's no race date, I won't taper you yet; add a race or time-trial date when you want a specific peak.",
+    );
+    return lines;
+  }
+
+  const foundationOnly =
+    sequence.length === 1 && sequence[0] === "foundation";
+  const lines = foundationOnly
+    ? ["Training block: General training build."]
+    : [`Long-term plan: ${strategyLabel(state)}.`];
   const sequenceText = formatThenList(sequence);
-  if (sequenceText) {
+  if (sequenceText && !foundationOnly) {
     lines.push(`You'll move through ${sequenceText}.`);
   }
-  if (sequence.some((label) => label.includes("speed") || label.includes("tempo"))) {
+  if (foundationOnly) {
+    lines.push(
+      "We'll build consistency, aerobic fitness, and controlled workouts without forcing a race peak.",
+    );
+  } else if (sequence.some((label) => label.includes("speed") || label.includes("tempo"))) {
     lines.push(
       "Early weeks include faster workouts, but we won't pile on extra volume at the same time. Later endurance weeks add more time-on-feet and race-specific practice.",
     );
@@ -221,7 +262,7 @@ export async function postPlanMilestone(
   });
 
   if (kind === "generated" && (state?.phaseStrategySummary || state?.phaseStrategyAudit)) {
-    lines.push("", ...formatMilestoneStrategyLines(state, weeks));
+    lines.push("", ...formatMilestoneStrategyLines(state, weeks, training));
   }
 
   const current: PlanWeek | undefined = weeks.find(

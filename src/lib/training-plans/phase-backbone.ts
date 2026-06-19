@@ -9,16 +9,20 @@ export const PHASE_STRATEGY_VERSION = "phase-backbone-v1";
 
 export type TrainingPhaseKey =
   | "base_foundation"
+  | "performance_base"
   | "speed_economy"
   | "tempo_durability"
   | "steady_endurance"
   | "race_specific"
+  | "terrain_specific"
+  | "sharpening"
   | "marathon_specific"
   | "recovery"
   | "taper";
 
 export type PhaseStrategyMode =
   | "conservative_progression"
+  | "rolling_performance"
   | "performance_periodized";
 
 export type PhaseStrategyAudit = {
@@ -66,6 +70,15 @@ const PHASES: Record<TrainingPhaseKey, PhaseTemplate> = {
     longRunMultiplier: 1,
     elevationMultiplier: 0.9,
   },
+  performance_base: {
+    key: "performance_base",
+    title: "Performance base",
+    goal: "Build the aerobic base and controlled speed needed before harder PB-focused blocks.",
+    volumeStance: "performance base without aggressive loading",
+    volumeMultiplier: 1,
+    longRunMultiplier: 1,
+    elevationMultiplier: 0.9,
+  },
   speed_economy: {
     key: "speed_economy",
     title: "Speed and economy",
@@ -101,6 +114,24 @@ const PHASES: Record<TrainingPhaseKey, PhaseTemplate> = {
     volumeMultiplier: 1,
     longRunMultiplier: 1,
     elevationMultiplier: 1,
+  },
+  terrain_specific: {
+    key: "terrain_specific",
+    title: "Terrain specificity",
+    goal: "Build confidence on goal-like terrain, climbing, descending, and sustained trail effort.",
+    volumeStance: "terrain-specific endurance inside the safe envelope",
+    volumeMultiplier: 1,
+    longRunMultiplier: 1,
+    elevationMultiplier: 1,
+  },
+  sharpening: {
+    key: "sharpening",
+    title: "Sharpening",
+    goal: "Keep speed and threshold sharp without tapering for a specific race date.",
+    volumeStance: "sharper sessions while weekly load stays controlled",
+    volumeMultiplier: 0.96,
+    longRunMultiplier: 0.94,
+    elevationMultiplier: 0.9,
   },
   marathon_specific: {
     key: "marathon_specific",
@@ -150,8 +181,16 @@ function phaseLabels(keys: TrainingPhaseKey[]) {
 
 function conciseSummary(mode: PhaseStrategyMode, keys: TrainingPhaseKey[]) {
   const ordered = [...new Set(keys.filter((k) => k !== "recovery"))];
-  const label = mode === "performance_periodized" ? "Performance build" : "Progressive build";
-  return `${label}: ${phaseLabels(ordered).join(" -> ")}. Early weeks include faster workouts without piling on extra volume; later endurance weeks add more time-on-feet and race-specific practice.`;
+  if (mode === "performance_periodized") {
+    return `Performance build: ${phaseLabels(ordered).join(" -> ")}. Early weeks include faster workouts without piling on extra volume; later endurance weeks add more time-on-feet and race-specific practice.`;
+  }
+  if (mode === "rolling_performance") {
+    return `Rolling performance build: ${phaseLabels(ordered).join(" -> ")}. This builds distance-specific fitness without a final taper; add a race or time-trial date when you want a specific peak.`;
+  }
+  if (ordered.length === 1 && ordered[0] === "base_foundation") {
+    return "General training block. Build consistency, aerobic fitness, and controlled workouts without forcing a race peak.";
+  }
+  return `Progressive build: ${phaseLabels(ordered).join(" -> ")}. Weekly load builds gradually, with endurance weeks adding more time-on-feet and race-specific practice.`;
 }
 
 function availableDayCount(training: TrainingConfiguration) {
@@ -195,6 +234,48 @@ function canUsePerformanceMode(params: {
   if (totalWeeks < 10) return { ok: false, reason: "road runway too short" };
   if (days < minDays) return { ok: false, reason: `road PB needs at least ${minDays} run days` };
   return { ok: true, reason: "road PB has enough runway, base, and availability" };
+}
+
+function canUseRollingPerformanceMode(params: {
+  training: TrainingConfiguration;
+  methodology: Methodology;
+  volumeBackbone: VolumeBackbone | null | undefined;
+  currentWeeklyKm: number | null;
+  totalWeeks: number;
+  availabilityStatus: "feasible" | "constrained" | "infeasible" | null | undefined;
+}) {
+  const { training, methodology, volumeBackbone, currentWeeklyKm, totalWeeks, availabilityStatus } = params;
+  if (training.raceDate) return { ok: false, reason: "race anchor uses race periodization" };
+  if (raceAmbition(training) !== "personal_best") return { ok: false, reason: "not a personal-best goal" };
+  if (training.planMode === "flexible") return { ok: false, reason: "flexible mode" };
+  if (availabilityStatus && availabilityStatus !== "feasible") {
+    return { ok: false, reason: `availability ${availabilityStatus}` };
+  }
+  if (volumeBackbone?.baseBuildRequired) {
+    return { ok: false, reason: "base-building required before rolling performance" };
+  }
+  if (currentWeeklyKm == null || currentWeeklyKm <= 0) {
+    return { ok: false, reason: "current base unknown" };
+  }
+  if (totalWeeks < 10) return { ok: false, reason: "rolling performance runway too short" };
+
+  const days = availableDayCount(training);
+  if (methodology.bookKey === "koop") {
+    return days >= 5
+      ? { ok: true, reason: "ultra PB rolling build has enough base and availability" }
+      : { ok: false, reason: "ultra rolling PB needs at least 5 run days" };
+  }
+  if (methodology.surfaceMode === "trail-blend") {
+    return days >= 4
+      ? { ok: true, reason: "trail PB rolling build has enough base and availability" }
+      : { ok: false, reason: "trail rolling PB needs at least 4 run days" };
+  }
+
+  const distanceKm = effectiveDistanceKm(training) ?? 0;
+  const minDays = distanceKm >= 42 ? 5 : 4;
+  return days >= minDays
+    ? { ok: true, reason: "road PB rolling build has enough base and availability" }
+    : { ok: false, reason: `road rolling PB needs at least ${minDays} run days` };
 }
 
 function performanceBlocks(training: TrainingConfiguration, methodology: Methodology, slots: number): TrainingPhaseKey[] {
@@ -256,10 +337,50 @@ function performanceBlocks(training: TrainingConfiguration, methodology: Methodo
   ] as TrainingPhaseKey[];
 }
 
+function rollingPerformanceBlocks(training: TrainingConfiguration, methodology: Methodology, slots: number): TrainingPhaseKey[] {
+  const distanceKm = effectiveDistanceKm(training) ?? 0;
+  const trailOrUltra = methodology.bookKey === "koop" || methodology.surfaceMode !== "road";
+
+  if (trailOrUltra) {
+    const speed = methodology.bookKey === "koop" ? 0 : Math.max(1, Math.floor(slots * 0.15));
+    const tempo = Math.max(2, Math.floor(slots * 0.25));
+    const terrain = Math.max(2, Math.floor(slots * 0.3));
+    return [
+      ...Array(speed).fill("speed_economy"),
+      ...Array(tempo).fill("tempo_durability"),
+      ...Array(Math.max(2, slots - speed - tempo - terrain)).fill("steady_endurance"),
+      ...Array(terrain).fill("terrain_specific"),
+    ] as TrainingPhaseKey[];
+  }
+
+  if (distanceKm <= 12) {
+    const speed = Math.max(3, Math.floor(slots * 0.35));
+    const tempo = Math.max(2, Math.floor(slots * 0.25));
+    const endurance = Math.max(2, Math.floor(slots * 0.2));
+    return [
+      ...Array(speed).fill("speed_economy"),
+      ...Array(tempo).fill("tempo_durability"),
+      ...Array(endurance).fill("steady_endurance"),
+      ...Array(Math.max(1, slots - speed - tempo - endurance)).fill("sharpening"),
+    ] as TrainingPhaseKey[];
+  }
+
+  const tempo = Math.max(3, Math.floor(slots * 0.35));
+  const endurance = Math.max(3, Math.floor(slots * 0.35));
+  return [
+    ...Array(tempo).fill("tempo_durability"),
+    ...Array(endurance).fill("steady_endurance"),
+    ...Array(Math.max(1, slots - tempo - endurance)).fill("sharpening"),
+  ] as TrainingPhaseKey[];
+}
+
 function conservativeKey(training: TrainingConfiguration, methodology: Methodology, week: PlanWeekInput, idx: number, total: number): TrainingPhaseKey {
   if (isTaperWeek(week)) return "taper";
   if (isRecoveryWeek(week)) return "recovery";
   if (training.planMode === "flexible") return "base_foundation";
+  if (!training.raceDate && raceAmbition(training) === "personal_best") {
+    return "performance_base";
+  }
   const late = idx >= Math.max(0, total - 6);
   if (training.raceDate && late) {
     if (methodology.bookKey === "pfitzingerAM") return "marathon_specific";
@@ -278,13 +399,16 @@ function assignPhases(params: {
 }): AppliedPhase[] {
   const { weeks, training, methodology, mode } = params;
   const keys: TrainingPhaseKey[] = [];
-  if (mode === "performance_periodized") {
+  if (mode === "performance_periodized" || mode === "rolling_performance") {
     const trainable = weeks.filter((w) => !isRecoveryWeek(w) && !isTaperWeek(w)).length;
-    const seq = performanceBlocks(training, methodology, trainable);
+    const seq =
+      mode === "rolling_performance"
+        ? rollingPerformanceBlocks(training, methodology, trainable)
+        : performanceBlocks(training, methodology, trainable);
     let cursor = 0;
     for (let i = 0; i < weeks.length; i += 1) {
       const week = weeks[i];
-      if (isTaperWeek(week)) keys.push("taper");
+      if (isTaperWeek(week) && mode === "performance_periodized") keys.push("taper");
       else if (isRecoveryWeek(week)) keys.push("recovery");
       else {
         keys.push(seq[Math.min(cursor, seq.length - 1)] ?? "steady_endurance");
@@ -391,7 +515,7 @@ export function applyPhaseStrategy(params: {
   availabilityStatus?: "feasible" | "constrained" | "infeasible" | null;
 }): { weeks: PlanWeekInput[]; strategy: PhaseStrategy } {
   const { weeks, training, methodology, volumeBackbone, currentWeeklyKm, availabilityStatus } = params;
-  const decision = canUsePerformanceMode({
+  const raceDecision = canUsePerformanceMode({
     training,
     methodology,
     volumeBackbone,
@@ -399,9 +523,22 @@ export function applyPhaseStrategy(params: {
     totalWeeks: weeks.length,
     availabilityStatus,
   });
-  const mode: PhaseStrategyMode = decision.ok
+  const rollingDecision = raceDecision.ok
+    ? raceDecision
+    : canUseRollingPerformanceMode({
+        training,
+        methodology,
+        volumeBackbone,
+        currentWeeklyKm,
+        totalWeeks: weeks.length,
+        availabilityStatus,
+      });
+  const mode: PhaseStrategyMode = raceDecision.ok
     ? "performance_periodized"
+    : rollingDecision.ok
+      ? "rolling_performance"
     : "conservative_progression";
+  const reason = raceDecision.ok ? raceDecision.reason : rollingDecision.reason;
   const phases = assignPhases({ weeks, training, methodology, mode });
   const shaped = shapeWeeks(weeks, phases, currentWeeklyKm);
   const phaseKeys = phases.map((p) => p.key);
@@ -412,7 +549,7 @@ export function applyPhaseStrategy(params: {
     audit: {
       version: PHASE_STRATEGY_VERSION,
       mode,
-      reason: decision.reason,
+      reason,
       ambition: raceAmbition(training),
       availableDays: availableDayCount(training),
       totalWeeks: weeks.length,
@@ -442,10 +579,13 @@ export function phaseAllowsMultipleQuality(params: {
   raceAmbition?: string | null;
   availableDays: number;
 }) {
-  if (params.strategyMode !== "performance_periodized") return false;
+  if (
+    params.strategyMode !== "performance_periodized" &&
+    params.strategyMode !== "rolling_performance"
+  ) return false;
   if (params.raceAmbition !== "personal_best") return false;
   if (params.availableDays < 5) return false;
-  return ["speed_economy", "tempo_durability", "race_specific", "marathon_specific"].includes(
+  return ["speed_economy", "tempo_durability", "race_specific", "terrain_specific", "sharpening", "marathon_specific"].includes(
     params.trainingPhaseKey ?? "",
   );
 }
