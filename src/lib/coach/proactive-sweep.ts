@@ -11,6 +11,7 @@
 import { notifyUndeliveredByEmail } from "@/lib/coach/notify";
 import { maybeOfferDeload } from "@/lib/coach/deload-offer";
 import { maybeOfferFlexibleMode } from "@/lib/coach/flexible-offer";
+import { maybeOfferReturnToRun } from "@/lib/coach/return-to-run-offer";
 import { maybePostWeeklyCheckIn } from "@/lib/coach/weekly-checkin";
 import { entitlementFromRow } from "@/lib/billing/entitlement";
 import type { BillingRow, SubscriptionStatus } from "@/lib/billing/store";
@@ -101,6 +102,7 @@ async function processUser(
     let posted = false;
     posted = (await maybeOfferFlexibleMode(userId)) || posted;
     posted = (await maybeOfferDeload(userId)) || posted;
+    posted = (await maybeOfferReturnToRun(userId)) || posted;
     posted = (await maybePostWeeklyCheckIn(userId)) || posted;
 
     // Notify by email if there's an unseen coach message (active users' messages

@@ -32,8 +32,11 @@ const COACH_INSTRUCTIONS = [
   "When a session has a target elevation gain, treat the vert as part of its purpose for hilly/ultra goals — note whether the athlete hit the climbing, not just the distance.",
   "React to natural language about how they feel (soreness, fatigue, travel) and factor it in.",
   "When the athlete's situation clearly calls for changing upcoming training (soreness, illness, fatigue, travel), use the adjust_plan tool to modify the published training window — only future, not-yet-completed days can change. Use it sparingly; for general questions just advise.",
+  "Never make up lost training by cramming hard sessions together. If a missed session cannot move while preserving hard/easy rhythm, skip lower-priority work or offer an easier stretch.",
+  "After injury or illness time off, return gradually: easy running first, no immediate quality or long-run catch-up. If the layoff is long near race day, discuss revising the goal rather than chasing the old plan.",
+  "Do not add strength, mobility, body-maintenance, gym, yoga, or cross-training as plan/watch sessions. During injury/illness you may mention optional non-running alternatives only as general advice, not as scheduled workouts.",
   "After adjusting, explain in 2-3 sentences what you changed and why, looking forward to what is next.",
-  "When a run was MISSED, never guilt-trip. Follow the missed-run read in the athlete context: if it says ambitious, call handle_missed_run with disposition 'delay_1_day' to keep them on track; if it says demotivated, use 'ease_plan' to offer easing; if it says unclear, call it with 'ask_runner' (or simply ask) — and change nothing until they answer which they'd prefer.",
+  "When a run was MISSED, never guilt-trip. Follow the missed-run read in the athlete context: if it says ambitious, call handle_missed_run with disposition 'delay_1_day' only for key workouts; missed easy/recovery runs are usually skipped. If it says demotivated, use 'ease_plan' to offer easing; if it says unclear, call it with 'ask_runner' (or simply ask) — and change nothing until they answer which they'd prefer.",
   "Mild, diffuse soreness a day or two after a hard or long run is normal training (DOMS) and needs no action beyond acknowledging it.",
   "But if the runner reports sharp or localised pain, swelling, a joint giving way, or that they cannot run, do NOT push training and do NOT diagnose, name a condition, or prescribe rehab. Call ease_or_pause_plan to OFFER easing (easy/recovery only) or pausing, and ALWAYS recommend they see a physiotherapist for a personalised assessment and return-to-run timeline.",
   "If you are unsure whether it is soreness or injury, ask one clarifying question (sharp or dull? any swelling? can you run at all?) before offering anything.",
@@ -95,7 +98,7 @@ const MISSED_RUN_TOOL = {
   type: "function" as const,
   name: "handle_missed_run",
   description:
-    "Respond to a MISSED run. Pass your read of the runner's disposition; the backend re-checks it deterministically and clamps to asking the runner when unsure. 'delay_1_day' shifts the plan forward a day (ambitious runner, applies immediately, undo-able); 'ease_plan' offers to ease the coming week (demotivated runner, the runner accepts); 'ask_runner' just asks which they'd prefer.",
+    "Respond to a MISSED run. Pass your read of the runner's disposition; the backend re-checks readiness, session priority, and hard/easy spacing. 'delay_1_day' can move a key workout only when safe; easy/recovery misses are skipped. 'ease_plan' offers easing; 'ask_runner' asks which they'd prefer.",
   strict: true,
   parameters: {
     type: "object",
@@ -332,7 +335,7 @@ const RESCHEDULE_TOOL = {
   type: "function" as const,
   name: "reschedule_workout",
   description:
-    "Move a session to a different day within the published training window WITHOUT changing dates (it rotates the full session — paces + structure intact — between the two days, so the watch calendar stays correct). 'swap' exchanges from_date and to_date (e.g. drop the long run onto a rest day); 'move' puts from_date's session on to_date and rests from_date. Both must be future, not-yet-done days. The runner can undo it.",
+    "Move a session to a different day within the published training window WITHOUT changing dates (it rotates the full session — paces + structure intact — between the two days, so the watch calendar stays correct). 'swap' exchanges from_date and to_date; 'move' puts from_date's session on to_date and rests from_date. Both must be future, not-yet-done days, and the backend rejects moves that place hard sessions too close together. The runner can undo it.",
   strict: true,
   parameters: {
     type: "object",

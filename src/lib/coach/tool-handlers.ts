@@ -12,11 +12,19 @@ import {
 } from "@/lib/coach/adapt";
 import { recordCoachAction } from "@/lib/coach/agent";
 import {
+  buildPolicyAudit,
   policyForTool,
   validateAdjustPlanChange,
 } from "@/lib/coach/action-policy";
+import { buildRecoveryReadiness } from "@/lib/coach/recovery-policy";
 import { classifyMissedRunDisposition } from "@/lib/coach/missed-run";
 import { switchPlanMode } from "@/lib/coach/plan-mode";
+import {
+  isKeyMissedWorkout,
+  renderStressPatternFailure,
+  validateDelayStressPattern,
+  validateRescheduleStressPattern,
+} from "@/lib/coach/stress-pattern";
 import type { CoachAdaptation } from "@/lib/coach/store";
 import {
   completeRace,
@@ -163,7 +171,36 @@ async function handleMissedRun(userId: string, args: unknown): Promise<ToolResul
 
     // The deterministic classifier is the guardrail: act only when it is
     // confident AND agrees with the model; otherwise ask the runner.
-    const c = await classifyMissedRunDisposition(userId, missedDate);
+    const tz = await getUserTimezone(userId);
+    const today = todayInTimeZone(tz);
+    const [c, recovery, missedWorkout] = await Promise.all([
+      classifyMissedRunDisposition(userId, missedDate),
+      buildRecoveryReadiness(userId, today),
+      getWorkoutByDate(userId, missedDate).catch(() => null),
+    ]);
+    if (missedWorkout && !isKeyMissedWorkout(missedWorkout)) {
+      await recordCoachAction(userId, {
+        tool: "handle_missed_run",
+        tier: 1,
+        status: "rejected",
+        reason: "missed easy/recovery run skipped",
+        params: {
+          disposition: "skip_easy_run",
+          missedDate,
+          policy: await buildPolicyAudit(userId, "handle_missed_run", {
+            accepted: false,
+            reason: "not_key_session",
+            affectedDates: [missedDate],
+            recovery,
+          }),
+        },
+      });
+      return {
+        output:
+          "Do not shift the plan for this missed easy/recovery run. Reassure the runner that skipping it is fine, no guilt, and carry on with the next planned session.",
+      };
+    }
+
     const final =
       c.confidence >= 0.5 &&
       c.recommendation === proposed &&
@@ -171,7 +208,36 @@ async function handleMissedRun(userId: string, args: unknown): Promise<ToolResul
         ? c.recommendation
         : "ask_runner";
 
-    if (final === "delay_1_day") {
+    const recoveryAdjusted =
+      final === "delay_1_day" && recovery.readiness !== "green"
+        ? recovery.recommendedAction === "ease_quality" ||
+          recovery.recommendedAction === "deload"
+          ? "ease_plan"
+          : "ask_runner"
+        : final;
+
+    if (recoveryAdjusted === "delay_1_day") {
+      const stress = await validateDelayStressPattern(userId, missedDate).catch(() => null);
+      if (stress && !stress.ok) {
+        await recordCoachAction(userId, {
+          tool: "handle_missed_run",
+          tier: 1,
+          status: "rejected",
+          reason: stress.reason,
+          params: {
+            disposition: "delay_1_day",
+            missedDate,
+            policy: await buildPolicyAudit(userId, "handle_missed_run", {
+              accepted: false,
+              reason: stress.reason,
+              affectedDates: stress.affectedDates,
+              recovery,
+              stressPattern: stress,
+            }),
+          },
+        });
+        return { output: renderStressPatternFailure(stress.reason) };
+      }
       const { adaptations, beforeSnapshot } = await delayByRewrite(userId, missedDate, c.reason);
       if (adaptations.length === 0) {
         return {
@@ -190,6 +256,8 @@ async function handleMissedRun(userId: string, args: unknown): Promise<ToolResul
           policy: await policyForTool(userId, "handle_missed_run", {
             reason: "delay_1_day",
             affectedDates: [missedDate],
+            recovery,
+            stressPattern: stress,
           }),
         },
         beforeSnapshot,
@@ -202,9 +270,7 @@ async function handleMissedRun(userId: string, args: unknown): Promise<ToolResul
       };
     }
 
-    if (final === "ease_plan") {
-      const tz = await getUserTimezone(userId);
-      const today = todayInTimeZone(tz);
+    if (recoveryAdjusted === "ease_plan") {
       const endDate = shiftDays(today, 6);
       const id = await recordCoachAction(userId, {
         tool: "handle_missed_run",
@@ -219,6 +285,7 @@ async function handleMissedRun(userId: string, args: unknown): Promise<ToolResul
           policy: await policyForTool(userId, "handle_missed_run", {
             reason: "ease_plan",
             affectedDates: [today, endDate],
+            recovery,
           }),
         },
       });
@@ -232,7 +299,9 @@ async function handleMissedRun(userId: string, args: unknown): Promise<ToolResul
     // ask_runner — no mutation, no card; the coach simply asks.
     return {
       output:
-        "Ask the runner warmly whether they'd like to make this run up (and stay on plan) or ease off for a bit — and change nothing until they answer. Never guilt-trip.",
+        recovery.readiness === "red"
+          ? "Do not shift the missed run. Ask one calm follow-up about symptoms and offer easing or pausing if they are hurt or sick. Never guilt-trip."
+          : "Ask the runner warmly whether they'd like to make this run up (and stay on plan) or ease off for a bit — and change nothing until they answer. Never guilt-trip.",
     };
   } catch {
     return { output: "Couldn't assess the missed run; just ask the runner how they'd like to handle it." };
@@ -257,6 +326,13 @@ async function handleEaseOrPause(userId: string, args: unknown): Promise<ToolRes
     const endRaw = typeof a.end_date === "string" ? a.end_date : windowEnd;
     const startDate = startRaw < today ? today : startRaw;
     const endDate = endRaw > windowEnd ? windowEnd : endRaw;
+    const recovery = await buildRecoveryReadiness(userId, today);
+    const safeAction =
+      action === "ease" &&
+      (reasonKind === "injury" || reasonKind === "illness") &&
+      recovery.recommendedAction === "pause"
+        ? "pause"
+        : action;
 
     const id = await recordCoachAction(userId, {
       tool: "ease_or_pause_plan",
@@ -264,7 +340,7 @@ async function handleEaseOrPause(userId: string, args: unknown): Promise<ToolRes
       status: "proposed",
       reason,
       params: {
-        action,
+        action: safeAction,
         startDate,
         endDate,
         reason,
@@ -272,10 +348,11 @@ async function handleEaseOrPause(userId: string, args: unknown): Promise<ToolRes
         policy: await policyForTool(userId, "ease_or_pause_plan", {
           reason: reasonKind,
           affectedDates: [startDate, endDate],
+          recovery,
         }),
       },
     });
-    const verb = action === "pause" ? "pause running" : "ease the sessions to easy/recovery only";
+    const verb = safeAction === "pause" ? "pause running" : "ease the sessions to easy/recovery only";
     const framing =
       reasonKind === "injury"
         ? `Acknowledge their pain calmly without alarm, say you can ${verb} for that stretch, and ALWAYS recommend they see a physiotherapist for a proper assessment and return-to-run plan. Do NOT diagnose, name a condition, or prescribe rehab.`
@@ -723,6 +800,32 @@ async function handleReschedule(userId: string, args: unknown): Promise<ToolResu
       return { output: "Ask the runner which session to move and to which day (both within the published training window)." };
     }
 
+    const [recovery, stress] = await Promise.all([
+      buildRecoveryReadiness(userId).catch(() => null),
+      validateRescheduleStressPattern(userId, fromDate, toDate, mode).catch(() => null),
+    ]);
+    if (stress && !stress.ok) {
+      await recordCoachAction(userId, {
+        tool: "reschedule_workout",
+        tier: 1,
+        status: "rejected",
+        reason: stress.reason,
+        params: {
+          mode,
+          fromDate,
+          toDate,
+          policy: await buildPolicyAudit(userId, "reschedule_workout", {
+            accepted: false,
+            reason: stress.reason,
+            affectedDates: stress.affectedDates,
+            recovery: recovery ?? undefined,
+            stressPattern: stress,
+          }),
+        },
+      });
+      return { output: renderStressPatternFailure(stress.reason) };
+    }
+
     const { adaptations, beforeSnapshot } = await reschedulePrescription(
       userId,
       fromDate,
@@ -747,6 +850,8 @@ async function handleReschedule(userId: string, args: unknown): Promise<ToolResu
         policy: await policyForTool(userId, "reschedule_workout", {
           reason: mode,
           affectedDates: [fromDate, toDate],
+          recovery: recovery ?? undefined,
+          stressPattern: stress,
         }),
       },
       beforeSnapshot,

@@ -14,6 +14,7 @@ export type NoRunWindow = {
   startDate: string;
   endDate: string;
   reason: string | null;
+  reasonKind: "injury" | "illness" | "travel" | "life" | null;
 };
 
 type Row = {
@@ -21,6 +22,7 @@ type Row = {
   start_date: string | Date;
   end_date: string | Date;
   reason: string | null;
+  reason_kind: "injury" | "illness" | "travel" | "life" | null;
 };
 
 function ymd(v: string | Date): string {
@@ -33,6 +35,7 @@ function mapRow(r: Row): NoRunWindow {
     startDate: ymd(r.start_date),
     endDate: ymd(r.end_date),
     reason: r.reason,
+    reasonKind: r.reason_kind,
   };
 }
 
@@ -40,7 +43,7 @@ export async function getNoRunWindowsByUserId(
   userId: string,
 ): Promise<NoRunWindow[]> {
   const r = await pool.query<Row>(
-    `SELECT id, start_date, end_date, reason
+    `SELECT id, start_date, end_date, reason, reason_kind
      FROM no_run_windows WHERE user_id = $1 ORDER BY start_date`,
     [userId],
   );
@@ -53,7 +56,7 @@ export async function getActiveNoRunWindows(
   today: string,
 ): Promise<NoRunWindow[]> {
   const r = await pool.query<Row>(
-    `SELECT id, start_date, end_date, reason
+    `SELECT id, start_date, end_date, reason, reason_kind
      FROM no_run_windows
      WHERE user_id = $1 AND end_date >= $2::date
      ORDER BY start_date`,
@@ -64,15 +67,21 @@ export async function getActiveNoRunWindows(
 
 export async function createNoRunWindow(
   userId: string,
-  w: { startDate: string; endDate: string; reason?: string | null; id?: string },
+  w: {
+    startDate: string;
+    endDate: string;
+    reason?: string | null;
+    reasonKind?: "injury" | "illness" | "travel" | "life" | null;
+    id?: string;
+  },
   db: Queryable = pool,
 ): Promise<string> {
   const id = w.id ?? randomUUID();
   await db.query(
-    `INSERT INTO no_run_windows (id, user_id, start_date, end_date, reason)
-     VALUES ($1, $2, $3::date, $4::date, $5)
+    `INSERT INTO no_run_windows (id, user_id, start_date, end_date, reason, reason_kind)
+     VALUES ($1, $2, $3::date, $4::date, $5, $6)
      ON CONFLICT (id) DO NOTHING`,
-    [id, userId, w.startDate, w.endDate, w.reason ?? null],
+    [id, userId, w.startDate, w.endDate, w.reason ?? null, w.reasonKind ?? null],
   );
   return id;
 }

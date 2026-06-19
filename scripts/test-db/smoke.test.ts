@@ -1913,8 +1913,8 @@ test("delayByRewrite — rotates the prescription forward, skips rest/completed"
   await seedP4User(U, [
     { id: "dl-miss", days: -1, type: "intervals", status: "missed", km: 10,
       structure: [{ label: "Rep", detail: "hard", durationMin: 3, durationSec: null }] },
-    { id: "dl-1", days: 1, type: "tempo", status: "planned", km: 8, dur: 50 },
-    { id: "dl-2", days: 2, type: "easy", status: "planned", km: 6, dur: 40 },
+    { id: "dl-1", days: 1, type: "easy", status: "planned", km: 8, dur: 50 },
+    { id: "dl-2", days: 2, type: "recovery", status: "planned", km: 6, dur: 40 },
     { id: "dl-3", days: 3, type: "rest", status: "planned" },
     { id: "dl-4", days: 4, type: "long", status: "planned", km: 20, dur: 130 },
     { id: "dl-5", days: 5, type: "easy", status: "completed", km: 5 },
@@ -1928,11 +1928,11 @@ test("delayByRewrite — rotates the prescription forward, skips rest/completed"
   assert.equal(w1?.plannedDistanceKm, 10);
   assert.equal((w1?.structure ?? []).length, 1, "structure moves with the prescription");
   const w2 = await getWorkoutByDate(U, addUTC(today, 2));
-  assert.equal(w2?.plannedDistanceKm, 8, "tempo ripples to the following slot");
+  assert.equal(w2?.plannedDistanceKm, 8, "easy ripples to the following slot");
   const w3 = await getWorkoutByDate(U, addUTC(today, 3));
   assert.equal(w3?.workoutType, "rest", "rest day untouched");
   const w4 = await getWorkoutByDate(U, addUTC(today, 4));
-  assert.equal(w4?.plannedDistanceKm, 6, "easy lands on the long-run slot (long rolls off)");
+  assert.equal(w4?.plannedDistanceKm, 6, "recovery lands on the long-run slot (long rolls off)");
   const w5 = await getWorkoutByDate(U, addUTC(today, 5));
   assert.equal(w5?.status, "completed", "completed day untouched");
   assert.equal(w5?.plannedDistanceKm, 5);
@@ -3933,6 +3933,164 @@ test("reschedule_workout tool: swap rotates content, keeps dates, undoes", async
   await TOOL_HANDLERS.reschedule_workout(uid, { from_date: d3, to_date: d4, mode: "move" });
   assert.equal((await typeAndDate("rs-long")).t, "rest", "move: from_date rested");
   assert.equal((await typeAndDate("rs-rest")).t, "long", "move: to_date got the session");
+
+  await pool.query(`DELETE FROM "user" WHERE id = $1`, [uid]);
+});
+
+test("reschedule_workout policy: rejects new hard-day compression", async () => {
+  const { pool } = await import("@/lib/db");
+  const { TOOL_HANDLERS } = await import("@/lib/coach/tool-handlers");
+  const uid = "resched-stress";
+  await seedP4User(uid, [
+    { id: "stress-long", days: 1, type: "long", status: "planned", km: 18 },
+    { id: "stress-rest", days: 2, type: "rest", status: "planned" },
+    { id: "stress-int", days: 3, type: "intervals", status: "planned", km: 10 },
+  ]);
+  const today = await p4Today();
+  const fromDate = addUTC(today, 3);
+  const toDate = addUTC(today, 2);
+
+  const res = await TOOL_HANDLERS.reschedule_workout(uid, {
+    from_date: fromDate,
+    to_date: toDate,
+    mode: "move",
+  });
+  assert.match(res.output, /hard training too closely/i);
+  const rows = await pool.query<{ id: string; t: string | null }>(
+    `SELECT id, workout_type AS t
+     FROM training_plan_workouts
+     WHERE user_id = $1
+     ORDER BY workout_date`,
+    [uid],
+  );
+  assert.deepEqual(
+    rows.rows.map((r) => [r.id, r.t]),
+    [
+      ["stress-long", "long"],
+      ["stress-rest", "rest"],
+      ["stress-int", "intervals"],
+    ],
+    "unsafe reschedule did not mutate the plan",
+  );
+  const audit = await pool.query<{ accepted: boolean; reason: string }>(
+    `SELECT (params->'policy'->>'accepted')::boolean AS accepted,
+            params->'policy'->'stressPattern'->>'reason' AS reason
+     FROM coach_actions
+     WHERE user_id = $1 AND tool = 'reschedule_workout'
+     ORDER BY created_at DESC LIMIT 1`,
+    [uid],
+  );
+  assert.equal(audit.rows[0].accepted, false);
+  assert.equal(audit.rows[0].reason, "hard_after_long_or_race");
+
+  await pool.query(`DELETE FROM "user" WHERE id = $1`, [uid]);
+});
+
+test("handle_missed_run policy: skips missed easy runs instead of shifting plan", async () => {
+  const { pool } = await import("@/lib/db");
+  const { TOOL_HANDLERS } = await import("@/lib/coach/tool-handlers");
+  const uid = "missed-easy-skip";
+  await seedP4User(uid, [
+    { id: "miss-easy", days: -1, type: "easy", status: "missed", km: 7 },
+    { id: "next-run", days: 1, type: "threshold", status: "planned", km: 10 },
+  ]);
+  const missedDate = addUTC(await p4Today(), -1);
+
+  const res = await TOOL_HANDLERS.handle_missed_run(uid, {
+    missed_date: missedDate,
+    disposition: "delay_1_day",
+    reason: "I missed yesterday but want to stay on track",
+  });
+  assert.match(res.output, /missed easy\/recovery run/i);
+  const next = await pool.query<{ t: string | null }>(
+    `SELECT workout_type AS t FROM training_plan_workouts WHERE id = 'next-run'`,
+  );
+  assert.equal(next.rows[0].t, "threshold", "next key session was not displaced");
+
+  await pool.query(`DELETE FROM "user" WHERE id = $1`, [uid]);
+});
+
+test("injury pause stores reason_kind and return-to-run offer is proposed", async () => {
+  const { pool } = await import("@/lib/db");
+  const { TOOL_HANDLERS } = await import("@/lib/coach/tool-handlers");
+  const { resolveAction } = await import("@/lib/coach/action-resolve");
+  const { maybeOfferReturnToRun } = await import("@/lib/coach/return-to-run-offer");
+  const uid = "injury-return";
+  await seedP4User(uid, [
+    { id: "inj-today", days: 0, type: "threshold", status: "planned", km: 10 },
+    { id: "inj-next", days: 1, type: "long", status: "planned", km: 16 },
+  ]);
+  const today = await p4Today();
+
+  const pause = await TOOL_HANDLERS.ease_or_pause_plan(uid, {
+    action: "pause",
+    reason_kind: "injury",
+    reason: "sharp calf pain",
+    start_date: today,
+    end_date: addUTC(today, 2),
+    notes: null,
+  });
+  assert.ok(pause.action?.id, "pause surfaced an accept card");
+  const accepted = await resolveAction(uid, pause.action!.id, "accept");
+  assert.equal(accepted.status, "applied");
+  const window = await pool.query<{ k: string | null }>(
+    `SELECT reason_kind AS k FROM no_run_windows WHERE user_id = $1 ORDER BY created_at DESC LIMIT 1`,
+    [uid],
+  );
+  assert.equal(window.rows[0].k, "injury");
+
+  await pool.query(
+    `UPDATE no_run_windows
+     SET start_date = CURRENT_DATE - 6, end_date = CURRENT_DATE - 1
+     WHERE user_id = $1`,
+    [uid],
+  );
+  const offered = await maybeOfferReturnToRun(uid);
+  assert.equal(offered, true, "post-injury no-run window triggers return-to-run offer");
+  const action = await pool.query<{ tool: string; mode: string }>(
+    `SELECT tool, params->>'mode' AS mode
+     FROM coach_actions
+     WHERE user_id = $1
+     ORDER BY created_at DESC LIMIT 1`,
+    [uid],
+  );
+  assert.equal(action.rows[0].tool, "return_to_run");
+  assert.equal(action.rows[0].mode, "quality_to_easy");
+
+  await pool.query(`DELETE FROM "user" WHERE id = $1`, [uid]);
+});
+
+test("offer_deload accept: severe severity applies deeper easy recovery", async () => {
+  const { pool } = await import("@/lib/db");
+  const { recordCoachAction } = await import("@/lib/coach/agent");
+  const { resolveAction } = await import("@/lib/coach/action-resolve");
+  const uid = "deload-severe";
+  await seedP4User(uid, [
+    { id: "deload-quality", days: 1, type: "threshold", status: "planned", km: 10, dur: 150 },
+  ]);
+  const today = await p4Today();
+  const actionId = await recordCoachAction(uid, {
+    tool: "offer_deload",
+    tier: 1,
+    status: "proposed",
+    reason: "fatigue worsening",
+    params: {
+      startDate: today,
+      endDate: addUTC(today, 6),
+      severity: "severe",
+      signals: ["fatigue worsening and high for several days"],
+    },
+  });
+
+  const accepted = await resolveAction(uid, actionId, "accept");
+  assert.equal(accepted.status, "applied");
+  const workout = await pool.query<{ t: string | null; km: string | null; min: number | null }>(
+    `SELECT workout_type AS t, planned_distance_km AS km, planned_duration_min AS min
+     FROM training_plan_workouts WHERE id = 'deload-quality'`,
+  );
+  assert.equal(workout.rows[0].t, "easy");
+  assert.equal(Number(workout.rows[0].km), 4);
+  assert.equal(workout.rows[0].min, 60, "severe recovery run is capped at 60 minutes");
 
   await pool.query(`DELETE FROM "user" WHERE id = $1`, [uid]);
 });

@@ -1,4 +1,13 @@
 import type { ProposedChange } from "@/lib/coach/adapt";
+import {
+  buildRecoveryReadiness,
+  type CoachRecoveryPolicy,
+} from "@/lib/coach/recovery-policy";
+import {
+  renderStressPatternFailure,
+  validateAdjustStressPattern,
+  type StressPatternOutcome,
+} from "@/lib/coach/stress-pattern";
 import { getUserTimezone } from "@/lib/dashboard/user-settings";
 import { todayInTimeZone } from "@/lib/time";
 import { getPlanWeeks, type PlanWeek } from "@/lib/training-plans/macro-store";
@@ -45,6 +54,15 @@ export type CoachPolicyAudit = {
   currentWeekTargetDurationMin: number | null;
   currentLongRunDurationMin: number | null;
   currentTargetElevationGainM: number | null;
+  recoveryReadiness: CoachRecoveryPolicy["readiness"];
+  recoverySeverity: CoachRecoveryPolicy["severity"];
+  recoveryRecommendedAction: CoachRecoveryPolicy["recommendedAction"];
+  recoverySignals: string[];
+  stressPattern: {
+    ok: boolean;
+    reason: string;
+    violations: string[];
+  } | null;
 };
 
 type LoadDelta = {
@@ -157,6 +175,8 @@ function actionKindFor(tool: string): CoachActionKind {
     case "handle_missed_run":
       return "missed_run";
     case "ease_or_pause_plan":
+    case "offer_deload":
+    case "return_to_run":
       return "recovery_pause";
     case "reschedule_workout":
       return "reschedule";
@@ -200,14 +220,35 @@ export async function buildPolicyAudit(
     affectedDates?: string[];
     weeklyLoadDeltaKm?: number;
     weeklyLoadDeltaMin?: number;
+    recovery?: CoachRecoveryPolicy;
+    stressPattern?: StressPatternOutcome | null;
   },
 ): Promise<CoachPolicyAudit> {
-  const ctx = await policyContext(userId).catch(() => ({
-    methodologyKey: null,
-    bookScheduleKey: null,
-    volumeRuleVersion: null,
-    currentWeek: null,
-  }));
+  const [ctx, recovery] = await Promise.all([
+    policyContext(userId).catch(() => ({
+      methodologyKey: null,
+      bookScheduleKey: null,
+      volumeRuleVersion: null,
+      currentWeek: null,
+    })),
+    values.recovery
+      ? Promise.resolve(values.recovery)
+      : buildRecoveryReadiness(userId).catch(
+          () =>
+            ({
+              readiness: "green",
+              severity: null,
+              recommendedAction: "advise_only",
+              signals: [],
+              reasons: [],
+              noRunWindowId: null,
+              noRunReasonKind: null,
+              missedDaysLastEightWeeks: 0,
+              weeksToRace: null,
+            }) satisfies CoachRecoveryPolicy,
+        ),
+  ]);
+  const stress = values.stressPattern ?? null;
   return {
     requestedTool: tool,
     actionKind: actionKindFor(tool),
@@ -224,6 +265,17 @@ export async function buildPolicyAudit(
     currentWeekTargetDurationMin: ctx.currentWeek?.targetDurationMin ?? null,
     currentLongRunDurationMin: ctx.currentWeek?.longRunDurationMin ?? null,
     currentTargetElevationGainM: ctx.currentWeek?.targetElevationGainM ?? null,
+    recoveryReadiness: recovery.readiness,
+    recoverySeverity: recovery.severity,
+    recoveryRecommendedAction: recovery.recommendedAction,
+    recoverySignals: recovery.signals,
+    stressPattern: stress
+      ? {
+          ok: stress.ok,
+          reason: stress.reason,
+          violations: stress.violations,
+        }
+      : null,
   };
 }
 
@@ -326,6 +378,8 @@ export function renderPolicyFailureForCoach(reason: string): string {
       return "Do not apply that edit. It would push this time-first week beyond the book-derived time envelope; use update_training for a deliberate fitness/ambition change and regenerate the plan.";
     case "unjustified_increase":
       return "Do not apply that edit. Near-term chat edits should preserve or reduce load; if the runner wants more training, update their training preferences and regenerate.";
+    case "stress_pattern":
+      return "Do not apply that edit. It would place hard training too close together; ask which lower-priority session they would rather skip, or offer to ease the week.";
     default:
       return "Do not apply that edit. Ask one concise follow-up and use the more specific tool if needed.";
   }
@@ -349,15 +403,22 @@ export async function validateAdjustPlanChange(
           : change.description,
     };
   });
-  const fail = async (policyReason: string, load?: LoadDelta): Promise<AdjustPlanPolicyResult> => ({
+  const fail = async (
+    policyReason: string,
+    load?: LoadDelta,
+    stressPattern?: StressPatternOutcome | null,
+  ): Promise<AdjustPlanPolicyResult> => ({
     ok: false,
-    output: renderPolicyFailureForCoach(policyReason),
+    output: stressPattern
+      ? renderStressPatternFailure(stressPattern.reason)
+      : renderPolicyFailureForCoach(policyReason),
     audit: await buildPolicyAudit(userId, "adjust_plan", {
       accepted: false,
       reason: policyReason,
       affectedDates: load?.affectedDates ?? normalised.map((c) => c.date).filter(Boolean),
       weeklyLoadDeltaKm: load?.weeklyLoadDeltaKm ?? 0,
       weeklyLoadDeltaMin: load?.weeklyLoadDeltaMin ?? 0,
+      stressPattern,
     }),
   });
 
@@ -408,6 +469,13 @@ export async function validateAdjustPlanChange(
     return fail("unjustified_increase", load);
   }
 
+  const stressPattern = await validateAdjustStressPattern(userId, normalised).catch(
+    () => null,
+  );
+  if (stressPattern && !stressPattern.ok) {
+    return fail("stress_pattern", load, stressPattern);
+  }
+
   return {
     ok: true,
     changes: normalised,
@@ -417,6 +485,7 @@ export async function validateAdjustPlanChange(
       affectedDates: load.affectedDates,
       weeklyLoadDeltaKm: load.weeklyLoadDeltaKm,
       weeklyLoadDeltaMin: load.weeklyLoadDeltaMin,
+      stressPattern,
     }),
   };
 }
@@ -429,6 +498,8 @@ export async function policyForTool(
     affectedDates?: string[];
     weeklyLoadDeltaKm?: number;
     weeklyLoadDeltaMin?: number;
+    recovery?: CoachRecoveryPolicy;
+    stressPattern?: StressPatternOutcome | null;
   } = {},
 ): Promise<CoachPolicyAudit> {
   return buildPolicyAudit(userId, tool, {
@@ -437,5 +508,7 @@ export async function policyForTool(
     affectedDates: values.affectedDates,
     weeklyLoadDeltaKm: values.weeklyLoadDeltaKm,
     weeklyLoadDeltaMin: values.weeklyLoadDeltaMin,
+    recovery: values.recovery,
+    stressPattern: values.stressPattern,
   });
 }

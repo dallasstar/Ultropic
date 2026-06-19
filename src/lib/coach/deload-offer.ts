@@ -6,6 +6,7 @@
 // its message so an Accept / Dismiss / Undo card renders.
 
 import { recordCoachAction } from "@/lib/coach/agent";
+import { policyForTool } from "@/lib/coach/action-policy";
 import {
   classifyDeloadNeed,
   type DeloadNeed,
@@ -88,11 +89,21 @@ export async function shouldOfferDeload(
 
 function offerMessage(need: DeloadNeed): string {
   const signal = need.signals[0] ?? "fatigue building up";
+  const scope =
+    need.severity === "mild"
+      ? "a short recovery reset"
+      : need.severity === "severe"
+        ? "a deep recovery week"
+        : "a proper deload";
   return [
     `I've noticed ${signal} over the last week or so — that's usually the body asking for a step back, not more.`,
     "",
-    "Want me to turn this week into a proper deload? I'd cut the volume and drop all the hard stuff so you actually recover and rebuild. You can undo it anytime if you'd rather push on.",
+    `Want me to turn the next stretch into ${scope}? I'd cut the volume and drop the hard stuff so you actually recover and rebuild. You can undo it anytime if you'd rather push on.`,
   ].join("\n");
+}
+
+function deloadEndDate(today: string, need: DeloadNeed): string {
+  return shiftDays(today, need.severity === "mild" ? 3 : 6);
 }
 
 /**
@@ -130,6 +141,7 @@ export async function maybeOfferDeload(userId: string): Promise<boolean> {
     );
     if ((recent.rowCount ?? 0) > 0) return false;
 
+    const endDate = deloadEndDate(today, decision.need);
     const actionId = await recordCoachAction(userId, {
       tool: "offer_deload",
       tier: 1,
@@ -137,9 +149,13 @@ export async function maybeOfferDeload(userId: string): Promise<boolean> {
       reason: decision.need.reason,
       params: {
         startDate: today,
-        endDate: shiftDays(today, 6),
+        endDate,
         severity: decision.need.severity,
         signals: decision.need.signals,
+        policy: await policyForTool(userId, "offer_deload", {
+          reason: `deload_${decision.need.severity ?? "moderate"}`,
+          affectedDates: [today, endDate],
+        }),
       },
     });
     await addCoachMessage(userId, "coach", offerMessage(decision.need), null, null, actionId);

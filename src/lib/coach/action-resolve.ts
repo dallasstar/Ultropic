@@ -121,18 +121,27 @@ async function runMutationTx(
       reason,
       noRunWindowId,
       today,
+      typeof params.reasonKind === "string"
+        ? (params.reasonKind as "injury" | "illness" | "travel" | "life")
+        : undefined,
     );
     return r.adaptations;
   }
   if (tool === "offer_deload") {
     // A state-driven recovery week: strip intensity + cut volume. No no-run
     // window (it's scaled-down running, not a pause). Undo reuses the snapshot.
+    const mode: EaseMode =
+      params.severity === "mild"
+        ? "deload_mild"
+        : params.severity === "severe"
+          ? "deload_severe"
+          : "deload";
     const r = await easePlanInRangeTx(
       db,
       userId,
       startDate,
       endDate,
-      "deload",
+      mode,
       reason,
       today,
     );

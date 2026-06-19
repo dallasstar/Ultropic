@@ -14,6 +14,7 @@ import {
 import type { ActivityIntervals } from "@/lib/intervals/activity-detail";
 import { getActiveNoRunWindows } from "@/lib/dashboard/no-run-windows";
 import { classifyMissedRunDisposition } from "@/lib/coach/missed-run";
+import { buildRecoveryReadiness } from "@/lib/coach/recovery-policy";
 import { todayInTimeZone } from "@/lib/time";
 import { getPlanWeeks } from "@/lib/training-plans/macro-store";
 import { computeFuelingTarget } from "@/lib/training-plans/fueling-targets";
@@ -283,6 +284,19 @@ export async function buildCoachContext(userId: string): Promise<string> {
     );
   }
 
+  const recovery = await buildRecoveryReadiness(userId, today).catch(() => null);
+  if (recovery) {
+    const bits = [
+      `readiness ${recovery.readiness}`,
+      recovery.severity ? `severity ${recovery.severity}` : null,
+      `recommended ${recovery.recommendedAction}`,
+      recovery.signals.length ? `signals: ${recovery.signals.join("; ")}` : null,
+    ].filter(Boolean);
+    lines.push(
+      `Recovery contract: ${bits.join(", ")}. Do not cram missed work into several hard days; preserve hard/easy rhythm, skip lower-priority missed easy work, return gradually after illness/injury, and propose goal revision after a long layoff near race day. HR can be suppressed or distorted by fatigue/heat, so trust RPE and symptoms when they conflict with pace or HR.`,
+    );
+  }
+
   if (history) {
     lines.push("Recent training:", history);
   }
@@ -381,7 +395,8 @@ export async function buildCoachContext(userId: string): Promise<string> {
     lines.push(
       "No-run windows (plan around these; don't read these days as missed):",
       ...noRun.map(
-        (n) => `- ${n.startDate} → ${n.endDate}${n.reason ? ` (${n.reason})` : ""}`,
+        (n) =>
+          `- ${n.startDate} → ${n.endDate}${n.reasonKind ? ` [${n.reasonKind}]` : ""}${n.reason ? ` (${n.reason})` : ""}`,
       ),
     );
   }

@@ -1,8 +1,13 @@
 import type { CoachAdaptation } from "@/lib/coach/store";
+import {
+  validateDelayStressPattern,
+  validateRescheduleStressPattern,
+} from "@/lib/coach/stress-pattern";
 import type { Queryable } from "@/lib/db";
 import {
   createNoRunWindow,
   deleteNoRunWindow,
+  type NoRunWindow,
 } from "@/lib/dashboard/no-run-windows";
 import { getUserTimezone } from "@/lib/dashboard/user-settings";
 import { withUserLockAndTransaction } from "@/lib/locks";
@@ -286,6 +291,14 @@ export async function reschedulePrescription(
       const to = await getWorkoutByDate(userId, toDate, client);
       if (!from || !to) return EMPTY;
       if (from.status === "completed" || to.status === "completed") return EMPTY;
+      const stress = await validateRescheduleStressPattern(
+        userId,
+        fromDate,
+        toDate,
+        mode,
+        client,
+      );
+      if (!stress.ok) return EMPTY;
 
       const before: WorkoutSnapshot[] = [snapshot(from), snapshot(to)];
       const fromPresc = presc(from);
@@ -334,6 +347,8 @@ export async function delayByRewrite(
     async (client) => {
       const missed = await getWorkoutByDate(userId, missedDate, client);
       if (!missed || isRest(missed.workoutType)) return EMPTY;
+      const stress = await validateDelayStressPattern(userId, missedDate, client);
+      if (!stress.ok) return EMPTY;
 
       const slots = (await getWorkoutsInRange(userId, today, windowEnd, client)).filter(
         (w) =>
@@ -376,29 +391,27 @@ export async function delayByRewrite(
   return final;
 }
 
-export type EaseMode = "quality_to_easy" | "half_volume" | "deload";
+export type EaseMode =
+  | "quality_to_easy"
+  | "half_volume"
+  | "deload"
+  | "deload_mild"
+  | "deload_severe";
 
 function easedPrescription(
   w: StoredTrainingPlanWorkout,
   mode: EaseMode,
 ): WorkoutPrescriptionFields | null {
-  if (mode === "deload") {
-    // A recovery week: strip ALL intensity (every running day → easy, no vert
-    // even on a hilly goal), cut volume hard. Deeper than half_volume, which
-    // keeps the type + pace + climbing.
-    if (isRest(w.workoutType)) return null;
-    const isLong = (w.workoutType ?? "").toLowerCase() === "long";
-    const km =
-      w.plannedDistanceKm != null
-        ? round1(w.plannedDistanceKm * (isLong ? 0.6 : 0.5))
-        : null;
+  if (mode === "deload_mild") {
+    if (!isQualityType(w.workoutType)) return null;
+    const km = w.plannedDistanceKm != null ? round1(w.plannedDistanceKm * 0.75) : null;
     const dur =
-      w.plannedDurationMin != null ? Math.round(w.plannedDurationMin * 0.55) : null;
+      w.plannedDurationMin != null ? Math.round(w.plannedDurationMin * 0.65) : null;
     return {
       workoutType: "easy",
       description: km
-        ? `Easy recovery ${km}km — deload week, keep it genuinely relaxed and let the body absorb the work.`
-        : "Easy recovery run — deload week, keep it genuinely relaxed.",
+        ? `Easy ${km}km — a short recovery reset, no hard running today.`
+        : "Easy run — a short recovery reset, no hard running today.",
       plannedDistanceKm: km,
       plannedDurationMin: dur,
       targetPaceMinSPerKm: null,
@@ -406,7 +419,44 @@ function easedPrescription(
       targetHrZone: 2,
       targetElevationGainM: null,
       structure: [],
-      coachRationale: "Deload: volume + intensity cut for recovery.",
+      coachRationale: "Mild deload: quality changed to easy for recovery.",
+    };
+  }
+  if (mode === "deload" || mode === "deload_severe") {
+    // A recovery week: strip ALL intensity (every running day → easy, no vert
+    // even on a hilly goal), cut volume hard. Deeper than half_volume, which
+    // keeps the type + pace + climbing.
+    if (isRest(w.workoutType)) return null;
+    const isLong = (w.workoutType ?? "").toLowerCase() === "long";
+    const kmFactor =
+      mode === "deload_severe" ? (isLong ? 0.5 : 0.4) : isLong ? 0.6 : 0.5;
+    const durationFactor = mode === "deload_severe" ? 0.45 : 0.55;
+    const km =
+      w.plannedDistanceKm != null
+        ? round1(w.plannedDistanceKm * kmFactor)
+        : null;
+    const rawDur =
+      w.plannedDurationMin != null
+        ? Math.round(w.plannedDurationMin * durationFactor)
+        : null;
+    const dur =
+      mode === "deload_severe" && rawDur != null ? Math.min(rawDur, 60) : rawDur;
+    return {
+      workoutType: "easy",
+      description: km
+        ? `Easy recovery ${km}km — ${mode === "deload_severe" ? "deep " : ""}deload, keep it genuinely relaxed and let the body absorb the work.`
+        : `Easy recovery run — ${mode === "deload_severe" ? "deep " : ""}deload, keep it genuinely relaxed.`,
+      plannedDistanceKm: km,
+      plannedDurationMin: dur,
+      targetPaceMinSPerKm: null,
+      targetPaceMaxSPerKm: null,
+      targetHrZone: 2,
+      targetElevationGainM: null,
+      structure: [],
+      coachRationale:
+        mode === "deload_severe"
+          ? "Severe deload: deep volume cut and all intensity removed."
+          : "Deload: volume + intensity cut for recovery.",
     };
   }
   if (mode === "quality_to_easy") {
@@ -509,6 +559,7 @@ export async function pausePlanInRangeTx(
   reason: string,
   noRunWindowId: string | undefined,
   today: string,
+  reasonKind?: NoRunWindow["reasonKind"],
 ): Promise<AdaptResult> {
   const { from, to } = clampToWindow(today, start, end);
   const before: WorkoutSnapshot[] = [];
@@ -547,7 +598,7 @@ export async function pausePlanInRangeTx(
   if (noRunWindowId) {
     await createNoRunWindow(
       userId,
-      { id: noRunWindowId, startDate: start, endDate: end, reason },
+      { id: noRunWindowId, startDate: start, endDate: end, reason, reasonKind },
       client,
     );
   }

@@ -5,6 +5,7 @@ import { sendWelcomeIfNeeded } from "@/lib/billing/emails";
 import { getEntitlement } from "@/lib/billing/entitlement";
 import { maybeOfferDeload } from "@/lib/coach/deload-offer";
 import { maybeOfferFlexibleMode } from "@/lib/coach/flexible-offer";
+import { maybeOfferReturnToRun } from "@/lib/coach/return-to-run-offer";
 import { maybePostWeeklyCheckIn } from "@/lib/coach/weekly-checkin";
 import { getCoachMessages, markCoachMessagesSeen } from "@/lib/coach/store";
 import {
@@ -69,6 +70,9 @@ export default async function AppLayout({
     // misses+stress signal) and yields to it — maybeOfferDeload bails if any
     // coach message already posted today, so the two never stack.
     await maybeOfferDeload(session.user.id);
+    // If an injury/illness no-run window just ended, offer an easy return before
+    // weekly check-in fills the day's coach-message slot.
+    await maybeOfferReturnToRun(session.user.id);
     // LAST: a ≥weekly check-in, but ONLY if nothing above already spoke today
     // (its "no coach message today" gate sees feedback / offer / milestone).
     await maybePostWeeklyCheckIn(session.user.id);
