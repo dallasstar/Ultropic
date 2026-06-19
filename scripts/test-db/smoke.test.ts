@@ -1696,6 +1696,45 @@ test("time-first macro targets — trail half derives time from FRR km + terrain
   );
 });
 
+test("time-first macro targets — long-run duration is capped at 5 hours", async () => {
+  const { MAX_LONG_RUN_DURATION_MIN } = await import(
+    "@/lib/training-plans/load-limits"
+  );
+  const { applyDurationTargets } = await import("@/lib/training-plans/generate-macro");
+  const technicalUltra = {
+    raceDate: "2027-04-01",
+    targetDistance: 100,
+    targetDistanceUnit: "km",
+    targetSurface: "technical_trail",
+    targetElevationGain: 5000,
+    targetElevationUnit: "m",
+    priorityRaceDistanceKm: 100,
+    raceAmbition: "personal_best",
+  } as never;
+  const timed = applyDurationTargets(
+    [
+      {
+        weekNumber: 1,
+        startDate: "2026-09-07",
+        phase: "peak",
+        targetKm: 140,
+        longRunKm: 55,
+        targetElevationGainM: 5000,
+        focus: null,
+        coachNote: null,
+      },
+    ] as never,
+    technicalUltra,
+    390,
+    null,
+  );
+  assert.equal(timed[0].longRunDurationMin, MAX_LONG_RUN_DURATION_MIN);
+  assert.ok(
+    (timed[0].targetDurationMin ?? 0) > MAX_LONG_RUN_DURATION_MIN,
+    "weekly time can exceed 5h; the single long run cannot",
+  );
+});
+
 test("time-first window reconcile — low availability scheduled time matches macro envelope", async () => {
   const { reconcileTimeFirstWindowToMacro } = await import(
     "@/lib/training-plans/generate"
@@ -1781,6 +1820,54 @@ test("time-first window reconcile — low availability scheduled time matches ma
   assert.ok(
     (long?.targetElevationGainM ?? 0) > (intervals?.targetElevationGainM ?? 0),
     "long/endurance work carries most of the climbing",
+  );
+});
+
+test("time-first window reconcile — long workouts never exceed 5 hours", async () => {
+  const { MAX_LONG_RUN_DURATION_MIN } = await import(
+    "@/lib/training-plans/load-limits"
+  );
+  const { reconcileTimeFirstWindowToMacro } = await import(
+    "@/lib/training-plans/generate"
+  );
+  const weekStart = "2026-06-29";
+  const workouts = [
+    genWO({
+      date: weekStart,
+      workoutType: "long",
+      plannedDistanceKm: 42,
+      plannedDurationMin: 330,
+      structure: [
+        { label: "Long run", detail: "easy trail effort", durationMin: 330, durationSec: null },
+      ],
+    }),
+    genWO({
+      date: "2026-07-01",
+      workoutType: "easy",
+      plannedDistanceKm: 10,
+      plannedDurationMin: 40,
+      structure: [
+        { label: "Easy run", detail: "conversation effort", durationMin: 40, durationSec: null },
+      ],
+    }),
+  ] as never;
+  const out = reconcileTimeFirstWindowToMacro(workouts, [
+    {
+      startDate: weekStart,
+      targetDurationMin: 420,
+      targetKm: null,
+      targetElevationGainM: null,
+    },
+  ]);
+  const long = out.find((w) => w.workoutType === "long");
+  const easy = out.find((w) => w.workoutType === "easy");
+  assert.equal(long?.plannedDurationMin, MAX_LONG_RUN_DURATION_MIN);
+  assert.equal(long?.structure[0]?.durationMin, MAX_LONG_RUN_DURATION_MIN);
+  assert.equal(easy?.plannedDurationMin, 120, "extra weekly time is moved away from the long run");
+  assert.equal(
+    out.reduce((sum, w) => sum + (w.plannedDurationMin ?? 0), 0),
+    420,
+    "weekly time is still reconciled when non-long runs have capacity",
   );
 });
 

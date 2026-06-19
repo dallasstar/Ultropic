@@ -34,6 +34,7 @@ import {
   isVertGoal,
   methodologyFromTraining,
 } from "@/lib/training-plans/methodology";
+import { capLongRunDurationMin } from "@/lib/training-plans/load-limits";
 import { applyPhaseStrategy } from "@/lib/training-plans/phase-backbone";
 import { stripTerrainLanguage } from "@/lib/training-plans/sanitize";
 import {
@@ -433,7 +434,9 @@ export function applyDurationTargets(
       targetDurationMin:
         w.targetKm != null ? roundTo5(w.targetKm * minPerKm) : null,
       longRunDurationMin:
-        w.longRunKm != null ? roundTo5(w.longRunKm * minPerKm) : null,
+        w.longRunKm != null
+          ? capLongRunDurationMin(roundTo5(w.longRunKm * minPerKm))
+          : null,
     }));
   }
 
@@ -452,13 +455,22 @@ export function applyDurationTargets(
           : null,
       longRunDurationMin:
         w.longRunKm != null
-          ? roundTo5(
-              w.longRunKm * paceMinPerKm +
-                (longVert / 100) * TIME.vertPenaltyMinPer100M,
+          ? capLongRunDurationMin(
+              roundTo5(
+                w.longRunKm * paceMinPerKm +
+                  (longVert / 100) * TIME.vertPenaltyMinPer100M,
+              ),
             )
           : null,
     };
   });
+}
+
+function capMacroLongRunDuration(weeks: PlanWeekInput[]): PlanWeekInput[] {
+  return weeks.map((w) => ({
+    ...w,
+    longRunDurationMin: capLongRunDurationMin(w.longRunDurationMin ?? null),
+  }));
 }
 
 function parseUTC(date: string) {
@@ -607,8 +619,9 @@ export function applyMacroRamps(opts: {
     opts.zone2PaceSPerKm,
     opts.volumeBackbone,
   );
-  if (isVertGoal(opts.training)) return durationRamped;
-  return durationRamped.map((w) => ({
+  const capped = capMacroLongRunDuration(durationRamped);
+  if (isVertGoal(opts.training)) return capped;
+  return capped.map((w) => ({
     ...w,
     focus: stripTerrainLanguage(w.focus),
     coachNote: stripTerrainLanguage(w.coachNote),
@@ -1011,7 +1024,9 @@ export async function buildMacroPlan(
     currentWeeklyKm,
     availabilityStatus: availability.status,
   });
-  const ramped = proratePartialStartWeek(phaseApplied.weeks, structuredStart);
+  const ramped = capMacroLongRunDuration(
+    proratePartialStartWeek(phaseApplied.weeks, structuredStart),
+  );
 
   await setPlanMacro(
     planId,
@@ -1138,7 +1153,7 @@ export async function extendGeneralPlan(userId: string): Promise<ExtendResult> {
   });
 
   const planId = await getOrCreatePlanId(userId);
-  await appendPlanWeeks(planId, userId, phaseApplied.weeks);
+  await appendPlanWeeks(planId, userId, capMacroLongRunDuration(phaseApplied.weeks));
 
   return { ok: true, addedWeeks: phaseApplied.weeks.length, fromWeek: weekOffset + 1 };
 }

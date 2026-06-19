@@ -1,6 +1,7 @@
 import type { TrainingConfiguration } from "@/lib/dashboard/user-settings";
 import { effectiveDistanceKm, raceAmbition, type VolumeBackbone } from "@/lib/training-plans/book-backbone";
 import type { Methodology } from "@/lib/training-plans/methodology";
+import { capLongRunDurationMin } from "@/lib/training-plans/load-limits";
 import type { PlanWeekInput } from "@/lib/training-plans/macro-store";
 import { effectiveRunDayCount } from "@/lib/training-plans/rest-day-policy";
 
@@ -364,8 +365,8 @@ function shapeWeeks(
           : roundNullable(w.targetDurationMin ?? null, ratio),
       longRunDurationMin:
         p.key === "taper"
-          ? w.longRunDurationMin
-          : roundNullable(w.longRunDurationMin ?? null, longRatio),
+          ? capLongRunDurationMin(w.longRunDurationMin ?? null)
+          : capLongRunDurationMin(roundNullable(w.longRunDurationMin ?? null, longRatio)),
       targetElevationGainM:
         p.key === "taper"
           ? w.targetElevationGainM

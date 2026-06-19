@@ -27,6 +27,10 @@ import { getActiveNoRunWindows } from "@/lib/dashboard/no-run-windows";
 import { getAthleteMemory, getRecentDailyState } from "@/lib/coach/agent";
 import { computeFuelingTarget } from "@/lib/training-plans/fueling-targets";
 import { displayModeFor } from "@/lib/training-plans/display";
+import {
+  capLongRunDurationMin,
+  MAX_LONG_RUN_DURATION_MIN,
+} from "@/lib/training-plans/load-limits";
 import { phaseAllowsMultipleQuality } from "@/lib/training-plans/phase-backbone";
 import { effectiveRunDayCount } from "@/lib/training-plans/rest-day-policy";
 
@@ -529,7 +533,9 @@ function allocateMinuteDeltas(
         const assigned = Math.abs(deltas.get(index) ?? 0);
         const capacity =
           direction > 0
-            ? Number.POSITIVE_INFINITY
+            ? w.workoutType === "long"
+              ? Math.max(0, MAX_LONG_RUN_DURATION_MIN - current - assigned)
+              : Number.POSITIVE_INFINITY
             : Math.max(0, current - minWorkoutDuration(w.workoutType) - assigned);
         return {
           index,
@@ -588,7 +594,10 @@ function adjustStructureDuration(
 function applyWorkoutDurationDelta(w: GeneratedWorkout, deltaMin: number) {
   if (deltaMin === 0) return w;
   const current = w.plannedDurationMin ?? 0;
-  const nextMin = Math.max(0, current + deltaMin);
+  const nextMin =
+    w.workoutType === "long"
+      ? (capLongRunDurationMin(Math.max(0, current + deltaMin)) ?? 0)
+      : Math.max(0, current + deltaMin);
   return {
     ...w,
     plannedDurationMin: nextMin,
@@ -596,27 +605,37 @@ function applyWorkoutDurationDelta(w: GeneratedWorkout, deltaMin: number) {
   };
 }
 
+function capLongRunWorkoutDurations(workouts: GeneratedWorkout[]) {
+  return workouts.map((w) => {
+    if (w.workoutType !== "long") return w;
+    const capped = capLongRunDurationMin(w.plannedDurationMin);
+    if (capped == null || capped === w.plannedDurationMin) return w;
+    return applyWorkoutDurationDelta(w, capped - (w.plannedDurationMin ?? 0));
+  });
+}
+
 function reconcileWeekDuration(
   workouts: GeneratedWorkout[],
   targetDurationMin: number | null,
 ) {
-  if (targetDurationMin == null || targetDurationMin <= 0) return workouts;
-  const fixed = workouts
+  const cappedWorkouts = capLongRunWorkoutDurations(workouts);
+  if (targetDurationMin == null || targetDurationMin <= 0) return cappedWorkouts;
+  const fixed = cappedWorkouts
     .filter((w) => w.workoutType === "race")
     .reduce((sum, w) => sum + (w.plannedDurationMin ?? 0), 0);
-  const candidates = workouts.filter(isScalableRun);
-  if (candidates.length === 0) return workouts;
+  const candidates = cappedWorkouts.filter(isScalableRun);
+  if (candidates.length === 0) return cappedWorkouts;
   const candidateTotal = candidates.reduce(
     (sum, w) => sum + (w.plannedDurationMin ?? 0),
     0,
   );
   const desiredCandidateTotal = Math.max(0, targetDurationMin - fixed);
   const delta = Math.round(desiredCandidateTotal - candidateTotal);
-  if (Math.abs(delta) <= 10) return workouts;
+  if (Math.abs(delta) <= 10) return cappedWorkouts;
   const deltas = allocateMinuteDeltas(candidates, delta);
-  if (deltas.size === 0) return workouts;
+  if (deltas.size === 0) return cappedWorkouts;
   let candidateIndex = -1;
-  return workouts.map((w) => {
+  return cappedWorkouts.map((w) => {
     if (!isScalableRun(w)) return w;
     candidateIndex += 1;
     return applyWorkoutDurationDelta(w, deltas.get(candidateIndex) ?? 0);
