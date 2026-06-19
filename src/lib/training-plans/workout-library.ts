@@ -171,11 +171,12 @@ export function pickWeekSessions(params: {
   const cap = Math.max(1, availableDays - 1);
   quality = quality.slice(0, cap);
 
-  // Endurance: the week's long session. Ultra/very-hilly-trail → back-to-back
-  // long days; marathon → the marathon-pace long run; everything else → an easy
-  // long run. Taper shrinks volume but keeps the long session.
+  // Endurance: the week's long session. Koop ultra plans may use back-to-back
+  // long days; sub-50K trail blends keep a single long run and use the trail
+  // overlay for climbing/descending quality instead. Marathon → the
+  // marathon-pace long run; everything else → an easy long run.
   let endurance: KeySession[];
-  if (bookKey === "koop" || (surfaceMode === "trail-blend" && trailOverlay >= 0.6)) {
+  if (bookKey === "koop") {
     endurance = ["backToBack"];
   } else if (bookKey === "pfitzingerAM") {
     endurance = ["mpLongRun"];

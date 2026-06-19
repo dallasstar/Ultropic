@@ -36,6 +36,7 @@ import {
   setPlanMacro,
   type PlanWeekInput,
 } from "@/lib/training-plans/macro-store";
+import { hasRoomForKeyEndurance } from "@/lib/training-plans/week-policy";
 
 const MAX_WEEKS = 30;
 // No-race "general improvement" plans have no race to count back from, so they
@@ -472,14 +473,18 @@ export function proratePartialStartWeek(
     return weeks;
   }
 
-  const ratio = daySpanInclusive(structuredStartDate, firstEnd) / 7;
+  const structuredDays = daySpanInclusive(structuredStartDate, firstEnd);
+  const ratio = structuredDays / 7;
+  const keepLongRunTarget = hasRoomForKeyEndurance(structuredDays);
   return [
     {
       ...first,
       targetKm: prorateNumber(first.targetKm, ratio),
-      longRunKm: prorateNumber(first.longRunKm, ratio),
+      longRunKm: keepLongRunTarget ? prorateNumber(first.longRunKm, ratio) : null,
       targetDurationMin: prorateNumber(first.targetDurationMin ?? null, ratio),
-      longRunDurationMin: prorateNumber(first.longRunDurationMin ?? null, ratio),
+      longRunDurationMin: keepLongRunTarget
+        ? prorateNumber(first.longRunDurationMin ?? null, ratio)
+        : null,
       targetElevationGainM: prorateNumber(first.targetElevationGainM, ratio),
     },
     ...weeks.slice(1),

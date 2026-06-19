@@ -1,5 +1,6 @@
 import type { WeekdayAbbr } from "@/lib/dashboard/user-settings";
 import type { GeneratedWorkout } from "@/lib/training-plans/store";
+import { hasRoomForKeyEndurance } from "@/lib/training-plans/week-policy";
 import type { KeySession } from "@/lib/training-plans/workout-library";
 
 const WEEKDAYS: WeekdayAbbr[] = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
@@ -170,8 +171,8 @@ function chooseBackToBack(
     .filter((p) => !p.some((d) => adjacent(d).some((x) => slots.get(x)?.kind === "race")));
   if (!pairs.length) return null;
   const preferred = preferredLongRunDay
-    ? pairs.find(([, second]) => weekdayOf(second) === preferredLongRunDay) ??
-      pairs.find(([first]) => weekdayOf(first) === preferredLongRunDay)
+    ? pairs.find(([first]) => weekdayOf(first) === preferredLongRunDay) ??
+      pairs.find(([, second]) => weekdayOf(second) === preferredLongRunDay)
     : null;
   if (preferred) return preferred;
   return (
@@ -228,9 +229,11 @@ export function buildWeeklyRhythm(params: {
     const weekDates = dates.filter((d) => mondayOf(d) === weekStart);
     const runnable = weekDates.filter((d) => slots.get(d)?.kind === "easy");
     const weekRaceCount = weekDates.filter((d) => slots.get(d)?.kind === "race").length;
+    const isPartialWeek = weekDates.length < 7;
+    const allowKeyEndurance = hasRoomForKeyEndurance(weekDates.length);
 
     let enduranceCount = 0;
-    if (params.picked.endurance.includes("backToBack")) {
+    if (allowKeyEndurance && params.picked.endurance.includes("backToBack")) {
       const pair = chooseBackToBack(runnable, params.preferredLongRunDay, slots);
       if (pair) {
         for (const [i, date] of pair.entries()) {
@@ -249,7 +252,11 @@ export function buildWeeklyRhythm(params: {
       }
     }
 
-    if (enduranceCount === 0 && params.picked.endurance.length > 0) {
+    if (
+      allowKeyEndurance &&
+      enduranceCount === 0 &&
+      params.picked.endurance.length > 0
+    ) {
       const longSession = params.picked.endurance[0] === "mpLongRun" ? "mpLongRun" : "longRun";
       const date = chooseLongDate(runnable, params.preferredLongRunDay, slots);
       if (date) {
@@ -262,7 +269,7 @@ export function buildWeeklyRhythm(params: {
     }
 
     const openAfterEndurance = weekDates.filter((d) => slots.get(d)?.kind === "easy");
-    const roomForQuality = Math.max(0, openAfterEndurance.length);
+    const roomForQuality = isPartialWeek ? 0 : Math.max(0, openAfterEndurance.length);
     const quality = params.picked.quality
       .slice(Math.min(weekRaceCount, params.picked.quality.length))
       .slice(0, roomForQuality);
@@ -300,12 +307,18 @@ export function buildWeeklyRhythm(params: {
 
 export function renderWeeklyRhythm(slots: WeeklyRhythmSlot[]): string {
   const lines = slots.map((s) => {
+    const backToBackDetail =
+      s.session === "backToBack" && s.reason.endsWith("day 1")
+        ? "long - back-to-back primary long run (main/longer day)"
+        : s.session === "backToBack" && s.reason.endsWith("day 2")
+          ? "long - back-to-back medium-long support run (shorter adjacent day)"
+          : null;
     const detail =
       s.kind === "rest"
         ? "rest"
         : s.kind === "race"
           ? "race"
-          : `${s.workoutType}${s.session ? ` - ${s.label}` : ""}`;
+          : backToBackDetail ?? `${s.workoutType}${s.session ? ` - ${s.label}` : ""}`;
     return `- ${s.date} ${s.weekday}: ${detail} (${s.reason})`;
   });
   return [

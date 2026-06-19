@@ -2804,6 +2804,7 @@ test("workout-library — prescriptions + week-session selection", async () => {
   const trailHalf = pickWeekSessions({ methodology: mk(21.1, "technical_trail", 71), phase: "build", availableDays: 6, isInTaper: false });
   assert.ok(trailHalf.quality.includes("hillReps"));
   assert.ok(trailHalf.quality.includes("downhillReps"));
+  assert.deepEqual(trailHalf.endurance, ["longRun"], "sub-50K trail blends keep one long run");
 
   // Quality count capped to max(1, days-1); taper keeps a single sharpener.
   assert.equal(pickWeekSessions({ methodology: mk(5, "pavement", null), phase: "build", availableDays: 2, isInTaper: false }).quality.length, 1, "2-day athlete → 1 quality");
@@ -2899,6 +2900,53 @@ test("weekly-rhythm — ultra back-to-back lands on adjacent preferred weekend",
     rhythm.filter((s) => s.kind === "quality").length,
     1,
     "remaining day carries the climb quality session",
+  );
+});
+
+test("weekly-rhythm — Saturday preference is the main ultra back-to-back day", async () => {
+  const { buildWeeklyRhythm } = await import("@/lib/training-plans/weekly-rhythm");
+  const rhythm = buildWeeklyRhythm({
+    startDate: "2026-06-22",
+    days: 7,
+    availableDays: ["Fri", "Sat", "Sun"],
+    preferredLongRunDay: "Sat",
+    picked: { quality: ["effortClimb"], endurance: ["backToBack"] },
+  });
+  assert.equal(
+    rhythm.find((s) => s.date === "2026-06-27")?.reason,
+    "ultra/trail endurance day 1",
+    "Saturday preference starts the pair, so it is the main/longer day",
+  );
+  assert.equal(
+    rhythm.find((s) => s.date === "2026-06-28")?.reason,
+    "ultra/trail endurance day 2",
+  );
+  assert.notEqual(
+    rhythm.find((s) => s.date === "2026-06-26")?.kind,
+    "long",
+    "Friday is not mislabeled as the main long run",
+  );
+});
+
+test("weekly-rhythm — short partial starter weeks are easy on-ramps", async () => {
+  const { buildWeeklyRhythm } = await import("@/lib/training-plans/weekly-rhythm");
+  const rhythm = buildWeeklyRhythm({
+    startDate: "2026-06-26", // Friday: three structured days remain.
+    days: 17,
+    availableDays: ["Fri", "Sat", "Sun", "Mon", "Tue", "Wed", "Thu"],
+    preferredLongRunDay: "Sun",
+    picked: { quality: ["ltTempo", "vo2max"], endurance: ["longRun"] },
+  });
+  const partial = rhythm.filter((s) => s.date <= "2026-06-28");
+  assert.equal(
+    partial.filter((s) => s.kind === "long" || s.kind === "quality").length,
+    0,
+    "Fri-Sun starter fragment has no fake short long run or quality",
+  );
+  assert.equal(
+    rhythm.find((s) => s.date === "2026-07-05")?.kind,
+    "long",
+    "the following full week gets the real long run",
   );
 });
 
@@ -4263,7 +4311,13 @@ test("structured start policy: next Monday skips current week; partial starts pr
     resolveStructuredStart(today, "tomorrow"),
   );
   assert.equal(tomorrowStart[0].targetKm, 30, "Fri-Sun leaves 3/7 of 70 km");
+  assert.equal(
+    tomorrowStart[0].longRunKm,
+    null,
+    "short starter fragments do not carry a fake long-run target",
+  );
   assert.equal(tomorrowStart[0].targetDurationMin, 180);
+  assert.equal(tomorrowStart[0].longRunDurationMin, null);
   assert.equal(tomorrowStart[0].targetElevationGainM, 300);
 
   const free = freeStartWorkout(today, today, resolveStructuredStart(today, "tomorrow"));
