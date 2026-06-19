@@ -10,6 +10,7 @@ import {
   getUserTimezone,
   markOnboardingCompleted,
   setTrainingConfigSurveyFields,
+  setTrainingVolumeSanityAudit,
   type TrainingConfiguration,
   type WeekdayAbbr,
   upsertOnboardingInputs,
@@ -25,6 +26,9 @@ import {
   type AvailabilityStatus,
 } from "@/lib/training-plans/availability-feasibility";
 import { regeneratePlanInBackground } from "@/lib/training-plans/regen";
+import {
+  evaluateWeeklyVolumeSanityForUser,
+} from "@/lib/training-plans/volume-sanity";
 
 export type Ambition = "finish" | "finish_strong" | "personal_best";
 export type Surface = "technical_trail" | "runnable_trail" | "pavement";
@@ -35,7 +39,6 @@ const DAYS = new Set(["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]);
 
 // Sane bounds so a fat-fingered entry can't drive an absurd ramp before device
 // data can correct it (reconcile.ts trusts the number at plan-creation time).
-const VOLUME_MAX_KM = 250;
 const DURATION_MAX_MIN = 60 * 60; // 60 h / week
 const PACE_MIN_S = 180; // 3:00 / km
 const PACE_MAX_S = 900; // 15:00 / km
@@ -53,6 +56,7 @@ export type SetupTrainingInput = {
   // Current typical weekly running volume (km). null ONLY with useDeviceVolume.
   weeklyVolumeKm: number | null;
   useDeviceVolume?: boolean;
+  confirmUnusualVolume?: boolean;
   // Optional current weekly running time, used for trail/ultra display context.
   weeklyDurationMin?: number | null;
   useDeviceDuration?: boolean;
@@ -76,7 +80,12 @@ export type SetupTrainingResult =
       availabilityStatus: AvailabilityStatus;
       availabilityMessage: string;
     }
-  | { ok: false; error: string };
+  | {
+      ok: false;
+      error: string;
+      code?: "weekly_volume_unusual" | "weekly_volume_rejected";
+      volumeSanity?: Record<string, unknown>;
+    };
 
 /**
  * Validate + persist a runner's training setup and start plan generation.
@@ -114,14 +123,29 @@ export async function setupTraining(
       : null;
 
   const useDeviceVolume = input.useDeviceVolume === true;
-  let weeklyVolumeKm: number | null = null;
+  let rawWeeklyVolumeKm: number | null = null;
   if (!useDeviceVolume) {
     const v = input.weeklyVolumeKm;
     if (typeof v !== "number" || !(v >= 0)) {
       return { ok: false, error: "current weekly running volume in km is required." };
     }
-    weeklyVolumeKm = Math.min(v, VOLUME_MAX_KM);
+    rawWeeklyVolumeKm = v;
   }
+  const volumeSanity = await evaluateWeeklyVolumeSanityForUser({
+    userId,
+    weeklyVolumeKm: rawWeeklyVolumeKm,
+    source: useDeviceVolume ? "device" : "self_reported",
+    confirmUnusualVolume: input.confirmUnusualVolume,
+  });
+  if (!volumeSanity.ok) {
+    return {
+      ok: false,
+      error: volumeSanity.userMessage,
+      code: volumeSanity.code,
+      volumeSanity: volumeSanity.audit,
+    };
+  }
+  const weeklyVolumeKm = volumeSanity.planningWeeklyVolumeKm;
 
   const useDeviceDuration = input.useDeviceDuration === true || useDeviceVolume;
   let weeklyDurationMin: number | null = null;
@@ -207,6 +231,9 @@ export async function setupTraining(
     availableDays,
     preferredLongRunDay,
     weeklyVolumeKm,
+    weeklyVolumeRawKm: volumeSanity.rawWeeklyVolumeKm,
+    weeklyVolumeSanityStatus: volumeSanity.status,
+    weeklyVolumeSanityAudit: volumeSanity.audit,
     weeklyVolumeKmSource: useDeviceVolume ? "device" : "self_reported",
     weeklyDurationMin,
     weeklyDurationSource: useDeviceDuration
@@ -239,6 +266,11 @@ export async function setupTraining(
     targetDistanceUnit: datedRace ? "km" : null,
     targetRaceTimeMinutes: datedRace ? raceTargetTimeMinutes : null,
     raceDate: datedRace ? raceDate : null,
+  });
+  await setTrainingVolumeSanityAudit(userId, {
+    rawWeeklyVolumeKm: volumeSanity.rawWeeklyVolumeKm,
+    status: volumeSanity.status,
+    audit: volumeSanity.audit,
   });
 
   // Mirror the race into the calendar (the anchor model's source of truth) so a

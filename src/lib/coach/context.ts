@@ -294,6 +294,24 @@ export async function buildCoachContext(userId: string): Promise<string> {
         "Availability contract: the current setup was rejected as infeasible. Do not claim a race-specific plan exists; help the runner change availability, race date, ambition, or goal distance.",
       );
     }
+    const volumeAudit = plan?.plan.volumeSanityAudit;
+    const rawVolume =
+      typeof volumeAudit?.rawWeeklyVolumeKm === "number"
+        ? volumeAudit.rawWeeklyVolumeKm
+        : config?.weeklyVolumeRawKm;
+    const planningVolume =
+      typeof volumeAudit?.planningWeeklyVolumeKm === "number"
+        ? volumeAudit.planningWeeklyVolumeKm
+        : config?.reportedWeeklyVolumeKm;
+    if (
+      rawVolume != null &&
+      planningVolume != null &&
+      rawVolume > planningVolume + 1
+    ) {
+      lines.push(
+        `Volume sanity contract: runner entered ${Math.round(rawVolume)}km/week; planning input is capped at ${Math.round(planningVolume)}km/week. Explain this plainly if asked, and do not treat them as a beginner.`,
+      );
+    }
   }
 
   const recovery = await buildRecoveryReadiness(userId, today).catch(() => null);

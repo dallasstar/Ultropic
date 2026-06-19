@@ -50,6 +50,7 @@ import {
 } from "@/lib/training-plans/free-start";
 import { evaluateAvailabilityFeasibility } from "@/lib/training-plans/availability-feasibility";
 import { regeneratePlanInBackground } from "@/lib/training-plans/regen";
+import { evaluateWeeklyVolumeSanityForUser } from "@/lib/training-plans/volume-sanity";
 import { getWorkoutByDate } from "@/lib/training-plans/store";
 import { getPlanRollState } from "@/lib/training-plans/macro-store";
 import {
@@ -426,6 +427,7 @@ async function handleSetupTraining(userId: string, args: unknown): Promise<ToolR
       availableDays,
       preferredLongRunDay: asWeekday(a.preferred_long_run_day),
       weeklyVolumeKm: asNumber(a.weekly_volume_km),
+      confirmUnusualVolume: a.confirm_unusual_volume === true,
       weeklyDurationMin: asNumber(a.weekly_duration_min),
       surface: (a.surface as Surface) ?? null,
       elevationGainM: asNumber(a.elevation_gain_m),
@@ -441,6 +443,11 @@ async function handleSetupTraining(userId: string, args: unknown): Promise<ToolR
 
     const result = await setupTraining(userId, input);
     if (!result.ok) {
+      if (result.code === "weekly_volume_unusual") {
+        return {
+          output: `${result.error} Ask the runner to confirm whether that weekly volume is correct before setting up training. If they confirm, call set_up_training again with confirm_unusual_volume=true. Do not claim the plan is built yet.`,
+        };
+      }
       return {
         output: `Couldn't set up training: ${result.error} Ask the runner which constraint they want to change — training days, race distance, race date, or ambition — and do NOT claim the plan is built.`,
       };
@@ -462,7 +469,9 @@ async function handleSetupTraining(userId: string, args: unknown): Promise<ToolR
       output:
         result.availabilityStatus === "constrained"
           ? `Training is set up and a constrained plan is generating now. ${result.availabilityMessage} Warmly confirm the plan will appear on their dashboard in a minute or two, recap the goal, and explain that adding training days would unlock a fuller build.`
-          : "Training is set up and the plan is generating now. Warmly confirm to the runner that you've built their plan and it'll appear on their dashboard in a minute or two, and that you'll keep adapting it as they run. Briefly recap the goal you set up so they can correct anything.",
+          : input.confirmUnusualVolume
+            ? "Training is set up and the plan is generating now. Explain that the high base was confirmed, Ultropic will keep the plan inside the book-based envelope instead of prescribing unnecessary mileage, and the runner will not be treated as a beginner."
+            : "Training is set up and the plan is generating now. Warmly confirm to the runner that you've built their plan and it'll appear on their dashboard in a minute or two, and that you'll keep adapting it as they run. Briefly recap the goal you set up so they can correct anything.",
     };
   } catch {
     return {
@@ -667,7 +676,24 @@ async function handleUpdateTraining(userId: string, args: unknown): Promise<Tool
     const inRange = (v: number | null, min: number, max: number) =>
       v != null && v >= min && v <= max ? v : null;
     const dist = inRange(asNumber(a.distance_km), 0.1, 500);
-    const vol = inRange(asNumber(a.weekly_volume_km), 0, 250);
+    const rawVolume = asNumber(a.weekly_volume_km);
+    const volumeSanity =
+      rawVolume != null
+        ? await evaluateWeeklyVolumeSanityForUser({
+            userId,
+            weeklyVolumeKm: rawVolume,
+            source: "self_reported",
+            confirmUnusualVolume: a.confirm_unusual_volume === true,
+          })
+        : null;
+    if (volumeSanity && !volumeSanity.ok) {
+      return {
+        output:
+          volumeSanity.code === "weekly_volume_unusual"
+            ? `${volumeSanity.userMessage} Ask the runner to confirm whether that weekly volume is correct before updating training. If they confirm, call update_training again with confirm_unusual_volume=true. Do not update the setup yet.`
+            : `${volumeSanity.userMessage} Do not update the training setup. Ask them to edit the value or connect their watch.`,
+      };
+    }
     const duration = inRange(asNumber(a.weekly_duration_min), 0, 3600);
     const elev = inRange(asNumber(a.elevation_gain_m), 0, 30000);
     const time = inRange(asNumber(a.target_time_minutes), 1, 100000);
@@ -684,7 +710,10 @@ async function handleUpdateTraining(userId: string, args: unknown): Promise<Tool
       targetElevationGainM: elev,
       targetRaceTimeMinutes: time,
       priorityRaceDistanceKm: dist,
-      weeklyVolumeKm: vol,
+      weeklyVolumeKm: volumeSanity?.planningWeeklyVolumeKm ?? null,
+      weeklyVolumeRawKm: volumeSanity?.rawWeeklyVolumeKm ?? null,
+      weeklyVolumeSanityStatus: volumeSanity?.status ?? null,
+      weeklyVolumeSanityAudit: volumeSanity?.audit ?? null,
       weeklyDurationMin: duration,
     };
     if (Object.values(partial).every((v) => v == null) && startChoice == null) {
@@ -782,7 +811,11 @@ async function handleUpdateTraining(userId: string, args: unknown): Promise<Tool
       output:
         feasibility.status === "constrained"
           ? "Updated their training and started rebuilding a constrained plan around the change. Recap exactly what changed, explain that the load will be capped for their available days, and tell them the plan is regenerating."
-          : "Updated their training and started rebuilding the plan around the change. Recap exactly what you changed and tell them the plan is regenerating.",
+          : volumeSanity?.status === "capped" ||
+              volumeSanity?.status === "confirmed_high" ||
+              volumeSanity?.status === "device_conflict"
+            ? "Updated their training and started rebuilding the plan around the confirmed high base. Explain that Ultropic will keep race-specific training inside the book-based envelope instead of prescribing unnecessary mileage, while avoiding a beginner-level drop."
+            : "Updated their training and started rebuilding the plan around the change. Recap exactly what you changed and tell them the plan is regenerating.",
     };
   } catch {
     return { output: "Couldn't update their training just now; suggest the settings page on their dashboard." };

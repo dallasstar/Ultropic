@@ -85,6 +85,7 @@ export async function setPlanMacro(
     availabilityRuleVersion?: string | null;
     availabilityStatus?: "feasible" | "constrained" | "infeasible" | null;
     availabilityAudit?: Record<string, unknown> | null;
+    volumeSanityAudit?: Record<string, unknown> | null;
   } = {},
 ) {
   await pool.query(
@@ -97,6 +98,7 @@ export async function setPlanMacro(
          availability_rule_version = $8,
          availability_status = $9,
          availability_audit = $10::jsonb,
+         volume_sanity_audit = $11::jsonb,
          updated_at = NOW()
      WHERE id = $1`,
     [
@@ -110,6 +112,7 @@ export async function setPlanMacro(
       audit.availabilityRuleVersion ?? null,
       audit.availabilityStatus ?? null,
       audit.availabilityAudit ? JSON.stringify(audit.availabilityAudit) : null,
+      audit.volumeSanityAudit ? JSON.stringify(audit.volumeSanityAudit) : null,
     ],
   );
 }

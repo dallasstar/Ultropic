@@ -946,6 +946,56 @@ test("safe-start volume ramp — personal best begins at current weekly volume",
   );
 });
 
+test("volume sanity — confirmed high base uses highest ready book tier", async () => {
+  const { selectVolumeBackbone } = await import("@/lib/training-plans/book-backbone");
+  const half = {
+    raceDate: "2026-05-01",
+    targetDistance: 21.1,
+    targetDistanceUnit: "km",
+    targetSurface: "technical_trail",
+    priorityRaceDistanceKm: 21.1,
+    raceAmbition: "finish",
+    weeklyVolumeRawKm: 500,
+    weeklyVolumeSanityStatus: "capped",
+  } as never;
+
+  const backbone = selectVolumeBackbone(half, 250, 16, 2);
+  assert.equal(
+    backbone?.scheduleKey,
+    "frr-half-81-100",
+    "confirmed high-base trail half is not forced into the lowest finish tier",
+  );
+});
+
+test("volume sanity — large self-report/device conflict requires confirmation", async () => {
+  const { evaluateWeeklyVolumeSanity } = await import(
+    "@/lib/training-plans/volume-sanity"
+  );
+  const unconfirmed = evaluateWeeklyVolumeSanity({
+    weeklyVolumeKm: 500,
+    source: "self_reported",
+    deviceWeeklyVolumeKm: 50,
+    deviceWeeks: 4,
+  });
+  assert.equal(unconfirmed.ok, false);
+  assert.equal(unconfirmed.status, "needs_confirmation");
+  assert.match(
+    unconfirmed.ok ? "" : unconfirmed.userMessage,
+    /unusually high weekly base/i,
+  );
+
+  const confirmed = evaluateWeeklyVolumeSanity({
+    weeklyVolumeKm: 500,
+    source: "self_reported",
+    deviceWeeklyVolumeKm: 50,
+    deviceWeeks: 4,
+    confirmUnusualVolume: true,
+  });
+  assert.equal(confirmed.ok, true);
+  assert.equal(confirmed.ok ? confirmed.planningWeeklyVolumeKm : null, 250);
+  assert.equal(confirmed.ok ? confirmed.status : null, "device_conflict");
+});
+
 test("availability feasibility — book-safe day counts and constrained caps", async () => {
   const {
     capBackboneForAvailability,
@@ -3981,6 +4031,35 @@ test("setupTraining: validates + creates a plannable config (custom distance)", 
   );
   assert.equal(await getTrainingConfigurationByUserId(uid), null, "nothing persisted on failure");
 
+  const highNoConfirm = await setupTraining(uid, {
+    ...base,
+    weeklyVolumeKm: 500,
+  });
+  assert.equal(highNoConfirm.ok, false, "extreme self-report requires confirmation");
+  assert.equal(
+    highNoConfirm.ok ? "" : highNoConfirm.code,
+    "weekly_volume_unusual",
+    "structured unusual-volume code returned",
+  );
+  assert.equal(
+    await getTrainingConfigurationByUserId(uid),
+    null,
+    "unconfirmed extreme volume does not persist setup",
+  );
+
+  const highConfirmed = await setupTraining(uid, {
+    ...base,
+    weeklyVolumeKm: 500,
+    confirmUnusualVolume: true,
+  });
+  assert.equal(highConfirmed.ok, true, "confirmed high-volume setup accepted");
+  let highCfg = await getTrainingConfigurationByUserId(uid);
+  const highInputs = await getOnboardingInputsByUserId(uid);
+  assert.equal(highInputs?.weeklyVolumeRawKm, 500, "raw self-report preserved");
+  assert.equal(highInputs?.weeklyVolumeKm, 250, "planning value is capped");
+  assert.equal(highCfg?.weeklyVolumeRawKm, 500, "raw value mirrored to config");
+  assert.equal(highCfg?.weeklyVolumeSanityStatus, "capped", "cap audit status mirrored");
+
   // A valid custom-distance (80 km) setup → plannable config persisted. (The
   // generation kick is best-effort — after() needs a request scope this test
   // lacks — so ok:true means "config set up", which is the contract that matters.)
@@ -4604,6 +4683,37 @@ test("update_training tool: partial change merges, preserves the rest", async ()
      VALUES ($1, ARRAY['Mon','Wed']::text[], 'finish', 21.1, 30)`,
     [uid],
   );
+
+  const highNoConfirm = await TOOL_HANDLERS.update_training(uid, {
+    weekly_volume_km: 500,
+  });
+  assert.match(
+    highNoConfirm.output,
+    /confirm whether that weekly volume is correct/i,
+    "coach asks before accepting an extreme weekly volume",
+  );
+  let volumeRow = await pool.query<{ vol: string; raw: string | null }>(
+    `SELECT reported_weekly_volume_km AS vol, weekly_volume_raw_km AS raw
+     FROM training_configurations WHERE user_id = $1`,
+    [uid],
+  );
+  assert.equal(Number(volumeRow.rows[0].vol), 30, "unconfirmed high volume does not mutate");
+  assert.equal(volumeRow.rows[0].raw, null, "raw high value not persisted before confirmation");
+
+  await TOOL_HANDLERS.update_training(uid, {
+    weekly_volume_km: 500,
+    available_days: ["Mon", "Wed", "Fri", "Sat"],
+    confirm_unusual_volume: true,
+  });
+  volumeRow = await pool.query<{ vol: string; raw: string | null; status: string | null }>(
+    `SELECT reported_weekly_volume_km AS vol, weekly_volume_raw_km AS raw,
+            weekly_volume_sanity_status AS status
+     FROM training_configurations WHERE user_id = $1`,
+    [uid],
+  );
+  assert.equal(Number(volumeRow.rows[0].vol), 250, "confirmed high volume stores planning cap");
+  assert.equal(Number(volumeRow.rows[0].raw), 500, "confirmed high volume preserves raw value");
+  assert.equal(volumeRow.rows[0].status, "capped", "confirmed high volume stores cap status");
 
   // Change days + ambition + volume; distance must be untouched.
   await TOOL_HANDLERS.update_training(uid, {

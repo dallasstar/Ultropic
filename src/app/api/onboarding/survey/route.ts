@@ -40,6 +40,7 @@ export async function POST(request: Request) {
       typeof body.preferredLongRunDay === "string" ? body.preferredLongRunDay : null,
     weeklyVolumeKm: num(body.weeklyVolumeKm),
     useDeviceVolume: body.useDeviceVolume === true,
+    confirmUnusualVolume: body.confirmUnusualVolume === true,
     weeklyDurationMin: num(body.weeklyDurationMin),
     useDeviceDuration: body.useDeviceDuration === true,
     zone2PaceSPerKm: num(body.zone2PaceSeconds),
@@ -58,8 +59,8 @@ export async function POST(request: Request) {
   const result = await setupTraining(userId, input);
   if (!result.ok) {
     return NextResponse.json(
-      { error: result.error },
-      { status: 400 },
+      { error: result.error, code: result.code, volumeSanity: result.volumeSanity },
+      { status: result.code === "weekly_volume_unusual" ? 409 : 400 },
     );
   }
 

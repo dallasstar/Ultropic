@@ -209,12 +209,21 @@ export function trainingBasisItems(
   const goal = [surface?.includes("trail") ? "Trail" : null, distanceLabel(goalKm)]
     .filter(Boolean)
     .join(" ");
-  const base =
-    training.reportedWeeklyVolumeKm != null ||
-    training.reportedWeeklyDurationMin != null
+  const rawVolume = training.weeklyVolumeRawKm;
+  const planningVolume = training.reportedWeeklyVolumeKm;
+  const cappedVolume =
+    rawVolume != null &&
+    planningVolume != null &&
+    rawVolume > planningVolume + 1;
+  const base = cappedVolume
+    ? `entered ${formatKm(rawVolume)} · planning cap ${formatKm(planningVolume)}`
+    : planningVolume != null || training.reportedWeeklyDurationMin != null
       ? [
-          "base",
-          formatKm(training.reportedWeeklyVolumeKm),
+          training.weeklyVolumeSanityStatus &&
+          training.weeklyVolumeSanityStatus !== "normal"
+            ? "high base"
+            : "base",
+          formatKm(planningVolume),
           formatDurationShort(training.reportedWeeklyDurationMin),
         ]
           .filter(Boolean)

@@ -1,5 +1,6 @@
 import type { TrainingConfiguration } from "@/lib/dashboard/user-settings";
 import { methodologyFromTraining } from "@/lib/training-plans/methodology";
+import { HIGH_VOLUME_WARN_KM } from "@/lib/training-plans/volume-sanity";
 
 const KM_PER_MI = 1.609344;
 const MIN_BASE_BRIDGE_WEEKS = 8;
@@ -166,6 +167,7 @@ function selectProfile(
   ambition: RaceAmbition,
   currentKm: number | null,
   totalWeeks: number,
+  preferHighestReady = false,
 ): { profile: ScheduleProfile; baseBuildRequired: boolean } {
   if (currentKm == null) {
     return { profile: profiles[0], baseBuildRequired: false };
@@ -182,7 +184,7 @@ function selectProfile(
   const baseBuildRequired =
     currentKm != null && currentKm < pool[pool.length - 1].prerequisiteKm;
 
-  if (ambition === "finish") {
+  if (ambition === "finish" && !preferHighestReady) {
     return { profile: pool[0], baseBuildRequired: currentKm != null && currentKm < pool[0].prerequisiteKm };
   }
   if (ambition === "personal_best") {
@@ -262,6 +264,12 @@ export function selectVolumeBackbone(
 
   const methodology = methodologyFromTraining(training);
   const ambition = raceAmbition(training);
+  const preferHighestReady =
+    currentWeeklyKm != null &&
+    currentWeeklyKm >= HIGH_VOLUME_WARN_KM &&
+    ["high", "confirmed_high", "capped", "device_conflict"].includes(
+      training.weeklyVolumeSanityStatus ?? "",
+    );
 
   if (methodology.bookKey === "pfitzingerFRR") {
     const selected = selectProfile(
@@ -269,6 +277,7 @@ export function selectVolumeBackbone(
       ambition,
       currentWeeklyKm,
       totalWeeks,
+      preferHighestReady,
     );
     return toBackbone(
       selected.profile,
@@ -279,7 +288,7 @@ export function selectVolumeBackbone(
   }
 
   if (methodology.bookKey === "pfitzingerAM") {
-    const selected = selectProfile(AM_MARATHON, ambition, currentWeeklyKm, totalWeeks);
+    const selected = selectProfile(AM_MARATHON, ambition, currentWeeklyKm, totalWeeks, preferHighestReady);
     return toBackbone(selected.profile, "pfitzingerAM", selected.baseBuildRequired, taperWeeksOverride);
   }
 

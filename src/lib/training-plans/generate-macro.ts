@@ -36,6 +36,7 @@ import {
   getEffectiveWeeklyVolumeKm,
   getEffectiveZone2PaceSPerKm,
 } from "@/lib/training-plans/reconcile";
+import { buildPlanVolumeSanityAudit } from "@/lib/training-plans/volume-sanity";
 import {
   appendPlanWeeks,
   getOrCreatePlanId,
@@ -843,6 +844,11 @@ export async function buildMacroPlan(
     getRecentLongRunKm(userId),
   ]);
   const currentWeeklyKm = effectiveVolume.value;
+  const volumeSanityAudit = buildPlanVolumeSanityAudit({
+    inputAudit: inputs?.weeklyVolumeSanityAudit ?? null,
+    effectiveWeeklyVolumeKm: effectiveVolume.value,
+    effectiveSource: effectiveVolume.source,
+  });
   const methodology = methodologyFromTraining(training);
   const selectedBackbone = selectVolumeBackbone(
     training,
@@ -864,6 +870,7 @@ export async function buildMacroPlan(
       availabilityRuleVersion: availability.ruleVersion,
       availabilityStatus: availability.status,
       availabilityAudit,
+      volumeSanityAudit: volumeSanityAudit ?? undefined,
     });
     return { ok: false, reason: availability.userMessage };
   }
@@ -901,6 +908,7 @@ export async function buildMacroPlan(
       availabilityRuleVersion: availability.ruleVersion,
       availabilityStatus: availability.status,
       availabilityAudit,
+      volumeSanityAudit: volumeSanityAudit ?? undefined,
     },
   );
   await replacePlanWeeks(planId, userId, ramped);

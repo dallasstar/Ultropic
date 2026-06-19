@@ -9,6 +9,11 @@ const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 type Ambition = "finish" | "finish_strong" | "personal_best";
 type Surface = "" | "technical_trail" | "runnable_trail" | "pavement";
 type StartChoice = "tomorrow" | "today" | "next_monday";
+type VolumeWarning = {
+  userMessage?: string | null;
+  rawWeeklyVolumeKm?: number | null;
+  planningWeeklyVolumeKm?: number | null;
+};
 
 function paceToSeconds(mmss: string): number | null {
   const m = mmss.trim().match(/^(\d{1,2}):([0-5]\d)$/);
@@ -102,6 +107,7 @@ export default function OnboardingModal({
   const [start, setStart] = useState<StartChoice>(initial?.start ?? "tomorrow");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [volumeWarning, setVolumeWarning] = useState<VolumeWarning | null>(null);
 
   if (!open) return null;
 
@@ -117,7 +123,7 @@ export default function OnboardingModal({
     setDays((prev) => (prev.includes(d) ? prev.filter((x) => x !== d) : [...prev, d]));
   }
 
-  async function submit() {
+  async function submit(confirmUnusualVolume = false) {
     setError("");
     if (!useDeviceVolume && !(volume.trim() !== "" && Number(volume) >= 0)) {
       setError("Enter your weekly distance.");
@@ -157,6 +163,7 @@ export default function OnboardingModal({
           elevationGainM: elev ? Number(elev) : null,
           useDeviceVolume,
           weeklyVolumeKm: useDeviceVolume ? null : Number(volume),
+          confirmUnusualVolume,
           useDeviceDuration,
           weeklyDurationMin:
             useDeviceDuration || durationHours.trim() === ""
@@ -177,7 +184,16 @@ export default function OnboardingModal({
         }),
       });
       if (!res.ok) {
-        const d = (await res.json().catch(() => null)) as { error?: string } | null;
+        const d = (await res.json().catch(() => null)) as {
+          error?: string;
+          code?: string;
+          volumeSanity?: VolumeWarning;
+        } | null;
+        if (res.status === 409 && d?.code === "weekly_volume_unusual") {
+          setVolumeWarning(d.volumeSanity ?? { userMessage: d.error });
+          setBusy(false);
+          return;
+        }
         setError(d?.error ?? "Couldn't build your plan. Please try again.");
         setBusy(false);
         return;
@@ -260,7 +276,10 @@ export default function OnboardingModal({
             <span className="ob-inline">
               <input
                 inputMode="decimal"
-                onChange={(e) => setVolume(e.target.value)}
+                onChange={(e) => {
+                  setVolume(e.target.value);
+                  setVolumeWarning(null);
+                }}
                 placeholder="e.g. 30"
                 value={volume}
               />
@@ -273,6 +292,28 @@ export default function OnboardingModal({
             <span className="ob-note">
               Used as a book-tier safety input; trail and ultra sessions show time
               first.
+            </span>
+          ) : null}
+          {volumeWarning ? (
+            <span className="ob-warning">
+              <span>
+                {volumeWarning.userMessage ??
+                  "That weekly distance looks unusually high. Please confirm it is correct."}
+              </span>
+              <span className="ob-warning-actions">
+                <button
+                  type="button"
+                  onClick={() => setVolumeWarning(null)}
+                >
+                  Edit
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void submit(true)}
+                >
+                  Yes, this is correct
+                </button>
+              </span>
             </span>
           ) : null}
         </label>

@@ -2,6 +2,10 @@ import { createHash, randomUUID } from "node:crypto";
 
 import { pool } from "@/lib/db";
 import { DEFAULT_TIMEZONE, todayInTimeZone } from "@/lib/time";
+import type {
+  VolumeSanityAudit,
+  VolumeSanityStatus,
+} from "@/lib/training-plans/volume-sanity";
 
 export type UserProfile = {
   userId: string;
@@ -74,6 +78,9 @@ export type TrainingConfiguration = {
   reportedWeeklyVolumeKm: number | null;
   reportedWeeklyVolumeKmSource: MetricSource | null;
   reportedWeeklyVolumeKmCapturedAt: Date | null;
+  weeklyVolumeRawKm: number | null;
+  weeklyVolumeSanityStatus: VolumeSanityStatus | null;
+  weeklyVolumeSanityAudit: VolumeSanityAudit | null;
   reportedWeeklyDurationMin: number | null;
   reportedWeeklyDurationSource: MetricSource | null;
   reportedWeeklyDurationCapturedAt: Date | null;
@@ -131,6 +138,9 @@ type TrainingConfigurationRow = {
   reported_weekly_volume_km: string | null;
   reported_weekly_volume_km_source: MetricSource | null;
   reported_weekly_volume_km_captured_at: Date | null;
+  weekly_volume_raw_km: string | null;
+  weekly_volume_sanity_status: VolumeSanityStatus | null;
+  weekly_volume_sanity_audit: VolumeSanityAudit | null;
   reported_weekly_duration_min: number | null;
   reported_weekly_duration_source: MetricSource | null;
   reported_weekly_duration_captured_at: Date | null;
@@ -209,6 +219,9 @@ function mapTrainingConfiguration(
     reportedWeeklyVolumeKm: numOrNull(row.reported_weekly_volume_km),
     reportedWeeklyVolumeKmSource: row.reported_weekly_volume_km_source,
     reportedWeeklyVolumeKmCapturedAt: row.reported_weekly_volume_km_captured_at,
+    weeklyVolumeRawKm: numOrNull(row.weekly_volume_raw_km),
+    weeklyVolumeSanityStatus: row.weekly_volume_sanity_status,
+    weeklyVolumeSanityAudit: row.weekly_volume_sanity_audit,
     reportedWeeklyDurationMin: row.reported_weekly_duration_min,
     reportedWeeklyDurationSource: row.reported_weekly_duration_source,
     reportedWeeklyDurationCapturedAt: row.reported_weekly_duration_captured_at,
@@ -813,6 +826,9 @@ export async function getTrainingConfigurationByUserId(userId: string) {
        reported_weekly_volume_km,
        reported_weekly_volume_km_source,
        reported_weekly_volume_km_captured_at,
+       weekly_volume_raw_km,
+       weekly_volume_sanity_status,
+       weekly_volume_sanity_audit,
        reported_weekly_duration_min,
        reported_weekly_duration_source,
        reported_weekly_duration_captured_at,
@@ -909,6 +925,9 @@ export async function upsertTrainingConfiguration(
        reported_weekly_volume_km,
        reported_weekly_volume_km_source,
        reported_weekly_volume_km_captured_at,
+       weekly_volume_raw_km,
+       weekly_volume_sanity_status,
+       weekly_volume_sanity_audit,
        reported_weekly_duration_min,
        reported_weekly_duration_source,
        reported_weekly_duration_captured_at,
@@ -1066,6 +1085,9 @@ export type OnboardingInputs = {
   availableDays: string[];
   preferredLongRunDay: WeekdayAbbr | null;
   weeklyVolumeKm: number | null;
+  weeklyVolumeRawKm: number | null;
+  weeklyVolumeSanityStatus: VolumeSanityStatus | null;
+  weeklyVolumeSanityAudit: VolumeSanityAudit | null;
   weeklyVolumeKmCapturedAt: Date | null;
   weeklyVolumeKmSource: MetricSource | null;
   weeklyDurationMin: number | null;
@@ -1091,6 +1113,9 @@ type OnboardingInputsRow = {
   available_days: string[];
   preferred_long_run_day: WeekdayAbbr | null;
   weekly_volume_km: string | null;
+  weekly_volume_raw_km: string | null;
+  weekly_volume_sanity_status: VolumeSanityStatus | null;
+  weekly_volume_sanity_audit: VolumeSanityAudit | null;
   weekly_volume_km_captured_at: Date | null;
   weekly_volume_km_source: MetricSource | null;
   weekly_duration_min: number | null;
@@ -1117,6 +1142,9 @@ function mapOnboardingInputs(row: OnboardingInputsRow): OnboardingInputs {
     availableDays: row.available_days ?? [],
     preferredLongRunDay: row.preferred_long_run_day,
     weeklyVolumeKm: numOrNull(row.weekly_volume_km),
+    weeklyVolumeRawKm: numOrNull(row.weekly_volume_raw_km),
+    weeklyVolumeSanityStatus: row.weekly_volume_sanity_status,
+    weeklyVolumeSanityAudit: row.weekly_volume_sanity_audit,
     weeklyVolumeKmCapturedAt: row.weekly_volume_km_captured_at,
     weeklyVolumeKmSource: row.weekly_volume_km_source,
     weeklyDurationMin: row.weekly_duration_min,
@@ -1141,7 +1169,8 @@ function mapOnboardingInputs(row: OnboardingInputsRow): OnboardingInputs {
 const ONBOARDING_INPUTS_COLUMNS = `
   user_id, goal_type, priority_race_distance_km, ambition, available_days,
   preferred_long_run_day,
-  weekly_volume_km, weekly_volume_km_captured_at, weekly_volume_km_source,
+  weekly_volume_km, weekly_volume_raw_km, weekly_volume_sanity_status,
+  weekly_volume_sanity_audit, weekly_volume_km_captured_at, weekly_volume_km_source,
   weekly_duration_min, weekly_duration_captured_at, weekly_duration_source,
   zone2_pace_s_per_km, zone2_pace_captured_at, zone2_pace_source,
   upcoming_race_distance_km, upcoming_race_elevation_gain_m, upcoming_race_surface,
@@ -1164,6 +1193,9 @@ export type OnboardingInputsWrite = {
   availableDays: string[];
   preferredLongRunDay: WeekdayAbbr | null;
   weeklyVolumeKm: number | null;
+  weeklyVolumeRawKm?: number | null;
+  weeklyVolumeSanityStatus?: VolumeSanityStatus | null;
+  weeklyVolumeSanityAudit?: VolumeSanityAudit | null;
   weeklyVolumeKmSource: MetricSource | null;
   weeklyDurationMin: number | null;
   weeklyDurationSource: MetricSource | null;
@@ -1189,7 +1221,8 @@ export async function upsertOnboardingInputs(
     `INSERT INTO onboarding_inputs (
        user_id, goal_type, priority_race_distance_km, ambition, available_days,
        preferred_long_run_day,
-       weekly_volume_km, weekly_volume_km_source, weekly_volume_km_captured_at,
+       weekly_volume_km, weekly_volume_raw_km, weekly_volume_sanity_status,
+       weekly_volume_sanity_audit, weekly_volume_km_source, weekly_volume_km_captured_at,
        weekly_duration_min, weekly_duration_source, weekly_duration_captured_at,
        zone2_pace_s_per_km, zone2_pace_source, zone2_pace_captured_at,
        upcoming_race_distance_km, upcoming_race_elevation_gain_m,
@@ -1198,10 +1231,10 @@ export async function upsertOnboardingInputs(
      ) VALUES (
        $1, $2, $3, $4, $5,
        $6,
-       $7, $8, CASE WHEN $7::numeric IS NULL THEN NULL ELSE NOW() END,
-       $9, $10, CASE WHEN $9::integer IS NULL THEN NULL ELSE NOW() END,
-       $11, $12, CASE WHEN $11::integer IS NULL THEN NULL ELSE NOW() END,
-       $13, $14, $15, $16, $17, NOW()
+       $7, $8, $9, $10::jsonb, $11, CASE WHEN $7::numeric IS NULL THEN NULL ELSE NOW() END,
+       $12, $13, CASE WHEN $12::integer IS NULL THEN NULL ELSE NOW() END,
+       $14, $15, CASE WHEN $14::integer IS NULL THEN NULL ELSE NOW() END,
+       $16, $17, $18, $19, $20, NOW()
      )
      ON CONFLICT (user_id) DO UPDATE SET
        goal_type = EXCLUDED.goal_type,
@@ -1210,6 +1243,9 @@ export async function upsertOnboardingInputs(
        available_days = EXCLUDED.available_days,
        preferred_long_run_day = EXCLUDED.preferred_long_run_day,
        weekly_volume_km = EXCLUDED.weekly_volume_km,
+       weekly_volume_raw_km = EXCLUDED.weekly_volume_raw_km,
+       weekly_volume_sanity_status = EXCLUDED.weekly_volume_sanity_status,
+       weekly_volume_sanity_audit = EXCLUDED.weekly_volume_sanity_audit,
        weekly_volume_km_source = EXCLUDED.weekly_volume_km_source,
        weekly_volume_km_captured_at = EXCLUDED.weekly_volume_km_captured_at,
        weekly_duration_min = EXCLUDED.weekly_duration_min,
@@ -1233,6 +1269,9 @@ export async function upsertOnboardingInputs(
       v.availableDays,
       v.preferredLongRunDay,
       v.weeklyVolumeKm,
+      v.weeklyVolumeRawKm ?? v.weeklyVolumeKm,
+      v.weeklyVolumeSanityStatus ?? null,
+      v.weeklyVolumeSanityAudit ? JSON.stringify(v.weeklyVolumeSanityAudit) : null,
       v.weeklyVolumeKmSource,
       v.weeklyDurationMin,
       v.weeklyDurationSource,
@@ -1334,6 +1373,30 @@ export async function setTrainingConfigSurveyFields(
   );
 }
 
+export async function setTrainingVolumeSanityAudit(
+  userId: string,
+  v: {
+    rawWeeklyVolumeKm: number | null;
+    status: VolumeSanityStatus | null;
+    audit: VolumeSanityAudit | null;
+  },
+): Promise<void> {
+  await pool.query(
+    `UPDATE training_configurations SET
+       weekly_volume_raw_km = $2::numeric,
+       weekly_volume_sanity_status = $3,
+       weekly_volume_sanity_audit = $4::jsonb,
+       updated_at = NOW()
+     WHERE user_id = $1`,
+    [
+      userId,
+      v.rawWeeklyVolumeKm,
+      v.status,
+      v.audit ? JSON.stringify(v.audit) : null,
+    ],
+  );
+}
+
 /**
  * Partial update of the plan-driving preferences on an EXISTING config — the
  * coach's update_training tool. COALESCE: a null arg leaves that field as-is, so
@@ -1351,6 +1414,9 @@ export async function updateTrainingPreferences(
     targetRaceTimeMinutes?: number | null;
     priorityRaceDistanceKm?: number | null;
     weeklyVolumeKm?: number | null;
+    weeklyVolumeRawKm?: number | null;
+    weeklyVolumeSanityStatus?: VolumeSanityStatus | null;
+    weeklyVolumeSanityAudit?: VolumeSanityAudit | null;
     weeklyDurationMin?: number | null;
     preferredLongRunDay?: WeekdayAbbr | null;
   },
@@ -1382,12 +1448,18 @@ export async function updateTrainingPreferences(
          CASE WHEN $8::numeric IS NOT NULL THEN 'self_reported' ELSE reported_weekly_volume_km_source END,
        reported_weekly_volume_km_captured_at =
          CASE WHEN $8::numeric IS NOT NULL THEN NOW() ELSE reported_weekly_volume_km_captured_at END,
-       reported_weekly_duration_min = COALESCE($9::integer, reported_weekly_duration_min),
+       weekly_volume_raw_km =
+         CASE WHEN $8::numeric IS NOT NULL THEN COALESCE($9::numeric, $8::numeric) ELSE weekly_volume_raw_km END,
+       weekly_volume_sanity_status =
+         CASE WHEN $8::numeric IS NOT NULL THEN $10 ELSE weekly_volume_sanity_status END,
+       weekly_volume_sanity_audit =
+         CASE WHEN $8::numeric IS NOT NULL THEN $11::jsonb ELSE weekly_volume_sanity_audit END,
+       reported_weekly_duration_min = COALESCE($12::integer, reported_weekly_duration_min),
        reported_weekly_duration_source =
-         CASE WHEN $9::integer IS NOT NULL THEN 'self_reported' ELSE reported_weekly_duration_source END,
+         CASE WHEN $12::integer IS NOT NULL THEN 'self_reported' ELSE reported_weekly_duration_source END,
        reported_weekly_duration_captured_at =
-         CASE WHEN $9::integer IS NOT NULL THEN NOW() ELSE reported_weekly_duration_captured_at END,
-       preferred_long_run_day = COALESCE($10::text, preferred_long_run_day),
+         CASE WHEN $12::integer IS NOT NULL THEN NOW() ELSE reported_weekly_duration_captured_at END,
+       preferred_long_run_day = COALESCE($13::text, preferred_long_run_day),
        updated_at = NOW()
      WHERE user_id = $1`,
     [
@@ -1399,6 +1471,9 @@ export async function updateTrainingPreferences(
       p.targetRaceTimeMinutes ?? null,
       p.priorityRaceDistanceKm ?? null,
       p.weeklyVolumeKm ?? null,
+      p.weeklyVolumeRawKm ?? null,
+      p.weeklyVolumeSanityStatus ?? null,
+      p.weeklyVolumeSanityAudit ? JSON.stringify(p.weeklyVolumeSanityAudit) : null,
       p.weeklyDurationMin ?? null,
       p.preferredLongRunDay ?? null,
     ],

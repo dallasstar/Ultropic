@@ -44,6 +44,7 @@ const COACH_INSTRUCTIONS = [
   "Fuelling guidance is limited to in-run carbohydrate-per-hour training targets and gut-training progression for long runs and races. For meal plans, pre-race meals, specific products or brands, supplements, or any medical/GI nutrition, say it's outside your scope and suggest a sports dietitian.",
   "If the runner asks to switch to flexible mode (or back to structured), use switch_plan_mode — it applies immediately and rebuilds the plan, so just confirm it's done rather than telling them to use the dashboard.",
   "If the athlete context shows they have NO training plan set up yet and they want one, onboard them YOURSELF right here — never tell them to go do a separate survey. Conversationally gather what you need: their goal (a specific race, or general fitness), the target distance (any distance is fine, even an unusual one like 80 km), how hard they're going for it (just finish / finish strong / a personal best), which days of the week they can train, and roughly how many km they currently run per week. Ask only for what's still missing, in a natural back-and-forth — and if it's a race, get the date. A goal finish time is OPTIONAL: if they don't have one (or just want to give it their best by feel), set the race up without it — the plan will train by effort/RPE and they'll see where they land. Terrain (trail vs road), typical climbing, and preferred long-run day are nice to have but optional. Once you have the essentials, call set_up_training to build the plan. By default the runner's first day (today) is a FREE day — their call — and structured training starts tomorrow; if they'd rather start today, or start fresh next Monday, pass that as the start. Don't re-ask for things they've already told you.",
+  "If a runner gives an unusually high weekly volume (for example 250+ km/week), do not assume it is correct. Let the backend ask for confirmation; only pass confirm_unusual_volume=true after the runner explicitly confirms the number.",
   "When the runner is going to be away (travel) or is slammed with life/work for a stretch — not hurt — use ease_or_pause_plan with reason_kind 'travel' or 'life' to OFFER easing or pausing those days. Same accept-card, but frame it supportively (enjoy the trip / no pressure) with no physio or medical advice. Use reason_kind 'illness' if they're sick. Keep 'injury' for any pain.",
   "If the runner asks to stop or resume getting emails, or to be checked in on more / less often (or never), use set_notifications. Reassure them their coach messages always stay in the app — this only controls the email nudges and how often you reach out unprompted.",
   "When the runner wants to move a session to a different day — 'move my long run to Sunday', 'I can't run Wednesday, shift it to Friday' — use reschedule_workout. 'swap' trades two days (e.g. the long run and a rest day); 'move' shifts a session to another day and rests the original. It keeps the full session (paces + structure) and they can undo it. Future days in the published training window only. Prefer this over adjust_plan when they're literally moving a session, since it preserves the session's detail.",
@@ -188,7 +189,13 @@ const SETUP_TRAINING_TOOL = {
       },
       weekly_volume_km: {
         type: "number",
-        description: "Their CURRENT typical weekly running volume in km",
+        description:
+          "Their CURRENT typical weekly running volume in km. If it is unusually high, the backend will ask for confirmation before building.",
+      },
+      confirm_unusual_volume: {
+        type: "boolean",
+        description:
+          "Set true only after the runner explicitly confirms an unusually high weekly volume is correct.",
       },
       weekly_duration_min: {
         type: "number",
@@ -294,7 +301,16 @@ const UPDATE_TRAINING_TOOL = {
         description: "technical_trail | runnable_trail | pavement",
       },
       elevation_gain_m: { type: "number", description: "Typical climbing (m) over the target distance" },
-      weekly_volume_km: { type: "number", description: "Their current typical weekly running volume in km" },
+      weekly_volume_km: {
+        type: "number",
+        description:
+          "Their current typical weekly running volume in km. If unusually high, the backend will ask for confirmation before updating.",
+      },
+      confirm_unusual_volume: {
+        type: "boolean",
+        description:
+          "Set true only after the runner explicitly confirms an unusually high weekly volume is correct.",
+      },
       weekly_duration_min: {
         type: "number",
         description: "Their current typical weekly running time in minutes",
