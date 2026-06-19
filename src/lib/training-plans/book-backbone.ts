@@ -5,7 +5,7 @@ import { HIGH_VOLUME_WARN_KM } from "@/lib/training-plans/volume-sanity";
 const KM_PER_MI = 1.609344;
 const MIN_BASE_BRIDGE_WEEKS = 8;
 
-export const VOLUME_RULE_VERSION = "book-backbone-v2-safe-start";
+export const VOLUME_RULE_VERSION = "book-backbone-v3-koop-high-base";
 
 type RaceAmbition = "finish" | "finish_strong" | "personal_best";
 
@@ -201,29 +201,126 @@ function selectProfile(
   };
 }
 
-function koopProfile(distanceKm: number, ambition: RaceAmbition): ScheduleProfile {
+const KOOP_ASSUMED_TECHNICAL_KM_PER_HOUR = 8;
+const KOOP_HIGH_BASE_PEAK_FACTOR: Record<RaceAmbition, number> = {
+  finish: 1,
+  finish_strong: 1.1,
+  personal_best: 1.25,
+};
+
+function roundTo5Min(minutes: number) {
+  return Math.max(0, Math.round(minutes / 5) * 5);
+}
+
+function clamp(value: number, min: number, max: number) {
+  return Math.max(min, Math.min(max, value));
+}
+
+function safeHighBasePeak(
+  current: number,
+  factor: number,
+  totalWeeks: number,
+  taperWeeks: number,
+  peakHoldWeeks: number,
+) {
+  const growthSteps = Math.max(0, totalWeeks - taperWeeks - peakHoldWeeks - 1);
+  const rampCeiling = current * Math.pow(1.1, growthSteps);
+  return Math.min(current * factor, rampCeiling);
+}
+
+function currentKmPerHour(
+  currentWeeklyKm: number | null,
+  currentWeeklyDurationMin: number | null,
+) {
+  if (
+    currentWeeklyKm == null ||
+    currentWeeklyDurationMin == null ||
+    currentWeeklyKm <= 0 ||
+    currentWeeklyDurationMin <= 0
+  ) {
+    return KOOP_ASSUMED_TECHNICAL_KM_PER_HOUR;
+  }
+  return clamp(currentWeeklyKm / (currentWeeklyDurationMin / 60), 5, 14);
+}
+
+function koopProfile(
+  distanceKm: number,
+  ambition: RaceAmbition,
+  totalWeeks: number,
+  currentWeeklyKm: number | null,
+  currentWeeklyDurationMin: number | null,
+): ScheduleProfile {
   const minHours = distanceKm >= 100 ? 9 : 6;
-  const ambitionHours =
+  const baselineHours =
     ambition === "personal_best" ? minHours + 2 : ambition === "finish_strong" ? minHours + 1 : minHours;
-  const assumedTechnicalKmPerHour = 8;
-  const peakKm = Math.round(ambitionHours * assumedTechnicalKmPerHour);
-  const startKm = Math.round(Math.max(32, peakKm * 0.65));
+  const baselineDurationMin = baselineHours * 60;
+  const taperWeeks = 4;
+  const peakHoldWeeks = distanceKm >= 100 ? 6 : 3;
+  const highBaseFactor = KOOP_HIGH_BASE_PEAK_FACTOR[ambition];
+  const absoluteDurationCapMin = (distanceKm >= 100 ? 20 : 15) * 60;
+  const highBaseDuration =
+    currentWeeklyDurationMin != null && currentWeeklyDurationMin > baselineDurationMin * 0.9
+      ? safeHighBasePeak(
+          currentWeeklyDurationMin,
+          highBaseFactor,
+          totalWeeks,
+          taperWeeks,
+          peakHoldWeeks,
+        )
+      : null;
+  const baselinePeakKm = Math.round(baselineHours * KOOP_ASSUMED_TECHNICAL_KM_PER_HOUR);
+  const highBaseKm =
+    currentWeeklyKm != null && currentWeeklyKm > baselinePeakKm * 0.9
+      ? safeHighBasePeak(
+          currentWeeklyKm,
+          highBaseFactor,
+          totalWeeks,
+          taperWeeks,
+          peakHoldWeeks,
+        )
+      : null;
+  const kmDerivedDuration =
+    highBaseKm != null
+      ? (highBaseKm / KOOP_ASSUMED_TECHNICAL_KM_PER_HOUR) * 60
+      : null;
+  const peakDurationMin = roundTo5Min(
+    Math.min(
+      absoluteDurationCapMin,
+      Math.max(baselineDurationMin, highBaseDuration ?? 0, kmDerivedDuration ?? 0),
+    ),
+  );
+  const kmPerHour = currentKmPerHour(currentWeeklyKm, currentWeeklyDurationMin);
+  const peakKm = Math.max(
+    baselinePeakKm,
+    Math.round((peakDurationMin / 60) * kmPerHour),
+    Math.round(highBaseKm ?? 0),
+  );
+  const baselineStartKm = Math.round(Math.max(32, baselinePeakKm * 0.65));
+  const startKm =
+    currentWeeklyKm != null && currentWeeklyKm > baselineStartKm
+      ? Math.min(Math.round(currentWeeklyKm), peakKm)
+      : baselineStartKm;
+  const highBaseSuffix =
+    peakDurationMin > baselineDurationMin ? `-${Math.round(peakDurationMin / 60)}h` : "";
   return {
-    key: `koop-ultra-${distanceKm >= 100 ? "100k-plus" : "50k-50m"}-${ambition}`,
+    key: `koop-ultra-${distanceKm >= 100 ? "100k-plus" : "50k-50m"}-${ambition}${highBaseSuffix}`,
     bookKey: "koop",
     family: "koop-ultra",
-    label: `Koop ultra ${ambitionHours}h minimum-maximum`,
+    label:
+      peakDurationMin > baselineDurationMin
+        ? `Koop ultra ${Math.round(peakDurationMin / 60)}h peak target (${minHours}h minimum maximum)`
+        : `Koop ultra ${baselineHours}h minimum maximum`,
     durationWeeks: distanceKm >= 100 ? 20 : 16,
-    prerequisiteKm: Math.round(startKm * 0.8),
+    prerequisiteKm: Math.round(Math.max(baselineStartKm * 0.8, startKm * 0.8)),
     startKm,
     peakKm,
-    taperWeeks: 4,
-    peakHoldWeeks: distanceKm >= 100 ? 6 : 3,
+    taperWeeks,
+    peakHoldWeeks,
     raceWeekMult: 0.35,
     downWeekMult: 0.7,
     longRunShare: 0.38,
     longRunCapKm: Math.round(distanceKm * 0.75),
-    peakDurationMin: ambitionHours * 60,
+    peakDurationMin,
   };
 }
 
@@ -258,6 +355,7 @@ export function selectVolumeBackbone(
   currentWeeklyKm: number | null,
   totalWeeks: number,
   taperWeeksOverride?: number,
+  currentWeeklyDurationMin?: number | null,
 ): VolumeBackbone | null {
   const distanceKm = effectiveDistanceKm(training);
   if (distanceKm == null) return null;
@@ -292,5 +390,16 @@ export function selectVolumeBackbone(
     return toBackbone(selected.profile, "pfitzingerAM", selected.baseBuildRequired, taperWeeksOverride);
   }
 
-  return toBackbone(koopProfile(distanceKm, ambition), "koop", false, taperWeeksOverride);
+  return toBackbone(
+    koopProfile(
+      distanceKm,
+      ambition,
+      totalWeeks,
+      currentWeeklyKm,
+      currentWeeklyDurationMin ?? null,
+    ),
+    "koop",
+    false,
+    taperWeeksOverride,
+  );
 }

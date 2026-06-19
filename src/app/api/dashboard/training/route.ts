@@ -13,6 +13,10 @@ import {
   resolveStructuredStart,
   type StartChoice,
 } from "@/lib/training-plans/free-start";
+import {
+  macroStartDateForStructuredStart,
+  racePlanWeeksFromStart,
+} from "@/lib/training-plans/generate-macro";
 import { evaluateAvailabilityFeasibility } from "@/lib/training-plans/availability-feasibility";
 import { runPlanGeneration } from "@/lib/training-plans/run";
 import {
@@ -242,6 +246,17 @@ export async function PUT(request: Request) {
   }
 
   const currentTraining = await getTrainingConfigurationByUserId(session.user.id);
+  const today = todayInTimeZone(await getUserTimezone(session.user.id));
+  const candidateStructuredStart = startChoice
+    ? resolveStructuredStart(today, startChoice)
+    : today;
+  const horizon = racePlanWeeksFromStart(
+    macroStartDateForStructuredStart(candidateStructuredStart),
+    raceDate,
+  );
+  if (!horizon.ok) {
+    return NextResponse.json({ error: horizon.reason }, { status: 400 });
+  }
   const candidateTraining = {
     ...(currentTraining ?? {}),
     goalsDescription,
@@ -260,6 +275,7 @@ export async function PUT(request: Request) {
   } as TrainingConfiguration;
   const feasibility = evaluateAvailabilityFeasibility(candidateTraining, {
     currentWeeklyKm: currentTraining?.reportedWeeklyVolumeKm ?? null,
+    currentWeeklyDurationMin: currentTraining?.reportedWeeklyDurationMin ?? null,
   });
   if (feasibility.status === "infeasible") {
     return NextResponse.json({ error: feasibility.userMessage }, { status: 400 });
@@ -304,10 +320,7 @@ export async function PUT(request: Request) {
   // Queue generation and run it in the background so the request returns
   // immediately. The client polls GET for the plan status.
   const structuredStartDate = startChoice
-    ? resolveStructuredStart(
-        todayInTimeZone(await getUserTimezone(session.user.id)),
-        startChoice,
-      )
+    ? resolveStructuredStart(today, startChoice)
     : undefined;
   const { planId, alreadyInFlight } = await enqueuePlan(session.user.id, {
     structuredStartDate,

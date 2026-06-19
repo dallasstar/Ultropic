@@ -758,6 +758,7 @@ async function handleUpdateTraining(userId: string, args: unknown): Promise<Tool
     } as TrainingConfiguration;
     const feasibility = evaluateAvailabilityFeasibility(candidate, {
       currentWeeklyKm: candidate.reportedWeeklyVolumeKm,
+      currentWeeklyDurationMin: candidate.reportedWeeklyDurationMin,
     });
     if (feasibility.status === "infeasible") {
       await recordCoachAction(userId, {

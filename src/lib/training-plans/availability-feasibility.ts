@@ -163,6 +163,35 @@ function estimateMaxPeakKm(
   return Math.max(12, Math.round(maxPeakDurationMin * kmPerMin));
 }
 
+function highBasePeakDurationFactor(training: TrainingConfiguration) {
+  const ambition = raceAmbition(training);
+  if (ambition === "personal_best") return 1.25;
+  if (ambition === "finish_strong") return 1.1;
+  return 1;
+}
+
+function adjustedMaxPeakDurationMin(args: {
+  training: TrainingConfiguration;
+  rule: Rule;
+  availableRunDays: number;
+  currentWeeklyDurationMin: number | null | undefined;
+}) {
+  const base = args.availableRunDays * args.rule.maxAverageRunMin;
+  const current = args.currentWeeklyDurationMin;
+  if (
+    current == null ||
+    current <= 0 ||
+    args.availableRunDays < args.rule.recommendedDays ||
+    current <= base * 0.9
+  ) {
+    return base;
+  }
+  return Math.max(
+    base,
+    Math.round(current * highBasePeakDurationFactor(args.training)),
+  );
+}
+
 function labelForGoal(goalClass: AvailabilityGoalClass) {
   switch (goalClass) {
     case "ultra_100m":
@@ -200,6 +229,7 @@ export function evaluateAvailabilityFeasibility(
   training: TrainingConfiguration,
   opts: {
     currentWeeklyKm?: number | null;
+    currentWeeklyDurationMin?: number | null;
     totalWeeks?: number | null;
     volumeBackbone?: VolumeBackbone | null;
   } = {},
@@ -215,8 +245,19 @@ export function evaluateAvailabilityFeasibility(
   const totalWeeks = opts.totalWeeks ?? 20;
   const backbone =
     opts.volumeBackbone ??
-    selectVolumeBackbone(training, opts.currentWeeklyKm ?? null, totalWeeks);
-  const maxPeakDurationMin = availableRunDays * rule.maxAverageRunMin;
+    selectVolumeBackbone(
+      training,
+      opts.currentWeeklyKm ?? null,
+      totalWeeks,
+      undefined,
+      opts.currentWeeklyDurationMin ?? null,
+    );
+  const maxPeakDurationMin = adjustedMaxPeakDurationMin({
+    training,
+    rule,
+    availableRunDays,
+    currentWeeklyDurationMin: opts.currentWeeklyDurationMin,
+  });
   const maxPeakKm = estimateMaxPeakKm(training, maxPeakDurationMin, backbone);
   const peakDurationMin = estimatePeakDurationMin(training, backbone);
   const reasons: string[] = [];

@@ -48,7 +48,8 @@ import {
 } from "@/lib/training-plans/macro-store";
 import { hasRoomForKeyEndurance } from "@/lib/training-plans/week-policy";
 
-const MAX_WEEKS = 30;
+export const MAX_RACE_WEEKS = 78;
+const MACRO_LLM_MAX_WEEKS = 30;
 // No-race "general improvement" plans have no race to count back from, so they
 // run a fixed horizon of repeating build/recovery cycles; regeneration renews it.
 const GENERAL_PLAN_WEEKS = 16;
@@ -191,9 +192,10 @@ export function applyVertRamp(
 // The LLM authors phase/focus/coach_note, but the numeric backbone comes from
 // the selected book envelope in book-backbone.ts. Pfitzinger schedules provide
 // the weekly-volume rails for road 5K-half and marathon goals; Koop ultra goals
-// use his time/terrain "minimum maximum" concept converted into conservative
-// weekly-km display values. Current fitness gates the selected tier before
-// ambition can move a runner upward.
+// use his time/terrain "minimum maximum" concept as a floor, then shape higher
+// peak targets from the runner's current time/km base when that base is already
+// beyond the minimum. Current fitness gates the selected tier before ambition
+// can move a runner upward.
 // The nominal taper length (weeks) an A-race build ends with. Exported so the
 // multi-race coaching contract (racePrep / isInTaper) can't silently diverge
 // from the engine. The actual per-plan taper is clamped to Math.min(this, n-3)
@@ -540,9 +542,73 @@ function formatRaceTime(totalMinutes: number | null) {
   return `${h}:${m.toString().padStart(2, "0")}`;
 }
 
+function deterministicMacroWeeks(opts: {
+  startDate: string;
+  totalWeeks: number;
+  weekOffset: number;
+  hasRace: boolean;
+  taperWeeks: number;
+}): PlanWeekInput[] {
+  const peakWeeks = opts.hasRace ? 4 : 0;
+  return Array.from({ length: opts.totalWeeks }, (_, i) => {
+    const weekNumber = opts.weekOffset + i + 1;
+    const idx = i + 1;
+    const inTaper = opts.hasRace && idx > opts.totalWeeks - opts.taperWeeks;
+    const inPeak =
+      opts.hasRace &&
+      !inTaper &&
+      idx > opts.totalWeeks - opts.taperWeeks - peakWeeks;
+    const isRecovery = !inTaper && !inPeak && idx > 1 && idx % 4 === 0;
+    const phase = inTaper
+      ? "taper"
+      : isRecovery
+        ? "recovery"
+        : inPeak
+          ? "peak"
+          : idx <= 4
+            ? "base"
+            : "build";
+    return {
+      weekNumber,
+      startDate: addDays(opts.startDate, i * 7),
+      phase,
+      targetKm: null,
+      longRunKm: null,
+      targetDurationMin: null,
+      longRunDurationMin: null,
+      targetElevationGainM: null,
+      focus: null,
+      coachNote: null,
+    };
+  });
+}
+
 export type MacroResult =
   | { ok: true; planId: string; totalWeeks: number; startDate: string }
   | { ok: false; reason: string };
+
+export function racePlanWeeksFromStart(
+  startDate: string,
+  raceDate: string,
+): { ok: true; totalWeeks: number } | { ok: false; reason: string } {
+  const raceMonday = mondayOf(raceDate);
+  const span = Math.round(
+    (parseUTC(raceMonday).getTime() - parseUTC(startDate).getTime()) /
+      (7 * 86_400_000),
+  );
+  const totalWeeks = span + 1;
+  if (totalWeeks < 2) {
+    return { ok: false, reason: "Race is too close for a multi-week plan." };
+  }
+  if (totalWeeks > MAX_RACE_WEEKS) {
+    return {
+      ok: false,
+      reason:
+        "Race date is too far away. Ultropic supports race plans up to 78 weeks out.",
+    };
+  }
+  return { ok: true, totalWeeks };
+}
 
 /**
  * Ask the LLM for one block of macro weeks (race or general per training.raceDate),
@@ -583,7 +649,6 @@ async function generateMacroWeeks(opts: {
   const hasRace = Boolean(training.raceDate);
   const priorityKm = effectiveDistanceKm(training);
   const ambitionLabel = training.raceAmbition?.replaceAll("_", " ") ?? "finish strong";
-  const openai = createOpenAIClient();
 
   // Distance × surface → which book frames this plan and which store(s) retrieval
   // queries. Phase 1: drives store scoping + a framing line only; the
@@ -600,6 +665,18 @@ async function generateMacroWeeks(opts: {
     1,
     Math.min(volumeBackbone?.taperWeeks ?? methodology.taperWeeks, totalWeeks - 3),
   );
+
+  if (totalWeeks > MACRO_LLM_MAX_WEEKS) {
+    return deterministicMacroWeeks({
+      startDate,
+      totalWeeks,
+      weekOffset,
+      hasRace,
+      taperWeeks: effectiveTaperWeeks,
+    });
+  }
+
+  const openai = createOpenAIClient();
 
   // Terrain is resolved HERE, in code — the LLM is handed a FACT, never a
   // "if the goal is hilly ..." conditional it must self-apply (the root cause of
@@ -807,15 +884,9 @@ export async function buildMacroPlan(
 
   let totalWeeks: number;
   if (hasRace) {
-    const raceMonday = mondayOf(training.raceDate as string);
-    const span = Math.round(
-      (parseUTC(raceMonday).getTime() - parseUTC(startDate).getTime()) /
-        (7 * 86_400_000),
-    );
-    totalWeeks = Math.min(MAX_WEEKS, span + 1);
-    if (totalWeeks < 2) {
-      return { ok: false, reason: "Race is too close for a multi-week plan." };
-    }
+    const horizon = racePlanWeeksFromStart(startDate, training.raceDate as string);
+    if (!horizon.ok) return horizon;
+    totalWeeks = horizon.totalWeeks;
   } else {
     totalWeeks = GENERAL_PLAN_WEEKS;
   }
@@ -855,9 +926,12 @@ export async function buildMacroPlan(
     training,
     currentWeeklyKm,
     totalWeeks,
+    undefined,
+    effectiveDuration.value,
   );
   const availability = evaluateAvailabilityFeasibility(training, {
     currentWeeklyKm,
+    currentWeeklyDurationMin: effectiveDuration.value,
     totalWeeks,
     volumeBackbone: selectedBackbone,
   });

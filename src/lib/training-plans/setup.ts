@@ -22,6 +22,10 @@ import {
   type StartChoice,
 } from "@/lib/training-plans/free-start";
 import {
+  macroStartDateForStructuredStart,
+  racePlanWeeksFromStart,
+} from "@/lib/training-plans/generate-macro";
+import {
   evaluateAvailabilityFeasibility,
   type AvailabilityStatus,
 } from "@/lib/training-plans/availability-feasibility";
@@ -198,6 +202,18 @@ export async function setupTraining(
     raceDistanceKm > 0 &&
     raceDate != null;
   const effectiveGoalType: "race" | "general" = datedRace ? "race" : "general";
+  let structuredStartForGeneration: string | null = null;
+  if (datedRace) {
+    const today = todayInTimeZone(await getUserTimezone(userId));
+    structuredStartForGeneration = resolveStructuredStart(today, input.startChoice);
+    const horizon = racePlanWeeksFromStart(
+      macroStartDateForStructuredStart(structuredStartForGeneration),
+      raceDate,
+    );
+    if (!horizon.ok) {
+      return { ok: false, error: horizon.reason };
+    }
+  }
   // For a dated race, default the soft fields so the completeness check passes;
   // for general keep whatever terrain was given (the vert ramp uses it) or null.
   const resolvedSurface: Surface | null = datedRace ? surface ?? "pavement" : surface;
@@ -219,6 +235,7 @@ export async function setupTraining(
   } as TrainingConfiguration;
   const feasibility = evaluateAvailabilityFeasibility(candidateTraining, {
     currentWeeklyKm: weeklyVolumeKm,
+    currentWeeklyDurationMin: weeklyDurationMin,
   });
   if (feasibility.status === "infeasible") {
     return { ok: false, error: feasibility.userMessage };
@@ -293,8 +310,12 @@ export async function setupTraining(
   // Kick off generation with the chosen start. Best-effort: the config is already
   // committed (ok means "set up"), and the dashboard's empty-state lets them retry.
   try {
-    const today = todayInTimeZone(await getUserTimezone(userId));
-    const structuredStart = resolveStructuredStart(today, input.startChoice);
+    const structuredStart =
+      structuredStartForGeneration ??
+      resolveStructuredStart(
+        todayInTimeZone(await getUserTimezone(userId)),
+        input.startChoice,
+      );
     await regeneratePlanInBackground(userId, { structuredStartDate: structuredStart });
   } catch {
     // e.g. called outside a request scope — the plan can still be generated on

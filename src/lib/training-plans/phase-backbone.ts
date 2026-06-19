@@ -114,9 +114,9 @@ const PHASES: Record<TrainingPhaseKey, PhaseTemplate> = {
     title: "Recovery",
     goal: "Absorb the previous training before the next build.",
     volumeStance: "unload week",
-    volumeMultiplier: 1,
-    longRunMultiplier: 1,
-    elevationMultiplier: 1,
+    volumeMultiplier: 0.75,
+    longRunMultiplier: 0.75,
+    elevationMultiplier: 0.75,
   },
   taper: {
     key: "taper",
@@ -356,19 +356,19 @@ function shapeWeeks(
       ...w,
       targetKm,
       longRunKm:
-        p.key === "recovery" || p.key === "taper"
+        p.key === "taper"
           ? w.longRunKm
           : roundNullable(w.longRunKm, longRatio),
       targetDurationMin:
-        p.key === "recovery" || p.key === "taper"
+        p.key === "taper"
           ? w.targetDurationMin
           : roundNullable(w.targetDurationMin ?? null, ratio),
       longRunDurationMin:
-        p.key === "recovery" || p.key === "taper"
+        p.key === "taper"
           ? w.longRunDurationMin
           : roundNullable(w.longRunDurationMin ?? null, longRatio),
       targetElevationGainM:
-        p.key === "recovery" || p.key === "taper"
+        p.key === "taper"
           ? w.targetElevationGainM
           : roundNullable(w.targetElevationGainM, elevationRatio),
       trainingPhaseKey: p.key,

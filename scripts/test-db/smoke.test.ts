@@ -937,7 +937,7 @@ test("safe-start volume ramp — personal best begins at current weekly volume",
 
   const backbone = selectVolumeBackbone(half, 50, weeks.length, 2);
   assert.equal(backbone?.scheduleKey, "frr-half-31-47");
-  assert.equal(backbone?.volumeRuleVersion, "book-backbone-v2-safe-start");
+  assert.equal(backbone?.volumeRuleVersion, "book-backbone-v3-koop-high-base");
 
   const ramped = applyVolumeRamp(weeks as never, half, 50, 2, backbone);
   assert.equal(ramped[0].targetKm, 50, "week 1 is the current base, not a PB bump");
@@ -1439,6 +1439,119 @@ test("time-first macro targets — Koop ultra makes hours explicit", async () =>
     timed.every((w) => w.targetKm != null && w.targetDurationMin != null),
     "Koop weeks keep km while adding time",
   );
+});
+
+test("time-first macro targets — high-base Koop PB is not capped at the minimum maximum", async () => {
+  const { selectVolumeBackbone } = await import("@/lib/training-plans/book-backbone");
+  const { evaluateAvailabilityFeasibility } = await import(
+    "@/lib/training-plans/availability-feasibility"
+  );
+  const { applyDurationTargets, applyVertRamp, applyVolumeRamp } = await import(
+    "@/lib/training-plans/generate-macro"
+  );
+  const { methodologyFromTraining } = await import("@/lib/training-plans/methodology");
+  const { applyPhaseStrategy } = await import("@/lib/training-plans/phase-backbone");
+  const base = "2026-06-22";
+  const weeks = Array.from({ length: 30 }, (_, i) => ({
+    weekNumber: i + 1,
+    startDate: addUTC(base, i * 7),
+    phase: i >= 26 ? "taper" : i > 0 && i % 4 === 3 ? "recovery" : "build",
+    targetKm: null,
+    longRunKm: null,
+    targetElevationGainM: null,
+    focus: null,
+    coachNote: null,
+  }));
+  const ultra = {
+    raceDate: "2027-01-16",
+    targetDistance: 50,
+    targetDistanceUnit: "km",
+    targetSurface: "technical_trail",
+    targetElevationGain: 2500,
+    targetElevationUnit: "m",
+    priorityRaceDistanceKm: 50,
+    raceAmbition: "personal_best",
+    availableDays: ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat"],
+  } as never;
+
+  const backbone = selectVolumeBackbone(ultra, 120, weeks.length, 4, 720);
+  assert.equal(backbone?.bookKey, "koop");
+  assert.ok((backbone?.peakDurationMin ?? 0) >= 900, "12h PB runner can build beyond the 8h floor");
+  assert.ok((backbone?.peakKm ?? 0) >= 150, "120km base is not collapsed to the old 64km cap");
+  const availability = evaluateAvailabilityFeasibility(ultra, {
+    currentWeeklyKm: 120,
+    currentWeeklyDurationMin: 720,
+    totalWeeks: weeks.length,
+    volumeBackbone: backbone,
+  });
+  assert.equal(availability.status, "feasible");
+
+  const ramped = applyDurationTargets(
+    applyVertRamp(applyVolumeRamp(weeks as never, ultra, 120, 4, backbone), ultra),
+    ultra,
+    360,
+    backbone,
+  );
+  assert.equal(ramped[0].targetKm, 120, "week 1 starts from the reported current base");
+  assert.equal(ramped[0].targetDurationMin, 720, "week 1 time starts from the reported 12h base");
+  const phased = applyPhaseStrategy({
+    weeks: ramped,
+    training: ultra,
+    methodology: methodologyFromTraining(ultra),
+    volumeBackbone: backbone,
+    currentWeeklyKm: 120,
+    availabilityStatus: availability.status,
+  });
+  assert.ok(
+    (phased.weeks[0].targetKm ?? 0) >= 110,
+    "speed phase may hold load steady but must not detrain a high-base runner",
+  );
+  assert.ok(
+    Math.max(...phased.weeks.map((w) => w.targetDurationMin ?? 0)) >= 850,
+    "peak time stays in the high-base range",
+  );
+});
+
+test("race horizon — supported far-future races are not truncated at 30 weeks", async () => {
+  const { MAX_RACE_WEEKS, racePlanWeeksFromStart } = await import(
+    "@/lib/training-plans/generate-macro"
+  );
+  const aprilRace = racePlanWeeksFromStart("2026-06-22", "2027-04-10");
+  assert.equal(aprilRace.ok, true);
+  assert.ok(aprilRace.ok && aprilRace.totalWeeks > 30, "April race keeps the full horizon");
+  assert.ok(aprilRace.ok && aprilRace.totalWeeks <= MAX_RACE_WEEKS);
+
+  const tooFar = racePlanWeeksFromStart("2026-06-22", "2028-02-05");
+  assert.equal(tooFar.ok, false);
+  assert.match(tooFar.ok ? "" : tooFar.reason, /78 weeks/i);
+});
+
+test("plan milestone — time-first key sessions do not show zero-km targets", async () => {
+  const { formatMilestoneKeySession } = await import("@/lib/coach/plan-milestone");
+  const line = formatMilestoneKeySession(
+    {
+      date: "2026-07-02",
+      workoutType: "intervals",
+      plannedDistanceKm: 0,
+      plannedDurationMin: 45,
+      targetElevationGainM: 240,
+      structure: [
+        {
+          label: "Rep",
+          detail: "hard uphill",
+          durationMin: 3,
+          durationSec: null,
+          effort: "hard",
+          rpe: "8-9",
+        },
+      ],
+    } as never,
+    "time_vert_first",
+  );
+  assert.match(line, /45 min/);
+  assert.match(line, /RPE 8-9/);
+  assert.match(line, /↑240 m/);
+  assert.doesNotMatch(line, /0 km/);
 });
 
 test("time-first macro targets — trail half derives time from FRR km + terrain", async () => {

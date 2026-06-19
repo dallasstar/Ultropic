@@ -71,6 +71,7 @@ export async function POST(request: Request) {
   }
   const feasibility = evaluateAvailabilityFeasibility(training, {
     currentWeeklyKm: training.reportedWeeklyVolumeKm,
+    currentWeeklyDurationMin: training.reportedWeeklyDurationMin,
   });
   if (feasibility.status === "infeasible") {
     return NextResponse.json({ error: feasibility.userMessage }, { status: 400 });
