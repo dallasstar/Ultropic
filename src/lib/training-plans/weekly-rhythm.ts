@@ -1,9 +1,12 @@
 import type { WeekdayAbbr } from "@/lib/dashboard/user-settings";
+import {
+  selectedRunDaysOrAll,
+  WEEKDAYS,
+} from "@/lib/training-plans/rest-day-policy";
 import type { GeneratedWorkout } from "@/lib/training-plans/store";
 import { hasRoomForKeyEndurance } from "@/lib/training-plans/week-policy";
 import type { KeySession } from "@/lib/training-plans/workout-library";
 
-const WEEKDAYS: WeekdayAbbr[] = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 const QUALITY_TYPES = new Set(["tempo", "threshold", "intervals"]);
 const HARD_TYPES = new Set(["tempo", "threshold", "intervals", "long", "race"]);
 
@@ -195,6 +198,32 @@ function chooseQualityDate(
   return chooseByWeekday(pool, ["Tue", "Thu", "Wed", "Fri", "Mon", "Sat", "Sun"]);
 }
 
+function chooseAutomaticRestDate(
+  dates: string[],
+  slots: Map<string, WeeklyRhythmSlot>,
+): string | null {
+  const restable = dates.filter((d) => {
+    const kind = slots.get(d)?.kind;
+    return kind === "easy" || kind === "recovery";
+  });
+  const choose = (pool: string[], order: WeekdayAbbr[]) => chooseByWeekday(pool, order);
+
+  const afterHard = restable.filter((d) => isHardSlot(slots.get(addDays(d, -1))));
+  const afterLong = restable.filter((d) => {
+    const prev = slots.get(addDays(d, -1));
+    return prev?.kind === "long" || prev?.kind === "race";
+  });
+  return (
+    choose(afterLong, ["Mon", "Sun", "Sat", "Fri", "Tue", "Thu", "Wed"]) ??
+    choose(afterHard, ["Mon", "Fri", "Tue", "Thu", "Wed", "Sat", "Sun"]) ??
+    choose(
+      restable.filter((d) => isHardSlot(slots.get(addDays(d, 1)))),
+      ["Mon", "Fri", "Tue", "Thu", "Wed", "Sat", "Sun"],
+    ) ??
+    choose(restable, ["Mon", "Fri", "Tue", "Thu", "Wed", "Sat", "Sun"])
+  );
+}
+
 function weekKeys(dates: string[]) {
   return [...new Set(dates.map(mondayOf))].sort();
 }
@@ -208,10 +237,7 @@ export function buildWeeklyRhythm(params: {
   raceDates?: string[];
 }): WeeklyRhythmSlot[] {
   const dates = daySpan(params.startDate, params.days);
-  const available =
-    params.availableDays && params.availableDays.length > 0
-      ? new Set(params.availableDays)
-      : new Set(WEEKDAYS);
+  const available = new Set(selectedRunDaysOrAll(params.availableDays));
   const raceDates = new Set(params.raceDates ?? []);
   const slots = new Map<string, WeeklyRhythmSlot>();
 
@@ -302,6 +328,24 @@ export function buildWeeklyRhythm(params: {
     }
   }
 
+  for (const weekStart of weekKeys(dates)) {
+    const weekDates = dates.filter((d) => mondayOf(d) === weekStart);
+    if (weekDates.length < 7) continue;
+    if (weekDates.some((d) => slots.get(d)?.kind === "rest")) continue;
+    const restDate = chooseAutomaticRestDate(weekDates, slots);
+    if (!restDate) continue;
+    slots.set(
+      restDate,
+      slot(
+        restDate,
+        "rest",
+        "rest",
+        null,
+        "automatic no-running rest day",
+      ),
+    );
+  }
+
   return dates.map((d) => slots.get(d) as WeeklyRhythmSlot);
 }
 
@@ -324,7 +368,7 @@ export function renderWeeklyRhythm(slots: WeeklyRhythmSlot[]): string {
   return [
     "Deterministic weekly rhythm - follow these dates and workout types exactly; scale distance/duration inside the macro targets:",
     ...lines,
-    "Spacing rules: keep hard sessions non-consecutive, keep long runs on the assigned long-run day(s), and use recovery/easy days around long runs and races.",
+    "Spacing rules: keep hard sessions non-consecutive, keep long runs on the assigned long-run day(s), use recovery/easy days around long runs and races, and keep rest dates as full no-running days.",
   ].join("\n");
 }
 

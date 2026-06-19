@@ -385,6 +385,10 @@ export default function OnboardingModal({
               </button>
             ))}
           </div>
+          <span className="ob-note">
+            Unselected days become rest days. If you select every day, Ultropic
+            will still choose one no-running rest day each week.
+          </span>
         </div>
 
         <label className="ob-q">

@@ -1188,6 +1188,19 @@ test("availability feasibility — book-safe day counts and constrained caps", a
   );
   assert.notEqual(fiveDayHundred.status, "infeasible", "5 days can still be planned");
 
+  const sevenSelectedHundred = evaluateAvailabilityFeasibility(
+    {
+      ...hundredMile,
+      availableDays: ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"],
+    } as never,
+    { currentWeeklyKm: 70 },
+  );
+  assert.equal(
+    sevenSelectedHundred.availableRunDays,
+    6,
+    "selecting all 7 days is treated as 6 effective run days with one rest day",
+  );
+
   const hundredK = {
     goalType: "race",
     raceDate: "2026-12-05",
@@ -3650,7 +3663,13 @@ test("weekly-rhythm — places long runs, spaces quality, and repairs drift", as
   const firstSunday = rhythm.find((s) => s.date === "2026-06-28");
   const nextMonday = rhythm.find((s) => s.date === "2026-06-29");
   assert.equal(firstSunday?.kind, "long", "preferred Sunday gets the long run");
-  assert.equal(nextMonday?.kind, "recovery", "day after long run becomes recovery");
+  assert.equal(nextMonday?.kind, "rest", "full weeks keep a no-running rest day");
+  assert.ok(
+    rhythm
+      .filter((s) => s.date >= "2026-06-22" && s.date <= "2026-06-28")
+      .some((s) => s.kind === "rest"),
+    "all-7 availability still gets one full rest day",
+  );
   const hardDates = rhythm
     .filter((s) => s.kind === "quality" || s.kind === "long")
     .map((s) => s.date);
@@ -3698,6 +3717,44 @@ test("weekly-rhythm — places long runs, spaces quality, and repairs drift", as
     repaired.find((w) => w.date === "2026-06-28")?.workoutType,
     "long",
     "long-run prescription is moved onto the deterministic long-run day",
+  );
+});
+
+test("weekly-rhythm — unavailable day satisfies rest, race-consuming rest gets replaced", async () => {
+  const { buildWeeklyRhythm } = await import("@/lib/training-plans/weekly-rhythm");
+  const withUnavailable = buildWeeklyRhythm({
+    startDate: "2026-06-22",
+    days: 7,
+    availableDays: ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat"],
+    preferredLongRunDay: "Sat",
+    picked: { quality: ["ltTempo"], endurance: ["longRun"] },
+  });
+  assert.equal(
+    withUnavailable.filter((s) => s.kind === "rest").length,
+    1,
+    "one unavailable day is the deterministic rest day; no extra rest is forced",
+  );
+  assert.equal(withUnavailable.find((s) => s.date === "2026-06-28")?.kind, "rest");
+
+  const withRaceOnUnavailable = buildWeeklyRhythm({
+    startDate: "2026-06-22",
+    days: 7,
+    availableDays: ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat"],
+    preferredLongRunDay: "Sat",
+    picked: { quality: ["ltTempo"], endurance: ["longRun"] },
+    raceDates: ["2026-06-28"],
+  });
+  assert.equal(withRaceOnUnavailable.find((s) => s.date === "2026-06-28")?.kind, "race");
+  const replacementRestDates = withRaceOnUnavailable
+    .filter((s) => s.kind === "rest")
+    .map((s) => s.date);
+  assert.ok(
+    replacementRestDates.length >= 1,
+    "if a race consumes the unavailable day, another no-running day is selected",
+  );
+  assert.ok(
+    !replacementRestDates.includes("2026-06-28"),
+    "the replacement rest does not overwrite the race",
   );
 });
 
@@ -4638,6 +4695,48 @@ test("reschedule_workout policy: rejects new hard-day compression", async () => 
   );
   assert.equal(audit.rows[0].accepted, false);
   assert.equal(audit.rows[0].reason, "hard_after_long_or_race");
+
+  await pool.query(`DELETE FROM "user" WHERE id = $1`, [uid]);
+});
+
+test("coach stress policy: rejects removing the week's only rest day", async () => {
+  const { pool } = await import("@/lib/db");
+  const { validateAdjustStressPattern } = await import("@/lib/coach/stress-pattern");
+  const uid = "rest-policy-adjust";
+  await seedP4User(uid, []);
+  const today = await p4Today();
+  const dow = (new Date(`${today}T00:00:00.000Z`).getUTCDay() + 6) % 7;
+  const nextMonday = addUTC(today, ((7 - dow) % 7) || 7);
+  const types = ["easy", "intervals", "easy", "easy", "easy", "long", "rest"];
+  for (let i = 0; i < 7; i += 1) {
+    await pool.query(
+      `INSERT INTO training_plan_workouts
+         (id, plan_id, user_id, workout_date, description, intervals_external_id,
+          workout_type, planned_distance_km, planned_duration_min, structure, status, week_number)
+       VALUES ($1, $2 || '-plan', $2, $3::date, 'run', 'ext-' || $1,
+               $4, $5, $6, '[]'::jsonb, 'planned', 1)`,
+      [
+        `rest-policy-${i}`,
+        uid,
+        addUTC(nextMonday, i),
+        types[i],
+        types[i] === "rest" ? null : 8,
+        types[i] === "rest" ? null : 50,
+      ],
+    );
+  }
+
+  const outcome = await validateAdjustStressPattern(uid, [
+    {
+      date: addUTC(nextMonday, 6),
+      type: "easy",
+      description: "Easy run",
+      planned_distance_km: null,
+      planned_duration_min: null,
+    },
+  ]);
+  assert.equal(outcome.ok, false);
+  assert.equal(outcome.reason, "no_rest_day");
 
   await pool.query(`DELETE FROM "user" WHERE id = $1`, [uid]);
 });

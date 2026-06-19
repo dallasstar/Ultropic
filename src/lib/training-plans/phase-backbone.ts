@@ -2,6 +2,7 @@ import type { TrainingConfiguration } from "@/lib/dashboard/user-settings";
 import { effectiveDistanceKm, raceAmbition, type VolumeBackbone } from "@/lib/training-plans/book-backbone";
 import type { Methodology } from "@/lib/training-plans/methodology";
 import type { PlanWeekInput } from "@/lib/training-plans/macro-store";
+import { effectiveRunDayCount } from "@/lib/training-plans/rest-day-policy";
 
 export const PHASE_STRATEGY_VERSION = "phase-backbone-v1";
 
@@ -153,9 +154,7 @@ function conciseSummary(mode: PhaseStrategyMode, keys: TrainingPhaseKey[]) {
 }
 
 function availableDayCount(training: TrainingConfiguration) {
-  return training.availableDays?.length && training.availableDays.length > 0
-    ? training.availableDays.length
-    : 6;
+  return effectiveRunDayCount(training.availableDays);
 }
 
 function canUsePerformanceMode(params: {

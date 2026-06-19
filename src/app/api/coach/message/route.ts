@@ -181,7 +181,8 @@ const SETUP_TRAINING_TOOL = {
       available_days: {
         type: "array",
         items: { type: "string" },
-        description: "Days they can train, e.g. ['Mon','Wed','Fri','Sat']",
+        description:
+          "Days they can run, e.g. ['Mon','Wed','Fri','Sat']. Unselected days are preferred rest days. If they select all 7 days, Ultropic still schedules one no-running rest day per full week.",
       },
       preferred_long_run_day: {
         type: "string",
@@ -284,7 +285,8 @@ const UPDATE_TRAINING_TOOL = {
       available_days: {
         type: "array",
         items: { type: "string" },
-        description: "New set of training days, e.g. ['Mon','Wed','Fri','Sat']",
+        description:
+          "New set of days they can run, e.g. ['Mon','Wed','Fri','Sat']. Unselected days are preferred rest days. If they select all 7 days, Ultropic still schedules one no-running rest day per full week.",
       },
       preferred_long_run_day: {
         type: "string",

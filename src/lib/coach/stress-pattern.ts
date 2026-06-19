@@ -58,6 +58,11 @@ function weekdayGap(a: string, b: string) {
   return Math.round((parseUTC(b).getTime() - parseUTC(a).getTime()) / 86_400_000);
 }
 
+function mondayOf(date: string) {
+  const day = (parseUTC(date).getUTCDay() + 6) % 7;
+  return addDays(date, -day);
+}
+
 function lower(w: { workoutType: string | null; description?: string | null }) {
   return `${w.workoutType ?? ""} ${w.description ?? ""}`.toLowerCase();
 }
@@ -161,6 +166,34 @@ function violations(workouts: StressWorkout[]): Set<string> {
   return out;
 }
 
+function fullWeekDates(weekStart: string) {
+  return Array.from({ length: 7 }, (_, i) => addDays(weekStart, i));
+}
+
+function restSafetyViolations(
+  before: StressWorkout[],
+  after: StressWorkout[],
+): Set<string> {
+  const out = new Set<string>();
+  const beforeByDate = new Map(before.map((w) => [w.date, w]));
+  const afterByDate = new Map(after.map((w) => [w.date, w]));
+  const weekStarts = new Set([...afterByDate.keys()].map(mondayOf));
+
+  for (const weekStart of weekStarts) {
+    const dates = fullWeekDates(weekStart);
+    if (!dates.every((d) => beforeByDate.has(d) && afterByDate.has(d))) {
+      continue;
+    }
+    const beforeRest = dates.filter((d) => isRest(beforeByDate.get(d)!)).length;
+    const afterRest = dates.filter((d) => isRest(afterByDate.get(d)!)).length;
+    if (beforeRest > 0 && afterRest === 0) {
+      out.add(`no_rest_day:${weekStart}`);
+    }
+  }
+
+  return out;
+}
+
 function compare(
   before: StressWorkout[],
   after: StressWorkout[],
@@ -169,10 +202,14 @@ function compare(
   const beforeV = violations(before);
   const afterV = violations(after);
   const added = [...afterV].filter((v) => !beforeV.has(v));
+  const restAdded = [...restSafetyViolations(before, after)];
+  added.push(...restAdded);
   if (added.length === 0) {
     return { ...EMPTY_OK, affectedDates };
   }
-  const reason = added.some((v) => v.startsWith("three_hard_days"))
+  const reason = added.some((v) => v.startsWith("no_rest_day"))
+    ? "no_rest_day"
+    : added.some((v) => v.startsWith("three_hard_days"))
     ? "three_hard_days"
     : added.some((v) => v.startsWith("hard_after_long_or_race"))
       ? "hard_after_long_or_race"
@@ -320,6 +357,8 @@ export async function validateDelayStressPattern(
 
 export function renderStressPatternFailure(reason: string): string {
   switch (reason) {
+    case "no_rest_day":
+      return "Do not apply that change. Every full training week needs at least one no-running rest day; ask which lower-priority run they would rather keep as rest.";
     case "not_key_session":
       return "Do not shift the plan for this missed easy/recovery run. Reassure the runner that skipping it is fine and continue with the next planned session.";
     case "taper_makeup":

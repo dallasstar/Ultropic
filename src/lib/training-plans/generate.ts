@@ -28,6 +28,7 @@ import { getAthleteMemory, getRecentDailyState } from "@/lib/coach/agent";
 import { computeFuelingTarget } from "@/lib/training-plans/fueling-targets";
 import { displayModeFor } from "@/lib/training-plans/display";
 import { phaseAllowsMultipleQuality } from "@/lib/training-plans/phase-backbone";
+import { effectiveRunDayCount } from "@/lib/training-plans/rest-day-policy";
 
 export const WORKOUT_TYPES = [
   "easy",
@@ -979,17 +980,18 @@ export async function generateWindowWorkouts(values: {
   const endDate = toDateString(
     addDays(new Date(`${startDate}T00:00:00.000Z`), days - 1),
   );
+  const effectiveAvailableDays = effectiveRunDayCount(training.availableDays);
   const pickedSessions = pickWeekSessions({
     methodology,
     phase,
     trainingPhaseKey: values.macroWeek?.trainingPhaseKey ?? null,
-    availableDays: training.availableDays?.length || 6,
+    availableDays: effectiveAvailableDays,
     isInTaper: phase === "taper",
     allowMultipleQuality: phaseAllowsMultipleQuality({
       trainingPhaseKey: values.macroWeek?.trainingPhaseKey ?? null,
       strategyMode: values.phaseStrategyMode ?? null,
       raceAmbition: training.raceAmbition,
-      availableDays: training.availableDays?.length || 6,
+      availableDays: effectiveAvailableDays,
     }),
   });
   const sessionsBlock = renderWeekSessions(
@@ -1026,8 +1028,10 @@ export async function generateWindowWorkouts(values: {
 
   const availabilityBlock =
     training.availableDays && training.availableDays.length > 0
-      ? `Days the athlete can run: ${training.availableDays.join(", ")}. EVERY other day of the week MUST be a full rest day (type "rest", no running or supplemental sessions).`
-      : null;
+      ? training.availableDays.length >= 7
+        ? `Days the athlete says they can run: ${training.availableDays.join(", ")}. Ultropic still schedules one full no-running rest day in every full week; follow the deterministic weekly rhythm exactly.`
+        : `Days the athlete can run: ${training.availableDays.join(", ")}. EVERY other day of the week MUST be a full rest day (type "rest", no running or supplemental sessions). The coach may still prescribe extra rest when appropriate.`
+      : "No unavailable weekdays were specified. Ultropic still schedules one full no-running rest day in every full week; follow the deterministic weekly rhythm exactly.";
 
   const raceBlock = training.raceDate
     ? [

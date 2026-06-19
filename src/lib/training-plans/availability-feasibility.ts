@@ -5,6 +5,10 @@ import {
   selectVolumeBackbone,
   type VolumeBackbone,
 } from "@/lib/training-plans/book-backbone";
+import {
+  effectiveRunDayCount,
+  selectedRunDaysOrAll,
+} from "@/lib/training-plans/rest-day-policy";
 
 export const AVAILABILITY_RULE_VERSION = "availability-v1-book-feasibility";
 
@@ -104,12 +108,6 @@ const RULES: Record<AvailabilityGoalClass, Rule> = {
     minimumViablePeakDurationMin: 540,
   },
 };
-
-function uniqueAvailableDays(days: string[] | null | undefined) {
-  const ordered = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
-  const set = new Set((days ?? []).filter((d) => d in DAY_INDEX));
-  return ordered.filter((d) => set.has(d));
-}
 
 function hasAdjacentPair(days: string[]) {
   const set = new Set(days.map((d) => DAY_INDEX[d]));
@@ -236,9 +234,9 @@ export function evaluateAvailabilityFeasibility(
 ): AvailabilityFeasibility {
   const goalClass = classifyGoal(training);
   const rule = RULES[goalClass];
-  const days = uniqueAvailableDays(training.availableDays);
-  const availableRunDays = days.length || 6;
-  const adjacent = hasAdjacentPair(days.length ? days : ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]);
+  const days = selectedRunDaysOrAll(training.availableDays);
+  const availableRunDays = effectiveRunDayCount(training.availableDays);
+  const adjacent = hasAdjacentPair(days);
   const ambition = raceAmbition(training);
   const minRunDays =
     ambition === "finish" ? rule.minFinishDays : rule.minStrongerDays;
