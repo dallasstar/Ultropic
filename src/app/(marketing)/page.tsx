@@ -62,46 +62,60 @@ function Headline({ text, emphasis }: { text: string; emphasis?: string }) {
   );
 }
 
-// Product mockup: the in-app "Today" session card (rendered, not a screenshot).
-function TodayCardMock() {
+// Product mockup: the benefit loop, rendered instead of a stale screenshot.
+function WatchLoopMock() {
   return (
-    <div className="pm-today" aria-hidden="true">
-      <div className="pm-today-tag">TODAY · TEMPO</div>
-      <div className="pm-today-title">5 km tempo + strides</div>
-      <div className="pm-today-sub">5:10–5:20/km on the tempo block, easy on either side</div>
-      <div className="pm-today-badges">
-        <span className="pm-badge heat">🌡 31°C</span>
-        <span className="pm-badge zone">Zone 3</span>
+    <div className="pm-loop" aria-hidden="true">
+      <div className="pm-loop-card inbound">
+        <div className="pm-loop-kicker">From your watch</div>
+        <div className="pm-loop-title">Easy run completed</div>
+        <div className="pm-loop-sub">52 min · 8.4 km · avg HR 142</div>
+        <div className="pm-loop-brands">
+          <span>Garmin</span>
+          <span>COROS</span>
+          <span>Polar</span>
+          <span>Suunto</span>
+        </div>
       </div>
-      <div className="pm-today-btn">Mark complete</div>
+      <div className="pm-loop-card coach">
+        <div className="pm-loop-kicker">Ultropic coach</div>
+        <div className="pm-loop-title">Plan adjusted</div>
+        <div className="pm-loop-sub">
+          Long run stays Saturday. Friday becomes recovery after fatigue signals.
+        </div>
+      </div>
+      <div className="pm-loop-card outbound">
+        <div className="pm-loop-kicker">Back to your watch</div>
+        <div className="pm-loop-title">[Ultropic] Long run</div>
+        <div className="pm-loop-sub">1h 45m · easy effort · route-ready</div>
+      </div>
     </div>
   );
 }
 
-// Product mockup: a structured workout with per-step pace targets that syncs
-// to the watch — the differentiator made visible.
-function StructuredWorkoutMock() {
-  const steps = [
-    { cue: "Warm-up", dur: "10 min", pace: "5:45–6:00/km" },
-    { cue: "Threshold", dur: "3 min", pace: "4:15–4:20/km", hard: true },
-    { cue: "Recovery", dur: "2 min", pace: "6:00–6:15/km" },
-    { cue: "Threshold", dur: "3 min", pace: "4:15–4:20/km", hard: true },
-    { cue: "Recovery", dur: "2 min", pace: "6:00–6:15/km" },
-    { cue: "Cool-down", dur: "10 min", pace: "5:45–6:00/km" },
-  ];
+// Product mockup: an agentic coaching action plus time-first trail/ultra proof.
+function CoachActionMock() {
   return (
-    <div className="pm-steps" aria-hidden="true">
-      <div className="pm-steps-head">Threshold intervals</div>
-      <ul className="pm-steps-list">
-        {steps.map((s, i) => (
-          <li className={s.hard ? "pm-step hard" : "pm-step"} key={i}>
-            <span className="pm-step-cue">{s.cue}</span>
-            <span className="pm-step-dur">{s.dur}</span>
-            <span className="pm-step-pace">{s.pace}</span>
-          </li>
-        ))}
-      </ul>
-      <div className="pm-steps-foot">↓ Syncs to your watch</div>
+    <div className="pm-coach" aria-hidden="true">
+      <div className="pm-chat runner">
+        Move my long run to Saturday. Friday is impossible.
+      </div>
+      <div className="pm-chat coach">
+        Done. I kept the long run intact, moved Friday to recovery, and preserved
+        the week&apos;s training load.
+      </div>
+      <div className="pm-action">
+        <span>Applied</span>
+        <strong>Long run moved to Saturday</strong>
+        <small>Undoable · watch calendar updated</small>
+      </div>
+      <div className="pm-trail">
+        <div>
+          <span>Trail week</span>
+          <strong>6h 20m · ↑900 m</strong>
+        </div>
+        <small>≈52 km · effort/RPE first</small>
+      </div>
     </div>
   );
 }
@@ -146,13 +160,17 @@ export default function MarketingHome() {
               </Link>
             </div>
           </div>
-          <ProductShot image={c.hero.image} fallback={<TodayCardMock />} />
+          <ProductShot image={c.hero.image} fallback={<WatchLoopMock />} />
         </div>
       </section>
 
-      {/* Integrations strip (commercial reassurance moved down to pricing) */}
+      {/* Watch integration reassurance: brands first, sync layer second. */}
       <div className="home-trust">
         <span>{c.trust.integrations}</span>
+        <span className="home-trust-dot" aria-hidden="true">
+          ·
+        </span>
+        <span>{c.trust.note}</span>
       </div>
 
       {/* Built here, not imported — regional proof (founder story) */}
@@ -201,7 +219,7 @@ export default function MarketingHome() {
           <div className="home-showcase-visual">
             <ProductShot
               image={c.showcase.image}
-              fallback={<StructuredWorkoutMock />}
+              fallback={<CoachActionMock />}
             />
           </div>
         </div>
@@ -249,7 +267,6 @@ export default function MarketingHome() {
           </Link>
           <p className="home-price-note">
             <strong className="home-price-note-lead">{c.pricing.note}</strong>
-            <span className="home-price-note-sub">{c.trust.note}</span>
           </p>
         </div>
       </section>

@@ -1,6 +1,6 @@
 import { ImageResponse } from "next/og";
 
-export const alt = "Ultropic — AI running coach for Southeast Asia";
+export const alt = "Ultropic — Singapore-first adaptive running coach";
 export const size = { width: 1200, height: 630 };
 export const contentType = "image/png";
 
@@ -50,9 +50,9 @@ export default function OpengraphImage() {
           <div style={{ fontSize: 56 }}>Ultropic</div>
         </div>
         <div style={{ display: "flex", flexDirection: "column" }}>
-          <div style={{ fontSize: 62 }}>Train smarter, not just harder.</div>
+          <div style={{ fontSize: 62 }}>A coach that changes the plan.</div>
           <div style={{ fontSize: 28, marginTop: 14, color: "#FFE3C9" }}>
-            AI running coach for Southeast Asia · built on your real runs
+            Runs in from your watch · workouts back to your watch
           </div>
         </div>
       </div>

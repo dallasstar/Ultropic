@@ -5,13 +5,13 @@ import "./relaunch.css";
 
 export const metadata: Metadata = {
   metadataBase: new URL("https://ultropic.com"),
-  title: "Ultropic — AI running coach for Southeast Asia",
+  title: "Ultropic — Singapore-first adaptive running coach",
   description:
-    "Connect your running watch and get an adaptive training plan that reads your real training and adjusts as you go. Built for runners in Singapore and Southeast Asia.",
+    "Ultropic learns from the runs on your watch, adapts your training plan, and sends workouts back to Garmin, COROS, Polar, or Suunto.",
   openGraph: {
-    title: "Ultropic — Train smarter, not just harder",
+    title: "Ultropic — A running coach that changes the plan",
     description:
-      "AI running coach for Southeast Asia. A plan built on your real training that adapts as you go.",
+      "Singapore-first adaptive coaching: runs in from your watch, workouts back to your watch.",
     url: "https://ultropic.com",
     siteName: "Ultropic",
     type: "website",

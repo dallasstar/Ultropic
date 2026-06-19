@@ -14,7 +14,7 @@ function button(label: string, href: string): string {
 }
 
 const DEFAULT_FOOTER =
-  "You're receiving this because you started a free trial of Ultropic, the AI running coach for Southeast Asia.";
+  "You're receiving this because you started a free trial of Ultropic, the Singapore-first adaptive running coach.";
 
 function wrap(opts: {
   preview: string;
@@ -69,7 +69,7 @@ export function welcomeEmail(o: { name: string | null; appUrl: string }): Email 
       preview: "Your free trial is on. Let's build your first week.",
       heading: `Welcome, ${firstName(o.name)} 👋`,
       bodyHtml:
-        p("Your <strong>14-day free trial</strong> is live. Ultropic will build an adaptive plan around your goal race and write it to your calendar.") +
+        p("Your <strong>14-day free trial</strong> is live. Ultropic will build an adaptive plan around your goal race and send structured workouts back to your watch.") +
         p("Open today's session to get started — and check back through the week as your plan adapts to how your runs actually go.") +
         p(`<span style="color:${MUTED};font-size:13px;">After your trial it's SGD 20/month. Cancel anytime.</span>`),
       ctaLabel: "Open today's plan",
