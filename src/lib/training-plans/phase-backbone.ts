@@ -149,7 +149,7 @@ function phaseLabels(keys: TrainingPhaseKey[]) {
 function conciseSummary(mode: PhaseStrategyMode, keys: TrainingPhaseKey[]) {
   const ordered = [...new Set(keys.filter((k) => k !== "recovery"))];
   const label = mode === "performance_periodized" ? "Performance build" : "Progressive build";
-  return `${label}: ${phaseLabels(ordered).join(" -> ")}. Sharper weeks hold volume steadier; endurance weeks carry more time-on-feet.`;
+  return `${label}: ${phaseLabels(ordered).join(" -> ")}. Early weeks include faster workouts without piling on extra volume; later endurance weeks add more time-on-feet and race-specific practice.`;
 }
 
 function availableDayCount(training: TrainingConfiguration) {

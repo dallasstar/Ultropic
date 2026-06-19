@@ -14,6 +14,7 @@ import {
 import {
   getPlanRollState,
   getPlanWeeks,
+  type PlanRollState,
   type PlanWeek,
 } from "@/lib/training-plans/macro-store";
 import {
@@ -60,6 +61,103 @@ function auditString(
 ) {
   const value = audit?.[key];
   return typeof value === "string" ? value : null;
+}
+
+function strategyLabel(
+  state: Pick<PlanRollState, "phaseStrategySummary" | "phaseStrategyAudit"> | null,
+): string {
+  const mode = auditString(state?.phaseStrategyAudit, "mode");
+  if (mode === "performance_periodized") return "Performance build";
+  if (mode === "conservative_progression") return "Progressive build";
+
+  const legacy = state?.phaseStrategySummary?.match(
+    /^\s*(performance build|progressive build)\s*:/i,
+  )?.[1];
+  if (legacy?.toLowerCase() === "performance build") return "Performance build";
+  if (legacy?.toLowerCase() === "progressive build") return "Progressive build";
+  return "Training build";
+}
+
+function phaseLabelForRunner(title: string): string {
+  const lower = title.trim().toLowerCase();
+  if (lower === "recovery") return "";
+  if (lower === "race-specific") return "race-specific work";
+  if (lower === "marathon-specific") return "marathon-specific work";
+  return lower;
+}
+
+function phaseSequenceFromWeeks(weeks: Pick<PlanWeek, "trainingPhaseTitle">[]) {
+  const seen = new Set<string>();
+  const labels: string[] = [];
+  for (const week of weeks) {
+    if (!week.trainingPhaseTitle) continue;
+    const label = phaseLabelForRunner(week.trainingPhaseTitle);
+    if (!label || seen.has(label)) continue;
+    seen.add(label);
+    labels.push(label);
+  }
+  return labels;
+}
+
+function phaseSequenceFromSummary(summary: string | null | undefined) {
+  const match = summary?.match(/^[^:]+:\s*([^.]*)/);
+  if (!match?.[1]) return [];
+  return match[1]
+    .split("->")
+    .map((part) => phaseLabelForRunner(part))
+    .filter(Boolean);
+}
+
+function formatThenList(items: string[]): string | null {
+  if (items.length === 0) return null;
+  if (items.length === 1) return items[0];
+  if (items.length === 2) return `${items[0]}, then ${items[1]}`;
+  return `${items.slice(0, -1).join(", ")}, then ${items[items.length - 1]}`;
+}
+
+function phasePurpose(goal: string): string {
+  const trimmed = goal.trim().replace(/[.!?]$/, "");
+  const conversions: Array<[RegExp, string]> = [
+    [/^improve\b\s*/i, "improving "],
+    [/^build\b\s*/i, "building "],
+    [/^extend\b\s*/i, "extending "],
+    [/^grow\b\s*/i, "growing "],
+    [/^rehearse\b\s*/i, "rehearsing "],
+    [/^blend\b\s*/i, "blending "],
+    [/^reduce\b\s*/i, "reducing "],
+    [/^absorb\b\s*/i, "absorbing "],
+  ];
+  for (const [pattern, replacement] of conversions) {
+    if (pattern.test(trimmed)) {
+      return `${replacement}${trimmed.replace(pattern, "")}`;
+    }
+  }
+  return trimmed.charAt(0).toLowerCase() + trimmed.slice(1);
+}
+
+export function formatMilestoneStrategyLines(
+  state: Pick<PlanRollState, "phaseStrategySummary" | "phaseStrategyAudit"> | null,
+  weeks: Pick<PlanWeek, "trainingPhaseTitle">[],
+): string[] {
+  const weekSequence = phaseSequenceFromWeeks(weeks);
+  const sequence = weekSequence.length > 0
+    ? weekSequence
+    : phaseSequenceFromSummary(state?.phaseStrategySummary);
+  const lines = [`Long-term plan: ${strategyLabel(state)}.`];
+  const sequenceText = formatThenList(sequence);
+  if (sequenceText) {
+    lines.push(`You'll move through ${sequenceText}.`);
+  }
+  if (sequence.some((label) => label.includes("speed") || label.includes("tempo"))) {
+    lines.push(
+      "Early weeks include faster workouts, but we won't pile on extra volume at the same time. Later endurance weeks add more time-on-feet and race-specific practice.",
+    );
+  } else {
+    lines.push(
+      "Weekly load builds gradually, with endurance weeks adding more time-on-feet and race-specific practice.",
+    );
+  }
+  return lines;
 }
 
 export function formatMilestoneKeySession(
@@ -122,11 +220,8 @@ export async function postPlanMilestone(
     bookScheduleKey: auditString(state?.phaseStrategyAudit, "bookScheduleKey"),
   });
 
-  if (kind === "generated" && state?.phaseStrategySummary) {
-    lines.push(`Strategy: ${state.phaseStrategySummary}`);
-    lines.push(
-      "As you log runs, tell me about fatigue, injury, travel, or race changes. I'll adapt the plan without cramming missed work.",
-    );
+  if (kind === "generated" && (state?.phaseStrategySummary || state?.phaseStrategyAudit)) {
+    lines.push("", ...formatMilestoneStrategyLines(state, weeks));
   }
 
   const current: PlanWeek | undefined = weeks.find(
@@ -134,13 +229,32 @@ export async function postPlanMilestone(
   );
   if (current) {
     const phase = current.trainingPhaseTitle ?? (current.phase ? `${cap(current.phase)} phase` : null);
-    const wk = `You're in week ${current.weekNumber} of ${weeks.length}${phase ? `: ${phase}` : ""}.`;
-    lines.push(wk);
-    if (current.trainingPhaseGoal) {
-      lines.push(`Main focus: ${sentence(current.trainingPhaseGoal)}`);
-    } else if (current.focus) {
-      lines.push(`Main focus: ${sentence(current.focus)}`);
+    if (kind === "generated") {
+      lines.push(
+        "",
+        `Starting point: Week ${current.weekNumber} of ${weeks.length}${phase ? ` - ${phase}` : ""}.`,
+      );
+      if (current.trainingPhaseGoal) {
+        lines.push(`This phase focuses on ${phasePurpose(current.trainingPhaseGoal)}.`);
+      } else if (current.focus) {
+        lines.push(`This week focuses on ${sentence(current.focus)}`);
+      }
+    } else {
+      const wk = `You're in week ${current.weekNumber} of ${weeks.length}${phase ? `: ${phase}` : ""}.`;
+      lines.push(wk);
+      if (current.trainingPhaseGoal) {
+        lines.push(`Main focus: ${sentence(current.trainingPhaseGoal)}`);
+      } else if (current.focus) {
+        lines.push(`Main focus: ${sentence(current.focus)}`);
+      }
     }
+  }
+
+  if (kind === "generated" && (state?.phaseStrategySummary || state?.phaseStrategyAudit)) {
+    lines.push(
+      "",
+      "As you log runs, tell me about fatigue, injury, travel, or race changes. I'll adapt the plan without cramming missed work.",
+    );
   }
 
   const keySessions = workouts

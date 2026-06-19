@@ -1612,6 +1612,35 @@ test("plan milestone — time-first key sessions do not show zero-km targets", a
   assert.doesNotMatch(line, /0 km/);
 });
 
+test("plan milestone — strategy copy is deterministic and runner-friendly", async () => {
+  const { formatMilestoneStrategyLines } = await import("@/lib/coach/plan-milestone");
+  const lines = formatMilestoneStrategyLines(
+    {
+      phaseStrategySummary:
+        "Performance build: speed and economy -> tempo durability -> endurance -> race-specific -> taper. Sharper weeks hold volume steadier; endurance weeks carry more time-on-feet.",
+      phaseStrategyAudit: { mode: "performance_periodized" },
+    },
+    [
+      { trainingPhaseTitle: "Speed and economy" },
+      { trainingPhaseTitle: "Speed and economy" },
+      { trainingPhaseTitle: "Tempo durability" },
+      { trainingPhaseTitle: "Recovery" },
+      { trainingPhaseTitle: "Endurance" },
+      { trainingPhaseTitle: "Race-specific" },
+      { trainingPhaseTitle: "Taper" },
+    ] as never,
+  );
+  const copy = lines.join("\n");
+  assert.match(copy, /Long-term plan: Performance build\./);
+  assert.match(
+    copy,
+    /You'll move through speed and economy, tempo durability, endurance, race-specific work, then taper\./,
+  );
+  assert.match(copy, /Early weeks include faster workouts/);
+  assert.doesNotMatch(copy, /Strategy: Performance build:/);
+  assert.doesNotMatch(copy, /Sharper/);
+});
+
 test("time-first macro targets — trail half derives time from FRR km + terrain", async () => {
   const { selectVolumeBackbone } = await import("@/lib/training-plans/book-backbone");
   const { applyDurationTargets, applyVertRamp, applyVolumeRamp } = await import(
