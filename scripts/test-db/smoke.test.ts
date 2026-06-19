@@ -1015,10 +1015,12 @@ test("safe-start volume ramp — personal best begins at current weekly volume",
   });
   assert.equal(phased.weeks[0].targetKm, 49, "tempo/PB shaping can hold volume below the envelope");
   assert.ok((phased.weeks[1].targetKm ?? 0) <= 55, "phase shaping preserves safe progression");
-  assert.equal(phased.strategy.mode, "performance_periodized");
+  assert.equal(phased.strategy.mode, "long_horizon_performance");
+  assert.equal(phased.strategy.audit.raceBuildWeeks, 12);
+  assert.equal(phased.strategy.audit.rollingPrepWeeks, 4);
 });
 
-test("phase strategy — ultra PB gets blocks; constrained/finish remains conservative", async () => {
+test("phase strategy — long-horizon ultra PB uses rolling prep before race build", async () => {
   const { selectVolumeBackbone } = await import("@/lib/training-plans/book-backbone");
   const { applyVolumeRamp, applyVertRamp, applyDurationTargets } = await import("@/lib/training-plans/generate-macro");
   const { methodologyFromTraining } = await import("@/lib/training-plans/methodology");
@@ -1062,11 +1064,24 @@ test("phase strategy — ultra PB gets blocks; constrained/finish remains conser
     availabilityStatus: "feasible",
   });
   const keys = phased.weeks.map((w) => w.trainingPhaseKey);
-  assert.equal(phased.strategy.mode, "performance_periodized");
+  assert.equal(phased.strategy.mode, "long_horizon_performance");
+  assert.equal(phased.strategy.audit.raceBuildWeeks, 16);
+  assert.equal(phased.strategy.audit.rollingPrepWeeks, 4);
+  assert.equal(phased.strategy.audit.handoffWeek, 5);
   assert.ok(keys.includes("speed_economy"));
   assert.ok(keys.includes("tempo_durability"));
   assert.ok(keys.includes("steady_endurance"));
   assert.ok(keys.includes("race_specific"));
+  assert.deepEqual(
+    keys.slice(-4),
+    ["taper", "taper", "taper", "taper"],
+    "the Koop race build includes the taper rather than appending extra weeks",
+  );
+  assert.equal(
+    [...keys].reverse().find((k) => k !== "taper" && k !== "recovery"),
+    "race_specific",
+    "final non-taper phase is race-specific",
+  );
   const peakWeek = phased.weeks.reduce((best, w) =>
     (w.targetDurationMin ?? 0) > (best.targetDurationMin ?? 0) ? w : best,
   );
@@ -1104,6 +1119,115 @@ test("phase strategy — ultra PB gets blocks; constrained/finish remains conser
     availabilityStatus: "constrained",
   });
   assert.equal(constrained.strategy.mode, "conservative_progression");
+});
+
+test("phase strategy — road marathon PB handoff uses final 18-week build", async () => {
+  const { selectVolumeBackbone } = await import("@/lib/training-plans/book-backbone");
+  const { applyVolumeRamp } = await import("@/lib/training-plans/generate-macro");
+  const { methodologyFromTraining } = await import("@/lib/training-plans/methodology");
+  const { applyPhaseStrategy } = await import("@/lib/training-plans/phase-backbone");
+  const base = "2026-01-05";
+  const weeks = Array.from({ length: 50 }, (_, i) => ({
+    weekNumber: i + 1,
+    startDate: addUTC(base, i * 7),
+    phase: i >= 47 ? "taper" : i > 0 && i % 4 === 3 ? "recovery" : "build",
+    targetKm: null,
+    longRunKm: null,
+    targetElevationGainM: null,
+    focus: null,
+    coachNote: null,
+  }));
+  const marathon = {
+    goalType: "race",
+    raceDate: "2026-12-20",
+    targetDistance: 42.2,
+    targetDistanceUnit: "km",
+    priorityRaceDistanceKm: 42.2,
+    targetSurface: "pavement",
+    raceAmbition: "personal_best",
+    availableDays: ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat"],
+  } as never;
+  const backbone = selectVolumeBackbone(marathon, 130, weeks.length, 3);
+  assert.equal(backbone?.durationWeeks, 18);
+  const ramped = applyVolumeRamp(weeks as never, marathon, 130, 3, backbone);
+  const phased = applyPhaseStrategy({
+    weeks: ramped,
+    training: marathon,
+    methodology: methodologyFromTraining(marathon),
+    volumeBackbone: backbone,
+    currentWeeklyKm: 130,
+    availabilityStatus: "feasible",
+  });
+  const keys = phased.weeks.map((w) => w.trainingPhaseKey);
+  assert.equal(phased.strategy.mode, "long_horizon_performance");
+  assert.equal(phased.strategy.audit.raceBuildWeeks, 18);
+  assert.equal(phased.strategy.audit.rollingPrepWeeks, 32);
+  assert.equal(phased.strategy.audit.handoffWeek, 33);
+  assert.deepEqual(keys.slice(-3), ["taper", "taper", "taper"]);
+  assert.equal(
+    [...keys].reverse().find((k) => k !== "taper" && k !== "recovery"),
+    "marathon_specific",
+    "final non-taper marathon phase is marathon-specific",
+  );
+});
+
+test("phase strategy — 100M PB handoff uses final 20-week Koop build", async () => {
+  const { selectVolumeBackbone } = await import("@/lib/training-plans/book-backbone");
+  const { applyVolumeRamp, applyDurationTargets } = await import("@/lib/training-plans/generate-macro");
+  const { methodologyFromTraining } = await import("@/lib/training-plans/methodology");
+  const { applyPhaseStrategy } = await import("@/lib/training-plans/phase-backbone");
+  const base = "2026-01-05";
+  const weeks = Array.from({ length: 50 }, (_, i) => ({
+    weekNumber: i + 1,
+    startDate: addUTC(base, i * 7),
+    phase: i >= 46 ? "taper" : i > 0 && i % 4 === 3 ? "recovery" : "build",
+    targetKm: null,
+    longRunKm: null,
+    targetDurationMin: null,
+    longRunDurationMin: null,
+    targetElevationGainM: null,
+    focus: null,
+    coachNote: null,
+  }));
+  const hundredMile = {
+    goalType: "race",
+    raceDate: "2026-12-20",
+    targetDistance: 100,
+    targetDistanceUnit: "mi",
+    priorityRaceDistanceKm: 160.9,
+    targetSurface: "technical_trail",
+    targetElevationGain: 5000,
+    targetElevationUnit: "m",
+    raceAmbition: "personal_best",
+    availableDays: ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat"],
+  } as never;
+  const backbone = selectVolumeBackbone(hundredMile, 120, weeks.length, 4, 720);
+  assert.equal(backbone?.durationWeeks, 20);
+  const ramped = applyDurationTargets(
+    applyVolumeRamp(weeks as never, hundredMile, 120, 4, backbone),
+    hundredMile,
+    390,
+    backbone,
+  );
+  const phased = applyPhaseStrategy({
+    weeks: ramped,
+    training: hundredMile,
+    methodology: methodologyFromTraining(hundredMile),
+    volumeBackbone: backbone,
+    currentWeeklyKm: 120,
+    availabilityStatus: "feasible",
+  });
+  const keys = phased.weeks.map((w) => w.trainingPhaseKey);
+  assert.equal(phased.strategy.mode, "long_horizon_performance");
+  assert.equal(phased.strategy.audit.raceBuildWeeks, 20);
+  assert.equal(phased.strategy.audit.rollingPrepWeeks, 30);
+  assert.equal(phased.strategy.audit.handoffWeek, 31);
+  assert.deepEqual(keys.slice(-4), ["taper", "taper", "taper", "taper"]);
+  assert.equal(
+    [...keys].reverse().find((k) => k !== "taper" && k !== "recovery"),
+    "race_specific",
+    "final non-taper 100M phase is race-specific",
+  );
 });
 
 test("phase strategy — no-race 5K PB gets a rolling performance build", async () => {
@@ -1791,6 +1915,43 @@ test("plan milestone — strategy copy is deterministic and runner-friendly", as
   assert.match(copy, /Early weeks include faster workouts/);
   assert.doesNotMatch(copy, /Strategy: Performance build:/);
   assert.doesNotMatch(copy, /Sharper/);
+});
+
+test("plan milestone — long-horizon PB copy explains rolling prep then race build", async () => {
+  const { formatMilestoneStrategyLines } = await import("@/lib/coach/plan-milestone");
+  const lines = formatMilestoneStrategyLines(
+    {
+      phaseStrategySummary:
+        "Long-horizon performance build. The first 32 weeks build fitness with rolling performance blocks. The final 18 weeks follow the race build, including taper.",
+      phaseStrategyAudit: {
+        mode: "long_horizon_performance",
+        raceBuildWeeks: 18,
+        rollingPrepWeeks: 32,
+        handoffWeek: 33,
+      },
+    },
+    [
+      { trainingPhaseTitle: "Endurance" },
+      { trainingPhaseTitle: "Tempo durability" },
+      { trainingPhaseTitle: "Marathon-specific" },
+      { trainingPhaseTitle: "Taper" },
+    ] as never,
+    {
+      goalType: "race",
+      raceDate: "2026-12-20",
+      targetDistance: 42.2,
+      targetDistanceUnit: "km",
+      targetSurface: "pavement",
+      priorityRaceDistanceKm: 42.2,
+      raceAmbition: "personal_best",
+    } as never,
+  );
+  const copy = lines.join("\n");
+  assert.match(copy, /Training block: Long-horizon marathon PB build\./);
+  assert.match(copy, /transition into the race build at 18 weeks out/);
+  assert.match(copy, /Your final 18 weeks follow the marathon build, including taper\./);
+  assert.match(copy, /fitness-building prep/);
+  assert.doesNotMatch(copy, /You'll move through/);
 });
 
 test("plan milestone — no-race PB copy is a rolling build, not foundation-only", async () => {

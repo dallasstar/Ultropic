@@ -5,7 +5,7 @@ import { capLongRunDurationMin } from "@/lib/training-plans/load-limits";
 import type { PlanWeekInput } from "@/lib/training-plans/macro-store";
 import { effectiveRunDayCount } from "@/lib/training-plans/rest-day-policy";
 
-export const PHASE_STRATEGY_VERSION = "phase-backbone-v1";
+export const PHASE_STRATEGY_VERSION = "phase-backbone-v2-race-handoff";
 
 export type TrainingPhaseKey =
   | "base_foundation"
@@ -23,7 +23,8 @@ export type TrainingPhaseKey =
 export type PhaseStrategyMode =
   | "conservative_progression"
   | "rolling_performance"
-  | "performance_periodized";
+  | "performance_periodized"
+  | "long_horizon_performance";
 
 export type PhaseStrategyAudit = {
   version: string;
@@ -36,6 +37,13 @@ export type PhaseStrategyAudit = {
   methodologyKey: string;
   bookScheduleKey: string | null;
   phaseKeys: TrainingPhaseKey[];
+  raceBuildWeeks?: number | null;
+  rollingPrepWeeks?: number | null;
+  handoffWeek?: number | null;
+  taperWeeks?: number | null;
+  raceBuildSource?: string | null;
+  rollingPhaseKeys?: TrainingPhaseKey[];
+  racePhaseKeys?: TrainingPhaseKey[];
 };
 
 export type PhaseStrategy = {
@@ -179,8 +187,28 @@ function phaseLabels(keys: TrainingPhaseKey[]) {
   return keys.map((key) => PHASES[key].title.toLowerCase());
 }
 
-function conciseSummary(mode: PhaseStrategyMode, keys: TrainingPhaseKey[]) {
+function conciseSummary(
+  mode: PhaseStrategyMode,
+  keys: TrainingPhaseKey[],
+  handoff?: {
+    raceBuildWeeks: number | null;
+    rollingPrepWeeks: number | null;
+  },
+) {
   const ordered = [...new Set(keys.filter((k) => k !== "recovery"))];
+  if (mode === "long_horizon_performance") {
+    const raceBuildWeeks = handoff?.raceBuildWeeks ?? null;
+    const rollingPrepWeeks = handoff?.rollingPrepWeeks ?? null;
+    const handoffText =
+      raceBuildWeeks != null
+        ? ` The final ${raceBuildWeeks} weeks follow the race build, including taper.`
+        : "";
+    const prepText =
+      rollingPrepWeeks != null
+        ? ` The first ${rollingPrepWeeks} weeks build fitness with rolling performance blocks.`
+        : " Early weeks build fitness with rolling performance blocks.";
+    return `Long-horizon performance build.${prepText}${handoffText}`;
+  }
   if (mode === "performance_periodized") {
     return `Performance build: ${phaseLabels(ordered).join(" -> ")}. Early weeks include faster workouts without piling on extra volume; later endurance weeks add more time-on-feet and race-specific practice.`;
   }
@@ -374,6 +402,41 @@ function rollingPerformanceBlocks(training: TrainingConfiguration, methodology: 
   ] as TrainingPhaseKey[];
 }
 
+function longHorizonRollingBlocks(
+  training: TrainingConfiguration,
+  methodology: Methodology,
+  slots: number,
+): TrainingPhaseKey[] {
+  const distanceKm = effectiveDistanceKm(training) ?? 0;
+  const trailOrUltra = methodology.bookKey === "koop" || methodology.surfaceMode !== "road";
+
+  if (trailOrUltra) {
+    const speed = slots >= 10 ? Math.max(1, Math.floor(slots * 0.1)) : 0;
+    const tempo = Math.max(1, Math.floor(slots * 0.25));
+    const endurance = Math.max(2, Math.floor(slots * 0.4));
+    return [
+      ...Array(Math.max(0, endurance)).fill("steady_endurance"),
+      ...Array(Math.max(0, speed)).fill("speed_economy"),
+      ...Array(Math.max(0, tempo)).fill("tempo_durability"),
+      ...Array(Math.max(1, slots - endurance - speed - tempo)).fill("terrain_specific"),
+    ] as TrainingPhaseKey[];
+  }
+
+  if (distanceKm <= 12) {
+    const speed = Math.max(2, Math.floor(slots * 0.3));
+    const tempo = Math.max(2, Math.floor(slots * 0.25));
+    const endurance = Math.max(1, Math.floor(slots * 0.2));
+    return [
+      ...Array(speed).fill("speed_economy"),
+      ...Array(tempo).fill("tempo_durability"),
+      ...Array(endurance).fill("steady_endurance"),
+      ...Array(Math.max(1, slots - speed - tempo - endurance)).fill("sharpening"),
+    ] as TrainingPhaseKey[];
+  }
+
+  return rollingPerformanceBlocks(training, methodology, slots);
+}
+
 function conservativeKey(training: TrainingConfiguration, methodology: Methodology, week: PlanWeekInput, idx: number, total: number): TrainingPhaseKey {
   if (isTaperWeek(week)) return "taper";
   if (isRecoveryWeek(week)) return "recovery";
@@ -396,10 +459,34 @@ function assignPhases(params: {
   training: TrainingConfiguration;
   methodology: Methodology;
   mode: PhaseStrategyMode;
+  raceBuildWeeks?: number | null;
 }): AppliedPhase[] {
-  const { weeks, training, methodology, mode } = params;
+  const { weeks, training, methodology, mode, raceBuildWeeks } = params;
   const keys: TrainingPhaseKey[] = [];
-  if (mode === "performance_periodized" || mode === "rolling_performance") {
+  if (mode === "long_horizon_performance" && raceBuildWeeks != null && raceBuildWeeks > 0) {
+    const raceStartIndex = Math.max(0, weeks.length - raceBuildWeeks);
+    const rollingWeeks = weeks.slice(0, raceStartIndex);
+    const raceWeeks = weeks.slice(raceStartIndex);
+    const rollingTrainable = rollingWeeks.filter((w) => !isRecoveryWeek(w) && !isTaperWeek(w)).length;
+    const raceTrainable = raceWeeks.filter((w) => !isRecoveryWeek(w) && !isTaperWeek(w)).length;
+    const rollingSeq = longHorizonRollingBlocks(training, methodology, rollingTrainable);
+    const raceSeq = performanceBlocks(training, methodology, raceTrainable);
+    let rollingCursor = 0;
+    let raceCursor = 0;
+
+    for (let i = 0; i < weeks.length; i += 1) {
+      const week = weeks[i];
+      if (isTaperWeek(week)) keys.push("taper");
+      else if (isRecoveryWeek(week)) keys.push("recovery");
+      else if (i < raceStartIndex) {
+        keys.push(rollingSeq[Math.min(rollingCursor, rollingSeq.length - 1)] ?? "steady_endurance");
+        rollingCursor += 1;
+      } else {
+        keys.push(raceSeq[Math.min(raceCursor, raceSeq.length - 1)] ?? "race_specific");
+        raceCursor += 1;
+      }
+    }
+  } else if (mode === "performance_periodized" || mode === "rolling_performance") {
     const trainable = weeks.filter((w) => !isRecoveryWeek(w) && !isTaperWeek(w)).length;
     const seq =
       mode === "rolling_performance"
@@ -533,19 +620,49 @@ export function applyPhaseStrategy(params: {
         totalWeeks: weeks.length,
         availabilityStatus,
       });
+  const raceBuildWeeks =
+    raceDecision.ok && volumeBackbone?.durationWeeks != null && volumeBackbone.durationWeeks > 0
+      ? Math.min(weeks.length, volumeBackbone.durationWeeks)
+      : null;
+  const rollingPrepWeeks =
+    raceBuildWeeks != null && weeks.length > raceBuildWeeks
+      ? weeks.length - raceBuildWeeks
+      : null;
   const mode: PhaseStrategyMode = raceDecision.ok
-    ? "performance_periodized"
+    ? rollingPrepWeeks != null && rollingPrepWeeks > 0
+      ? "long_horizon_performance"
+      : "performance_periodized"
     : rollingDecision.ok
       ? "rolling_performance"
     : "conservative_progression";
-  const reason = raceDecision.ok ? raceDecision.reason : rollingDecision.reason;
-  const phases = assignPhases({ weeks, training, methodology, mode });
+  const reason =
+    mode === "long_horizon_performance"
+      ? `${raceDecision.reason}; race build starts after rolling prep`
+      : raceDecision.ok
+        ? raceDecision.reason
+        : rollingDecision.reason;
+  const phases = assignPhases({ weeks, training, methodology, mode, raceBuildWeeks });
   const shaped = shapeWeeks(weeks, phases, currentWeeklyKm);
   const phaseKeys = phases.map((p) => p.key);
+  const raceStartIndex =
+    mode === "long_horizon_performance" && raceBuildWeeks != null
+      ? Math.max(0, weeks.length - raceBuildWeeks)
+      : null;
+  const rollingPhaseKeys =
+    raceStartIndex != null
+      ? [...new Set(phases.slice(0, raceStartIndex).map((p) => p.key))]
+      : undefined;
+  const racePhaseKeys =
+    raceStartIndex != null
+      ? [...new Set(phases.slice(raceStartIndex).map((p) => p.key))]
+      : undefined;
   const strategy: PhaseStrategy = {
     version: PHASE_STRATEGY_VERSION,
     mode,
-    summary: conciseSummary(mode, phaseKeys),
+    summary: conciseSummary(mode, phaseKeys, {
+      raceBuildWeeks,
+      rollingPrepWeeks,
+    }),
     audit: {
       version: PHASE_STRATEGY_VERSION,
       mode,
@@ -557,6 +674,19 @@ export function applyPhaseStrategy(params: {
       methodologyKey: volumeBackbone?.methodologyKey ?? methodology.bookKey,
       bookScheduleKey: volumeBackbone?.scheduleKey ?? null,
       phaseKeys: [...new Set(phaseKeys)],
+      raceBuildWeeks,
+      rollingPrepWeeks,
+      handoffWeek:
+        mode === "long_horizon_performance" && rollingPrepWeeks != null
+          ? rollingPrepWeeks + 1
+          : null,
+      taperWeeks: volumeBackbone?.taperWeeks ?? methodology.taperWeeks ?? null,
+      raceBuildSource:
+        mode === "long_horizon_performance"
+          ? volumeBackbone?.scheduleKey ?? methodology.bookKey
+          : null,
+      rollingPhaseKeys,
+      racePhaseKeys,
     },
   };
   return { weeks: shaped, strategy };
@@ -581,7 +711,8 @@ export function phaseAllowsMultipleQuality(params: {
 }) {
   if (
     params.strategyMode !== "performance_periodized" &&
-    params.strategyMode !== "rolling_performance"
+    params.strategyMode !== "rolling_performance" &&
+    params.strategyMode !== "long_horizon_performance"
   ) return false;
   if (params.raceAmbition !== "personal_best") return false;
   if (params.availableDays < 5) return false;

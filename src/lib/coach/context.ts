@@ -282,6 +282,20 @@ export async function buildCoachContext(userId: string): Promise<string> {
       typeof plan?.plan.phaseStrategyAudit?.mode === "string"
         ? `strategy mode ${plan.plan.phaseStrategyAudit.mode}`
         : null,
+      typeof plan?.plan.phaseStrategyAudit?.raceBuildWeeks === "number"
+        ? `race build window ${plan.plan.phaseStrategyAudit.raceBuildWeeks} weeks including taper`
+        : null,
+      typeof plan?.plan.phaseStrategyAudit?.rollingPrepWeeks === "number"
+        ? `rolling prep ${plan.plan.phaseStrategyAudit.rollingPrepWeeks} weeks`
+        : null,
+      typeof plan?.plan.phaseStrategyAudit?.handoffWeek === "number"
+        ? `race build handoff week ${plan.plan.phaseStrategyAudit.handoffWeek}`
+        : null,
+      typeof plan?.plan.phaseStrategyAudit?.handoffWeek === "number" && current?.weekNumber != null
+        ? current.weekNumber < plan.plan.phaseStrategyAudit.handoffWeek
+          ? "currently before race build; use rolling fitness-building prep"
+          : "currently inside race build; protect race-specific progression"
+        : null,
       current?.trainingPhaseKey ? `current phase key ${current.trainingPhaseKey}` : null,
       current?.trainingPhaseGoal ? `phase goal ${current.trainingPhaseGoal}` : null,
       plan?.plan.availabilityStatus

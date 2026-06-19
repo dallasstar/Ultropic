@@ -41,6 +41,7 @@ export type VolumeBackbone = {
   scheduleKey: string;
   label: string;
   volumeRuleVersion: string;
+  durationWeeks: number;
   prerequisiteKm: number;
   startKm: number;
   peakKm: number;
@@ -336,6 +337,7 @@ function toBackbone(
     scheduleKey: profile.key,
     label: profile.label,
     volumeRuleVersion: VOLUME_RULE_VERSION,
+    durationWeeks: profile.durationWeeks,
     prerequisiteKm: profile.prerequisiteKm,
     startKm: profile.startKm,
     peakKm: profile.peakKm,

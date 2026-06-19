@@ -64,10 +64,19 @@ function auditString(
   return typeof value === "string" ? value : null;
 }
 
+function auditNumber(
+  audit: Record<string, unknown> | null | undefined,
+  key: string,
+) {
+  const value = audit?.[key];
+  return typeof value === "number" && Number.isFinite(value) ? value : null;
+}
+
 function strategyLabel(
   state: Pick<PlanRollState, "phaseStrategySummary" | "phaseStrategyAudit"> | null,
 ): string {
   const mode = auditString(state?.phaseStrategyAudit, "mode");
+  if (mode === "long_horizon_performance") return "Long-horizon performance build";
   if (mode === "performance_periodized") return "Performance build";
   if (mode === "rolling_performance") return "Rolling performance build";
   if (mode === "conservative_progression") return "Progressive build";
@@ -134,6 +143,30 @@ function goalDistanceLabel(training: TrainingConfiguration | null): string {
   return `${Math.round(km)} km`;
 }
 
+function raceBuildLine(
+  training: TrainingConfiguration | null,
+  raceBuildWeeks: number,
+): string {
+  const km =
+    training?.targetDistance != null && training.targetDistance > 0
+      ? training.targetDistanceUnit === "mi"
+        ? training.targetDistance * 1.609344
+        : training.targetDistance
+      : training?.priorityRaceDistanceKm;
+  const surface = training?.targetSurface ?? null;
+  if (km != null && Math.abs(km - 42.2) <= 1.5 && surface !== "technical_trail" && surface !== "runnable_trail") {
+    return `Your final ${raceBuildWeeks} weeks follow the marathon build, including taper.`;
+  }
+  if (
+    surface === "technical_trail" ||
+    surface === "runnable_trail" ||
+    (km != null && km >= 50)
+  ) {
+    return `Your final ${raceBuildWeeks} weeks become race-specific trail preparation, including taper.`;
+  }
+  return `Your final ${raceBuildWeeks} weeks become race-specific preparation, including taper.`;
+}
+
 function phasePurpose(goal: string): string {
   const trimmed = goal.trim().replace(/[.!?]$/, "");
   const conversions: Array<[RegExp, string]> = [
@@ -164,6 +197,28 @@ export function formatMilestoneStrategyLines(
     ? weekSequence
     : phaseSequenceFromSummary(state?.phaseStrategySummary);
   const mode = auditString(state?.phaseStrategyAudit, "mode");
+  if (mode === "long_horizon_performance") {
+    const raceBuildWeeks = auditNumber(state?.phaseStrategyAudit, "raceBuildWeeks");
+    const rollingPrepWeeks = auditNumber(state?.phaseStrategyAudit, "rollingPrepWeeks");
+    const lines = [`Training block: Long-horizon ${goalDistanceLabel(training)} PB build.`];
+    if (raceBuildWeeks != null) {
+      lines.push(
+        `Because your race is still far away, we'll start with rolling performance blocks, then transition into the race build at ${raceBuildWeeks} weeks out.`,
+      );
+      lines.push(raceBuildLine(training, raceBuildWeeks));
+    } else {
+      lines.push(
+        "Because your race is still far away, we'll build fitness first, then shift into race-specific preparation as race day gets closer.",
+      );
+    }
+    if (rollingPrepWeeks != null) {
+      lines.push(
+        `The opening ${rollingPrepWeeks} weeks are for fitness-building prep, not a stretched-out taper or race simulation.`,
+      );
+    }
+    return lines;
+  }
+
   if (mode === "rolling_performance") {
     const sequenceText = formatThenList(sequence);
     const lines = [`Training block: Rolling ${goalDistanceLabel(training)} PB build.`];
