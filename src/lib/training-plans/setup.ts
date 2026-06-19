@@ -174,8 +174,11 @@ export async function setupTraining(
 
   const surface =
     input.surface && SURFACES.has(input.surface) ? input.surface : null;
+  if (input.elevationGainM != null && input.elevationGainM < 0) {
+    return { ok: false, error: "elevation gain must be zero or higher." };
+  }
   const elevationGainM =
-    input.elevationGainM != null && input.elevationGainM >= 0
+    input.elevationGainM != null
       ? Math.min(Math.round(input.elevationGainM), ELEV_MAX_M)
       : null;
 
@@ -217,7 +220,7 @@ export async function setupTraining(
   // For a dated race, default the soft fields so the completeness check passes;
   // for general keep whatever terrain was given (the vert ramp uses it) or null.
   const resolvedSurface: Surface | null = datedRace ? surface ?? "pavement" : surface;
-  const resolvedElevationGainM = datedRace ? elevationGainM ?? 0 : elevationGainM;
+  const resolvedElevationGainM = elevationGainM;
   const candidateTraining = {
     targetDistance: datedRace ? raceDistanceKm : null,
     targetDistanceUnit: datedRace ? "km" : null,

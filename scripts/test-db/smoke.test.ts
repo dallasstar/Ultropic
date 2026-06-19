@@ -172,6 +172,64 @@ test("routesForWorkout", async () => {
   });
 });
 
+test("recommendRoutes — trail fallback prefers rolling trail over flat road", async () => {
+  const { recommendRoutes } = await import("@/lib/routes/recommend");
+  const routes = recommendRoutes(
+    {
+      type: "long",
+      description: "Long easy trail run by effort",
+      plannedDistanceKm: 20,
+      plannedDurationMin: 150,
+      targetElevationGainM: null,
+      structure: [],
+      date: "2026-07-04",
+    },
+    { lat: null, lon: null, prefersTrail: true },
+  );
+  assert.ok(routes.length > 0, "expected route suggestions");
+  assert.equal(routes[0].surface, "trail", "trail fallback should not lead with a flat road route");
+});
+
+test("resolveGoalElevationGainM — trail defaults and user overrides", async () => {
+  const { resolveGoalElevationGainM } = await import("@/lib/training-plans/elevation");
+  assert.deepEqual(
+    resolveGoalElevationGainM({
+      distanceKm: 50,
+      surface: "technical_trail",
+      elevationGain: null,
+      elevationUnit: null,
+    }),
+    { valueM: 2000, source: "surface_default" },
+  );
+  assert.deepEqual(
+    resolveGoalElevationGainM({
+      distanceKm: 50,
+      surface: "runnable_trail",
+      elevationGain: null,
+      elevationUnit: null,
+    }),
+    { valueM: 1000, source: "surface_default" },
+  );
+  assert.deepEqual(
+    resolveGoalElevationGainM({
+      distanceKm: 50,
+      surface: "technical_trail",
+      elevationGain: 2500,
+      elevationUnit: "m",
+    }),
+    { valueM: 2500, source: "user" },
+  );
+  assert.deepEqual(
+    resolveGoalElevationGainM({
+      distanceKm: 50,
+      surface: "pavement",
+      elevationGain: null,
+      elevationUnit: null,
+    }),
+    { valueM: 0, source: "road_default" },
+  );
+});
+
 test("getOnboardingInputsByUserId reads the survey capture", async () => {
   const inputs = await getOnboardingInputsByUserId(USER);
   assert.ok(inputs, "expected seeded onboarding inputs");
@@ -1790,7 +1848,7 @@ test("book backbone — 89 km/week is marathon envelope, not half envelope", asy
   assert.equal(peak, 89, "89 km/week belongs to the AM marathon up-to-55 schedule");
 });
 
-test("applyVertRamp — technical trail with unknown gain does not invent elevation", async () => {
+test("applyVertRamp — trail with blank gain uses terrain default", async () => {
   const { applyVertRamp } = await import("@/lib/training-plans/generate-macro");
   const weeks = [
     {
@@ -1805,15 +1863,15 @@ test("applyVertRamp — technical trail with unknown gain does not invent elevat
     },
   ];
   const trailUnknownGain = {
-    targetDistance: 21.1,
+    targetDistance: 50,
     targetDistanceUnit: "km",
-    priorityRaceDistanceKm: 21.1,
+    priorityRaceDistanceKm: 50,
     targetSurface: "technical_trail",
     targetElevationGain: null,
     targetElevationUnit: null,
   } as never;
   const ramped = applyVertRamp(weeks as never, trailUnknownGain);
-  assert.equal(ramped[0].targetElevationGainM, null);
+  assert.equal(ramped[0].targetElevationGainM, 2000);
 });
 
 test("applyVolumeRamp — flexible mode holds flat maintenance (no ramp/taper)", async () => {
@@ -1923,6 +1981,59 @@ test("applyVertRamp — bidirectional: flat goal forced to null, vert goal compu
   assert.ok(
     vertRamped.some((w) => (w.targetElevationGainM ?? 0) > 0),
     "vert goal → climbing ramp computed (non-null)",
+  );
+});
+
+test("applyMacroRamps — long-horizon trail race keeps user-entered elevation", async () => {
+  const { selectVolumeBackbone } = await import("@/lib/training-plans/book-backbone");
+  const { applyMacroRamps } = await import("@/lib/training-plans/generate-macro");
+  const base = "2026-06-22";
+  const weeks = Array.from({ length: 40 }, (_, i) => ({
+    weekNumber: i + 1,
+    startDate: addUTC(base, i * 7),
+    phase: i >= 36 ? "taper" : i > 0 && i % 4 === 3 ? "recovery" : "build",
+    targetKm: null,
+    longRunKm: null,
+    targetDurationMin: null,
+    longRunDurationMin: null,
+    targetElevationGainM: null,
+    focus: null,
+    coachNote: null,
+  }));
+  const trail50k = {
+    raceDate: "2027-04-10",
+    targetDistance: 50,
+    targetDistanceUnit: "km",
+    targetSurface: "technical_trail",
+    targetElevationGain: 2500,
+    targetElevationUnit: "m",
+    priorityRaceDistanceKm: 50,
+    raceAmbition: "personal_best",
+  } as never;
+
+  const backbone = selectVolumeBackbone(trail50k, 80, weeks.length, 4, 600);
+  const ramped = applyMacroRamps({
+    weeks: weeks as never,
+    training: trail50k,
+    methodologyTaperWeeks: 4,
+    currentWeeklyKm: 80,
+    currentLongRunKm: null,
+    zone2PaceSPerKm: 360,
+    volumeBackbone: backbone,
+  });
+  assert.ok(
+    ramped.every((w) => w.targetKm != null && w.targetDurationMin != null),
+    "long-horizon deterministic scaffold receives normal km/time ramps",
+  );
+  assert.ok(
+    ramped.some((w) => (w.targetElevationGainM ?? 0) > 0),
+    "long-horizon deterministic scaffold receives vert ramp",
+  );
+  const fullSpecificityWeek = ramped[36];
+  assert.equal(
+    fullSpecificityWeek.targetElevationGainM,
+    Math.min(5000, Math.round((fullSpecificityWeek.targetKm ?? 0) * 50)),
+    "2500m over 50K yields a 50 m/km climb-rate in specific weeks",
   );
 });
 

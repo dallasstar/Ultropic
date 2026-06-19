@@ -233,6 +233,11 @@ function scorePathOption(
   let vertScore: number;
   if (targetGainM != null && targetGainM > 0) {
     vertScore = Math.max(0, 1 - Math.abs(opt.gainM - targetGainM) / Math.max(targetGainM, 100));
+  } else if (prefersTrail) {
+    // Trail goals without a daily climb target should still prefer rolling,
+    // trail-like terrain over flat road corridors.
+    const gainPerKm = opt.gainM / (opt.totalM / 1000);
+    vertScore = Math.max(0.35, Math.min(1, gainPerKm / 25));
   } else {
     // No prescribed vert: easy days mildly prefer flatter ground.
     const gainPerKm = opt.gainM / (opt.totalM / 1000);
@@ -241,14 +246,16 @@ function scorePathOption(
   const proxScore =
     proximityKm === null ? 0.5 : Math.max(0, 1 - proximityKm / 6);
   const surfaceScore = prefersTrail
-    ? path.surface === "trail" ? 1 : path.surface === "mixed" ? 0.8 : 0.6
+    ? path.surface === "trail" ? 1 : path.surface === "mixed" ? 0.85 : 0.45
     : path.surface === "road" ? 1 : path.surface === "mixed" ? 0.95 : 0.75;
 
   // Vert outranks surface (owner rule); proximity and length carry the rest.
-  const wV = targetGainM != null ? 0.35 : 0.15;
-  const wP = targetGainM != null ? 0.3 : 0.42;
-  const wL = targetGainM != null ? 0.25 : 0.33;
-  const wS = 0.1;
+  const hasTrailFallback = prefersTrail && (targetGainM == null || targetGainM <= 0);
+  const hasPrescribedGain = targetGainM != null && targetGainM > 0;
+  const wV = hasPrescribedGain ? 0.35 : hasTrailFallback ? 0.28 : 0.15;
+  const wP = hasPrescribedGain ? 0.3 : hasTrailFallback ? 0.32 : 0.42;
+  const wL = hasPrescribedGain ? 0.25 : hasTrailFallback ? 0.25 : 0.33;
+  const wS = hasTrailFallback ? 0.15 : 0.1;
   return wV * vertScore + wP * proxScore + wL * lengthScore + wS * surfaceScore;
 }
 

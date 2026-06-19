@@ -114,7 +114,8 @@ export default function OnboardingClient({
     if (
       !training.goalsDescription.trim() ||
       !(Number(training.targetDistance) > 0) ||
-      !(Number(training.targetElevationGain) >= 0) ||
+      (training.targetElevationGain.trim() !== "" &&
+        !(Number(training.targetElevationGain) >= 0)) ||
       !raceTimeOk ||
       !training.targetSurface ||
       !training.raceAmbition ||

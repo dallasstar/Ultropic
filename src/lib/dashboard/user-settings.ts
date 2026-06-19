@@ -1047,9 +1047,8 @@ export function isTrainingConfigurationComplete(training: {
       training.targetDistance !== null &&
       training.targetDistance > 0 &&
       training.targetDistanceUnit &&
-      training.targetElevationGain !== null &&
-      training.targetElevationGain >= 0 &&
-      training.targetElevationUnit &&
+      (training.targetElevationGain === null ||
+        (training.targetElevationGain >= 0 && training.targetElevationUnit)) &&
       training.targetSurface &&
       training.raceAmbition &&
       training.raceDate,

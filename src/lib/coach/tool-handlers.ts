@@ -695,7 +695,11 @@ async function handleUpdateTraining(userId: string, args: unknown): Promise<Tool
       };
     }
     const duration = inRange(asNumber(a.weekly_duration_min), 0, 3600);
-    const elev = inRange(asNumber(a.elevation_gain_m), 0, 30000);
+    const rawElev =
+      Object.prototype.hasOwnProperty.call(a, "elevation_gain_m")
+        ? asNumber(a.elevation_gain_m)
+        : null;
+    const elev = inRange(rawElev, 0, 30000);
     const time = inRange(asNumber(a.target_time_minutes), 1, 100000);
     const startChoice: StartChoice | null =
       a.start === "today" || a.start === "tomorrow" || a.start === "next_monday"

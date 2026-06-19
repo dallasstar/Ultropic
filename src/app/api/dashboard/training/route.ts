@@ -227,9 +227,8 @@ export async function PUT(request: Request) {
     targetDistance === null ||
     targetDistance <= 0 ||
     !targetDistanceUnit ||
-    targetElevationGain === null ||
-    targetElevationGain < 0 ||
-    !targetElevationUnit ||
+    (targetElevationGain !== null && targetElevationGain < 0) ||
+    (targetElevationGain !== null && !targetElevationUnit) ||
     targetRaceTimeMinutes === null ||
     targetRaceTimeMinutes <= 0 ||
     !targetSurface ||
@@ -263,7 +262,7 @@ export async function PUT(request: Request) {
     targetDistance,
     targetDistanceUnit,
     targetElevationGain,
-    targetElevationUnit,
+    targetElevationUnit: targetElevationGain !== null ? targetElevationUnit : null,
     targetRaceTimeMinutes,
     targetSurface,
     raceAmbition,
@@ -286,7 +285,7 @@ export async function PUT(request: Request) {
     targetDistance,
     targetDistanceUnit,
     targetElevationGain,
-    targetElevationUnit,
+    targetElevationUnit: targetElevationGain !== null ? targetElevationUnit : null,
     targetRaceTimeMinutes,
     targetSurface,
     raceAmbition,

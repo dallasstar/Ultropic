@@ -1,5 +1,10 @@
 import type { Race, TrainingConfiguration } from "@/lib/dashboard/user-settings";
 import type { BookKey } from "@/lib/openai/config";
+import {
+  goalDistanceKmFromTraining,
+  resolveGoalElevationGainForRace,
+  resolveGoalElevationGainForTraining,
+} from "@/lib/training-plans/elevation";
 
 // ---------------------------------------------------------------------------
 // Methodology routing (Phase 1).
@@ -196,10 +201,8 @@ function effectiveDistanceKm(t: TrainingConfiguration): number | null {
 export const HILLY_GAIN_PER_KM = 12;
 
 function goalElevationMetres(t: TrainingConfiguration): number | null {
-  if (t.targetElevationGain == null || t.targetElevationGain <= 0) return null;
-  return t.targetElevationUnit === "ft"
-    ? t.targetElevationGain * 0.3048
-    : t.targetElevationGain;
+  const resolved = resolveGoalElevationGainForTraining(t);
+  return resolved.valueM > 0 ? resolved.valueM : null;
 }
 
 /**
@@ -233,13 +236,8 @@ export function methodologyFromTraining(
       gainPerKm: null,
     });
   }
-  const distanceKm = effectiveDistanceKm(t);
-  const elevM =
-    t.targetElevationGain == null
-      ? null
-      : t.targetElevationUnit === "ft"
-        ? t.targetElevationGain * 0.3048
-        : t.targetElevationGain;
+  const distanceKm = goalDistanceKmFromTraining(t);
+  const elevM = resolveGoalElevationGainForTraining(t).valueM;
   const gainPerKm =
     elevM != null && elevM > 0 && distanceKm != null && distanceKm > 0
       ? elevM / distanceKm
@@ -262,12 +260,7 @@ export function methodologyFromRace(race: Race): Methodology {
         ? race.distance * 1.609344
         : race.distance
       : null;
-  const elevM =
-    race.elevationGain == null
-      ? null
-      : race.elevationUnit === "ft"
-        ? race.elevationGain * 0.3048
-        : race.elevationGain;
+  const elevM = resolveGoalElevationGainForRace(race).valueM;
   const gainPerKm =
     elevM != null && elevM > 0 && distanceKm != null && distanceKm > 0
       ? elevM / distanceKm

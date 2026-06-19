@@ -27,6 +27,10 @@ import {
   getRecentLongRunKm,
 } from "@/lib/training-plans/history-summary";
 import {
+  resolveGoalElevationGainForTraining,
+  type GoalElevationSource,
+} from "@/lib/training-plans/elevation";
+import {
   isVertGoal,
   methodologyFromTraining,
 } from "@/lib/training-plans/methodology";
@@ -134,12 +138,8 @@ const VERT = {
 // back isVertGoal — the predicate that gates whether this ramp even runs. Same
 // unit/fallback rules in both, so classification can't diverge from execution.
 function raceVertMetres(t: TrainingConfiguration): number | null {
-  if (t.targetElevationGain == null) return null;
-  const m =
-    t.targetElevationUnit === "ft"
-      ? t.targetElevationGain * 0.3048
-      : t.targetElevationGain;
-  return Number.isFinite(m) && m > 0 ? m : null;
+  const resolved = resolveGoalElevationGainForTraining(t);
+  return resolved.valueM > 0 ? resolved.valueM : null;
 }
 
 /**
@@ -583,6 +583,38 @@ function deterministicMacroWeeks(opts: {
   });
 }
 
+export function applyMacroRamps(opts: {
+  weeks: PlanWeekInput[];
+  training: TrainingConfiguration;
+  methodologyTaperWeeks: number;
+  currentWeeklyKm: number | null;
+  currentLongRunKm: number | null;
+  zone2PaceSPerKm: number | null;
+  volumeBackbone: VolumeBackbone | null;
+}): PlanWeekInput[] {
+  const volRamped = applyVolumeRamp(
+    opts.weeks,
+    opts.training,
+    opts.currentWeeklyKm,
+    opts.methodologyTaperWeeks,
+    opts.volumeBackbone,
+    opts.currentLongRunKm,
+  );
+  const vertRamped = applyVertRamp(volRamped, opts.training);
+  const durationRamped = applyDurationTargets(
+    vertRamped,
+    opts.training,
+    opts.zone2PaceSPerKm,
+    opts.volumeBackbone,
+  );
+  if (isVertGoal(opts.training)) return durationRamped;
+  return durationRamped.map((w) => ({
+    ...w,
+    focus: stripTerrainLanguage(w.focus),
+    coachNote: stripTerrainLanguage(w.coachNote),
+  }));
+}
+
 export type MacroResult =
   | { ok: true; planId: string; totalWeeks: number; startDate: string }
   | { ok: false; reason: string };
@@ -667,12 +699,20 @@ async function generateMacroWeeks(opts: {
   );
 
   if (totalWeeks > MACRO_LLM_MAX_WEEKS) {
-    return deterministicMacroWeeks({
-      startDate,
-      totalWeeks,
-      weekOffset,
-      hasRace,
-      taperWeeks: effectiveTaperWeeks,
+    return applyMacroRamps({
+      weeks: deterministicMacroWeeks({
+        startDate,
+        totalWeeks,
+        weekOffset,
+        hasRace,
+        taperWeeks: effectiveTaperWeeks,
+      }),
+      training,
+      methodologyTaperWeeks: methodology.taperWeeks,
+      currentWeeklyKm,
+      currentLongRunKm,
+      zone2PaceSPerKm,
+      volumeBackbone,
     });
   }
 
@@ -683,10 +723,16 @@ async function generateMacroWeeks(opts: {
   // flat goals leaking hill prescriptions). applyVertRamp recomputes/forces the
   // number regardless, so these lines only govern the authored prose.
   const isVert = isVertGoal(training);
-  const hasKnownVert = raceVertMetres(training) != null && priorityKm != null;
+  const resolvedElevation = resolveGoalElevationGainForTraining(training);
+  const hasKnownVert = resolvedElevation.valueM > 0 && priorityKm != null;
+  const elevationSource: GoalElevationSource = resolvedElevation.source;
+  const elevationLabel =
+    hasKnownVert
+      ? `${resolvedElevation.valueM} m${elevationSource === "surface_default" ? " (estimated from terrain)" : ""}`
+      : "unspecified";
   const macroElevationLine = isVert
     ? hasKnownVert
-      ? "This is a HILLY/TRAIL goal with known race gain. Set each week's target_elevation_gain_m (total ascent in metres) on a progressive build that concentrates the climbing in the long run — the exact figure is recomputed for you, so just provide a sensible ramp."
+      ? "This is a HILLY/TRAIL goal with a race-gain target. Set each week's target_elevation_gain_m (total ascent in metres) on a progressive build that concentrates the climbing in the long run — the exact figure is recomputed for you, so just provide a sensible ramp."
       : "This is a TRAIL goal with no known race gain. Set target_elevation_gain_m to null; coach race-like terrain by effort/RPE without inventing a weekly climbing target."
     : "This is a FLAT-ROAD goal. Set target_elevation_gain_m to null for EVERY week, and use no hill, climbing, elevation, uphill, or vertical language anywhere in the focus or coach_note.";
   const macroElevationField = isVert
@@ -741,7 +787,7 @@ async function generateMacroWeeks(opts: {
     "Athlete goal race:",
     `- Race date: ${training.raceDate}`,
     `- Distance: ${training.targetDistance ?? "unspecified"} ${training.targetDistanceUnit ?? ""}`,
-    `- Elevation gain: ${training.targetElevationGain ?? "unspecified"} ${training.targetElevationUnit ?? ""}`,
+    `- Elevation gain: ${elevationLabel}`,
     `- Target time: ${formatRaceTime(training.targetRaceTimeMinutes)}`,
     `- Terrain: ${training.targetSurface?.replaceAll("_", " ") ?? "unspecified"}`,
     `- Ambition: ${ambitionLabel}`,
@@ -759,7 +805,7 @@ async function generateMacroWeeks(opts: {
     `- Specialising in: ${priorityLabel}`,
     `- Ambition for that distance: ${ambitionLabel}`,
     `- Terrain: ${training.targetSurface?.replaceAll("_", " ") ?? "road"}`,
-    `- Typical elevation gain over that distance: ${training.targetElevationGain ?? "unspecified"} ${training.targetElevationUnit ?? ""}`,
+    `- Typical elevation gain over that distance: ${elevationLabel}`,
     `- Goals: ${training.goalsDescription ?? "general improvement"}`,
     currentVolumeLine,
     "",
@@ -824,30 +870,18 @@ async function generateMacroWeeks(opts: {
     coachNote: typeof w.coach_note === "string" ? w.coach_note.trim() : null,
   }));
 
-  const volRamped = applyVolumeRamp(
-    weeks,
-    training,
-    currentWeeklyKm,
-    methodology.taperWeeks,
-    volumeBackbone,
-    currentLongRunKm,
-  );
   // applyVertRamp forces the climbing NUMBER to null for a flat goal; also scrub
   // any hill language the LLM authored into the focus / coach_note prose so a
   // flat plan reads flat end to end.
-  const vertRamped = applyVertRamp(volRamped, training);
-  const durationRamped = applyDurationTargets(
-    vertRamped,
+  return applyMacroRamps({
+    weeks,
     training,
+    methodologyTaperWeeks: methodology.taperWeeks,
+    currentWeeklyKm,
+    currentLongRunKm,
     zone2PaceSPerKm,
     volumeBackbone,
-  );
-  if (isVert) return durationRamped;
-  return durationRamped.map((w) => ({
-    ...w,
-    focus: stripTerrainLanguage(w.focus),
-    coachNote: stripTerrainLanguage(w.coachNote),
-  }));
+  });
 }
 
 /**

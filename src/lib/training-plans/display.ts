@@ -1,4 +1,5 @@
 import type { TrainingConfiguration } from "@/lib/dashboard/user-settings";
+import { resolveGoalElevationGainForTraining } from "@/lib/training-plans/elevation";
 import type { PlanWeek } from "@/lib/training-plans/macro-store";
 import type { WorkoutSegment } from "@/lib/training-plans/store";
 import { methodologyFromTraining } from "@/lib/training-plans/methodology";
@@ -245,6 +246,13 @@ export function trainingBasisItems(
       : peakKm > 0
         ? `peak ${formatKm(peakKm)}`
         : null;
+  const resolvedCourseClimb = resolveGoalElevationGainForTraining(training);
+  const courseClimb =
+    resolvedCourseClimb.valueM > 0
+      ? resolvedCourseClimb.source === "surface_default"
+        ? `Estimated from terrain: ${formatClimb(resolvedCourseClimb.valueM)}`
+        : formatClimb(resolvedCourseClimb.valueM)
+      : null;
   return [
     goal || null,
     surface && !goal.toLowerCase().includes(surface) ? surface : null,
@@ -252,6 +260,7 @@ export function trainingBasisItems(
     training.preferredLongRunDay
       ? `long run ${training.preferredLongRunDay}`
       : null,
+    courseClimb,
     base,
     peak,
     peakClimb > 0 ? formatClimb(peakClimb) : null,
