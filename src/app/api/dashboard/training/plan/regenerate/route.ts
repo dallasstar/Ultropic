@@ -12,6 +12,7 @@ import {
   resolveStructuredStart,
   type StartChoice,
 } from "@/lib/training-plans/free-start";
+import { evaluateAvailabilityFeasibility } from "@/lib/training-plans/availability-feasibility";
 import { runPlanGeneration } from "@/lib/training-plans/run";
 import {
   enqueuePlan,
@@ -32,6 +33,11 @@ function toPublicTrainingPlan(plan: StoredTrainingPlanWithWorkouts | null) {
     generationError: plan.plan.generationError,
     pushError: plan.plan.pushError,
     structuredStartDate: plan.plan.structuredStartDate,
+    availabilityStatus: plan.plan.availabilityStatus,
+    availabilityMessage:
+      typeof plan.plan.availabilityAudit?.userMessage === "string"
+        ? plan.plan.availabilityAudit.userMessage
+        : null,
     workouts: plan.workouts.map((workout) => ({
       date: workout.date,
       description: workout.description,
@@ -61,6 +67,12 @@ export async function POST(request: Request) {
       },
       { status: 400 },
     );
+  }
+  const feasibility = evaluateAvailabilityFeasibility(training, {
+    currentWeeklyKm: training.reportedWeeklyVolumeKm,
+  });
+  if (feasibility.status === "infeasible") {
+    return NextResponse.json({ error: feasibility.userMessage }, { status: 400 });
   }
 
   const body = (await request.json().catch(() => null)) as

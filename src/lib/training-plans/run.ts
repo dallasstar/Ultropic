@@ -60,7 +60,10 @@ export async function runPlanGeneration(userId: string, planId: string) {
 
       // Rebuild the weekly periodization (no-op skeleton when there is no race;
       // the window then falls back to a rolling base block).
-      await buildMacroPlan(userId, structuredStartDate);
+      const macro = await buildMacroPlan(userId, structuredStartDate);
+      if (!macro.ok) {
+        throw new Error(macro.reason);
+      }
 
       // Detail the visible window from the macro targets + recent actuals.
       await detailWindow(userId, planId, structuredStartDate);

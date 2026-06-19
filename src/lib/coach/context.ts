@@ -267,6 +267,9 @@ export async function buildCoachContext(userId: string): Promise<string> {
       plan?.plan.methodologyKey ? `methodology ${plan.plan.methodologyKey}` : null,
       plan?.plan.bookScheduleKey ? `book schedule ${plan.plan.bookScheduleKey}` : null,
       plan?.plan.volumeRuleVersion ? `volume rule ${plan.plan.volumeRuleVersion}` : null,
+      plan?.plan.availabilityStatus
+        ? `availability ${plan.plan.availabilityStatus}`
+        : null,
       current?.targetKm != null ? `current week target ${Math.round(current.targetKm)}km` : null,
       current?.longRunKm != null ? `long run target ${Math.round(current.longRunKm)}km` : null,
       current?.targetDurationMin != null
@@ -282,6 +285,15 @@ export async function buildCoachContext(userId: string): Promise<string> {
     lines.push(
       `Book coaching contract: ${parts.join(", ")}. Stay inside this envelope unless adapting downward for recovery, injury, illness, travel, or life stress; for harder or larger training changes, use update_training/manage_races and regenerate.`,
     );
+    if (plan?.plan.availabilityStatus === "constrained") {
+      lines.push(
+        "Availability contract: this plan is capped by the runner's available training days. Do not promise a full-load version of the goal unless they add days, move the race, lower ambition, or change the target.",
+      );
+    } else if (plan?.plan.availabilityStatus === "infeasible") {
+      lines.push(
+        "Availability contract: the current setup was rejected as infeasible. Do not claim a race-specific plan exists; help the runner change availability, race date, ambition, or goal distance.",
+      );
+    }
   }
 
   const recovery = await buildRecoveryReadiness(userId, today).catch(() => null);

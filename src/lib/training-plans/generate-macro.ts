@@ -18,6 +18,11 @@ import {
   type VolumeBackbone,
 } from "@/lib/training-plans/book-backbone";
 import {
+  availabilityAuditJson,
+  capBackboneForAvailability,
+  evaluateAvailabilityFeasibility,
+} from "@/lib/training-plans/availability-feasibility";
+import {
   buildAthleteHistorySummary,
   getRecentLongRunKm,
 } from "@/lib/training-plans/history-summary";
@@ -839,10 +844,32 @@ export async function buildMacroPlan(
   ]);
   const currentWeeklyKm = effectiveVolume.value;
   const methodology = methodologyFromTraining(training);
-  const volumeBackbone = selectVolumeBackbone(
+  const selectedBackbone = selectVolumeBackbone(
     training,
     currentWeeklyKm,
     totalWeeks,
+  );
+  const availability = evaluateAvailabilityFeasibility(training, {
+    currentWeeklyKm,
+    totalWeeks,
+    volumeBackbone: selectedBackbone,
+  });
+  const availabilityAudit = availabilityAuditJson(availability);
+  const planId = await getOrCreatePlanId(userId);
+  if (availability.status === "infeasible") {
+    await setPlanMacro(planId, startDate, totalWeeks, methodology.bookKey, {
+      methodologyKey: selectedBackbone?.methodologyKey ?? methodology.bookKey,
+      bookScheduleKey: selectedBackbone?.scheduleKey ?? null,
+      volumeRuleVersion: selectedBackbone?.volumeRuleVersion ?? null,
+      availabilityRuleVersion: availability.ruleVersion,
+      availabilityStatus: availability.status,
+      availabilityAudit,
+    });
+    return { ok: false, reason: availability.userMessage };
+  }
+  const volumeBackbone = capBackboneForAvailability(
+    selectedBackbone,
+    availability,
   );
   // Make the numbers reliable rather than trusting the model: the LLM authors
   // phases/focus/notes; applyVolumeRamp + applyVertRamp overwrite the numbers.
@@ -862,7 +889,6 @@ export async function buildMacroPlan(
   });
   const ramped = proratePartialStartWeek(fullWeeks, structuredStart);
 
-  const planId = await getOrCreatePlanId(userId);
   await setPlanMacro(
     planId,
     startDate,
@@ -872,6 +898,9 @@ export async function buildMacroPlan(
       methodologyKey: volumeBackbone?.methodologyKey ?? methodology.bookKey,
       bookScheduleKey: volumeBackbone?.scheduleKey ?? null,
       volumeRuleVersion: volumeBackbone?.volumeRuleVersion ?? null,
+      availabilityRuleVersion: availability.ruleVersion,
+      availabilityStatus: availability.status,
+      availabilityAudit,
     },
   );
   await replacePlanWeeks(planId, userId, ramped);

@@ -55,6 +55,9 @@ export type StoredTrainingPlan = {
   methodologyKey: string | null;
   bookScheduleKey: string | null;
   volumeRuleVersion: string | null;
+  availabilityRuleVersion: string | null;
+  availabilityStatus: "feasible" | "constrained" | "infeasible" | null;
+  availabilityAudit: Record<string, unknown> | null;
   status: TrainingPlanStatus;
   pushError: string | null;
   generationError: string | null;
@@ -104,6 +107,9 @@ type TrainingPlanRow = {
   methodology_key: string | null;
   book_schedule_key: string | null;
   volume_rule_version: string | null;
+  availability_rule_version: string | null;
+  availability_status: "feasible" | "constrained" | "infeasible" | null;
+  availability_audit: Record<string, unknown> | null;
   status: TrainingPlanStatus;
   push_error: string | null;
   generation_error: string | null;
@@ -112,7 +118,7 @@ type TrainingPlanRow = {
   updated_at: Date;
 };
 
-const PLAN_COLUMNS = `id, user_id, openai_response_id, vector_store_id, structured_start_date, methodology_key, book_schedule_key, volume_rule_version, status, push_error, generation_error, requested_at, created_at, updated_at`;
+const PLAN_COLUMNS = `id, user_id, openai_response_id, vector_store_id, structured_start_date, methodology_key, book_schedule_key, volume_rule_version, availability_rule_version, availability_status, availability_audit, status, push_error, generation_error, requested_at, created_at, updated_at`;
 
 type TrainingPlanWorkoutRow = {
   id: string;
@@ -162,6 +168,9 @@ function mapPlan(row: TrainingPlanRow): StoredTrainingPlan {
     methodologyKey: row.methodology_key,
     bookScheduleKey: row.book_schedule_key,
     volumeRuleVersion: row.volume_rule_version,
+    availabilityRuleVersion: row.availability_rule_version,
+    availabilityStatus: row.availability_status,
+    availabilityAudit: row.availability_audit,
     status: row.status,
     pushError: row.push_error,
     generationError: row.generation_error,
@@ -564,6 +573,32 @@ export async function markTrainingPlanGenerating(planId: string) {
          updated_at = NOW()
      WHERE id = $1`,
     [planId],
+  );
+}
+
+export async function setTrainingPlanAvailabilityAudit(
+  planId: string,
+  userId: string,
+  audit: {
+    ruleVersion: string;
+    status: "feasible" | "constrained" | "infeasible";
+    details: Record<string, unknown>;
+  },
+) {
+  await pool.query(
+    `UPDATE training_plans
+     SET availability_rule_version = $3,
+         availability_status = $4,
+         availability_audit = $5::jsonb,
+         updated_at = NOW()
+     WHERE id = $1 AND user_id = $2`,
+    [
+      planId,
+      userId,
+      audit.ruleVersion,
+      audit.status,
+      JSON.stringify(audit.details),
+    ],
   );
 }
 

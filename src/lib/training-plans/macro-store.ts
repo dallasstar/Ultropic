@@ -82,6 +82,9 @@ export async function setPlanMacro(
     methodologyKey?: string | null;
     bookScheduleKey?: string | null;
     volumeRuleVersion?: string | null;
+    availabilityRuleVersion?: string | null;
+    availabilityStatus?: "feasible" | "constrained" | "infeasible" | null;
+    availabilityAudit?: Record<string, unknown> | null;
   } = {},
 ) {
   await pool.query(
@@ -91,6 +94,9 @@ export async function setPlanMacro(
          methodology_key = $5,
          book_schedule_key = $6,
          volume_rule_version = $7,
+         availability_rule_version = $8,
+         availability_status = $9,
+         availability_audit = $10::jsonb,
          updated_at = NOW()
      WHERE id = $1`,
     [
@@ -101,6 +107,9 @@ export async function setPlanMacro(
       audit.methodologyKey ?? methodologyBookKey,
       audit.bookScheduleKey ?? null,
       audit.volumeRuleVersion ?? null,
+      audit.availabilityRuleVersion ?? null,
+      audit.availabilityStatus ?? null,
+      audit.availabilityAudit ? JSON.stringify(audit.availabilityAudit) : null,
     ],
   );
 }

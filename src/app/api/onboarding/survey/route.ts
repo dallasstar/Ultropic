@@ -57,10 +57,8 @@ export async function POST(request: Request) {
 
   const result = await setupTraining(userId, input);
   if (!result.ok) {
-    // Keep the form's friendly catch-all; setupTraining's message is more
-    // specific but the survey UI already labels each field.
     return NextResponse.json(
-      { error: "Please answer all the questions." },
+      { error: result.error },
       { status: 400 },
     );
   }

@@ -946,6 +946,108 @@ test("safe-start volume ramp — personal best begins at current weekly volume",
   );
 });
 
+test("availability feasibility — book-safe day counts and constrained caps", async () => {
+  const {
+    capBackboneForAvailability,
+    evaluateAvailabilityFeasibility,
+  } = await import("@/lib/training-plans/availability-feasibility");
+  const { selectVolumeBackbone } = await import("@/lib/training-plans/book-backbone");
+
+  const hundredMile = {
+    goalType: "race",
+    raceDate: "2026-12-05",
+    targetDistance: 100,
+    targetDistanceUnit: "mi",
+    priorityRaceDistanceKm: 160.9,
+    targetSurface: "technical_trail",
+    raceAmbition: "finish",
+    availableDays: ["Mon", "Wed", "Fri"],
+  } as never;
+  const impossible = evaluateAvailabilityFeasibility(hundredMile, {
+    currentWeeklyKm: 50,
+  });
+  assert.equal(impossible.status, "infeasible");
+  assert.match(impossible.userMessage, /100-mile plan on only 3 running days/i);
+
+  const fiveDayHundred = evaluateAvailabilityFeasibility(
+    {
+      ...hundredMile,
+      availableDays: ["Tue", "Wed", "Fri", "Sat", "Sun"],
+    } as never,
+    { currentWeeklyKm: 70 },
+  );
+  assert.notEqual(fiveDayHundred.status, "infeasible", "5 days can still be planned");
+
+  const hundredK = {
+    goalType: "race",
+    raceDate: "2026-12-05",
+    targetDistance: 100,
+    targetDistanceUnit: "km",
+    priorityRaceDistanceKm: 100,
+    targetSurface: "technical_trail",
+    raceAmbition: "finish",
+    availableDays: ["Mon", "Wed", "Sat", "Sun"],
+  } as never;
+  const constrained100k = evaluateAvailabilityFeasibility(hundredK, {
+    currentWeeklyKm: 55,
+  });
+  assert.equal(constrained100k.status, "constrained");
+  assert.equal(constrained100k.allowedAmbition, "finish");
+
+  const fiftyK = {
+    ...hundredK,
+    targetDistance: 50,
+    priorityRaceDistanceKm: 50,
+  } as never;
+  assert.equal(
+    evaluateAvailabilityFeasibility(fiftyK, { currentWeeklyKm: 45 }).status,
+    "feasible",
+    "50K finish can be a normal 4-day build",
+  );
+
+  const tenK = {
+    goalType: "race",
+    raceDate: "2026-10-05",
+    targetDistance: 10,
+    targetDistanceUnit: "km",
+    priorityRaceDistanceKm: 10,
+    targetSurface: "pavement",
+    raceAmbition: "finish_strong",
+    availableDays: ["Tue", "Thu", "Sat"],
+  } as never;
+  assert.equal(
+    evaluateAvailabilityFeasibility(tenK, { currentWeeklyKm: 25 }).status,
+    "feasible",
+    "road 10K stays available to 3-day runners",
+  );
+
+  const marathonPb = {
+    ...tenK,
+    targetDistance: 42.2,
+    priorityRaceDistanceKm: 42.2,
+    raceAmbition: "personal_best",
+  } as never;
+  assert.equal(
+    evaluateAvailabilityFeasibility(marathonPb, { currentWeeklyKm: 45 }).status,
+    "infeasible",
+    "marathon PB on 3 days is not accepted",
+  );
+
+  const ambitious100k = {
+    ...hundredK,
+    raceAmbition: "finish_strong",
+  } as never;
+  const backbone = selectVolumeBackbone(ambitious100k, 55, 20);
+  const constrained = evaluateAvailabilityFeasibility(ambitious100k, {
+    currentWeeklyKm: 55,
+    totalWeeks: 20,
+    volumeBackbone: backbone,
+  });
+  const capped = capBackboneForAvailability(backbone, constrained);
+  assert.ok(capped && backbone && capped.peakKm <= backbone.peakKm);
+  assert.match(capped?.scheduleKey ?? "", /availability-capped/);
+});
+
 test("safe-start volume ramp — partial first week prorates from current base", async () => {
   const { selectVolumeBackbone } = await import("@/lib/training-plans/book-backbone");
   const { applyVolumeRamp, proratePartialStartWeek } = await import(
@@ -3758,7 +3860,7 @@ test("setupTraining: validates + creates a plannable config (custom distance)", 
     goalType: "general" as const,
     priorityRaceDistanceKm: 80,
     ambition: "finish" as const,
-    availableDays: ["Mon", "Wed", "Sat"],
+    availableDays: ["Mon", "Wed", "Fri", "Sat"],
     weeklyVolumeKm: 40,
   };
 
@@ -3774,6 +3876,20 @@ test("setupTraining: validates + creates a plannable config (custom distance)", 
     (await setupTraining(uid, { ...base, weeklyVolumeKm: null })).ok,
     false,
     "missing volume rejected (no device fallback)",
+  );
+  const unsafeUltra = await setupTraining(uid, {
+    ...base,
+    goalType: "race",
+    priorityRaceDistanceKm: 160.9,
+    raceDistanceKm: 160.9,
+    raceDate: "2026-12-05",
+    surface: "technical_trail",
+    availableDays: ["Mon", "Wed", "Fri"],
+  });
+  assert.equal(unsafeUltra.ok, false, "100 miles on 3 days is rejected");
+  assert.match(
+    unsafeUltra.ok ? "" : unsafeUltra.error,
+    /100-mile plan on only 3 running days/i,
   );
   assert.equal(await getTrainingConfigurationByUserId(uid), null, "nothing persisted on failure");
 
@@ -4502,6 +4618,63 @@ test("update_training tool: race distance update keeps target, priority, and anc
   );
   assert.equal(Number(race.rows[0].distance), 21.1, "anchor race distance synced");
   assert.equal(race.rows[0].surface, "technical_trail", "anchor race surface synced");
+
+  await pool.query(`DELETE FROM "user" WHERE id = $1`, [uid]);
+});
+
+test("update_training tool: rejects infeasible availability before mutating", async () => {
+  const { pool } = await import("@/lib/db");
+  const { TOOL_HANDLERS } = await import("@/lib/coach/tool-handlers");
+  const uid = "upd-train-availability";
+  await pool.query(`DELETE FROM "user" WHERE id = $1`, [uid]);
+  await pool.query(
+    `INSERT INTO "user" (id, name, email, "emailVerified", "createdAt", "updatedAt")
+     VALUES ($1, 'Upd Availability', $2, true, NOW(), NOW())`,
+    [uid, `${uid}@example.com`],
+  );
+  await pool.query(
+    `INSERT INTO training_configurations
+       (user_id, goal_type, race_date, target_distance, target_distance_unit,
+        priority_race_distance_km, target_surface, target_elevation_gain,
+        target_elevation_unit, race_ambition, available_days,
+        reported_weekly_volume_km)
+     VALUES ($1, 'race', CURRENT_DATE + 180, 50, 'km', 50,
+             'technical_trail', 2000, 'm', 'finish',
+             ARRAY['Mon','Wed','Fri','Sat']::text[], 45)`,
+    [uid],
+  );
+
+  const res = await TOOL_HANDLERS.update_training(uid, {
+    distance_km: 160.9,
+    available_days: ["Mon", "Wed", "Fri"],
+    surface: "technical_trail",
+    ambition: "finish",
+  });
+  assert.match(res.output, /can't responsibly build a normal 100-mile plan/i);
+
+  const cfg = await pool.query<{ dist: string; days: string[] }>(
+    `SELECT priority_race_distance_km AS dist, available_days AS days
+     FROM training_configurations WHERE user_id = $1`,
+    [uid],
+  );
+  assert.equal(Number(cfg.rows[0].dist), 50, "distance was not mutated");
+  assert.deepEqual(
+    [...cfg.rows[0].days].sort(),
+    ["Fri", "Mon", "Sat", "Wed"],
+    "available days were not mutated",
+  );
+
+  const action = await pool.query<{
+    status: string;
+    params: { feasibility?: { status?: string } };
+  }>(
+    `SELECT status, params FROM coach_actions
+     WHERE user_id = $1 AND tool = 'update_training'
+     ORDER BY created_at DESC LIMIT 1`,
+    [uid],
+  );
+  assert.equal(action.rows[0].status, "rejected");
+  assert.equal(action.rows[0].params.feasibility?.status, "infeasible");
 
   await pool.query(`DELETE FROM "user" WHERE id = $1`, [uid]);
 });

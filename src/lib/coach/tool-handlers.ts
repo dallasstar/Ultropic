@@ -39,6 +39,7 @@ import {
   updateTrainingPreferences,
   type RaceInput,
   type RacePriority,
+  type TrainingConfiguration,
   type WeekdayAbbr,
 } from "@/lib/dashboard/user-settings";
 import { logManualRun } from "@/lib/runs/manual";
@@ -47,6 +48,7 @@ import {
   resolveStructuredStart,
   type StartChoice,
 } from "@/lib/training-plans/free-start";
+import { evaluateAvailabilityFeasibility } from "@/lib/training-plans/availability-feasibility";
 import { regeneratePlanInBackground } from "@/lib/training-plans/regen";
 import { getWorkoutByDate } from "@/lib/training-plans/store";
 import { getPlanRollState } from "@/lib/training-plans/macro-store";
@@ -440,7 +442,7 @@ async function handleSetupTraining(userId: string, args: unknown): Promise<ToolR
     const result = await setupTraining(userId, input);
     if (!result.ok) {
       return {
-        output: `Couldn't set up training yet (${result.error}) — ask the runner for that missing detail and call set_up_training again. Do NOT claim it's done.`,
+        output: `Couldn't set up training: ${result.error} Ask the runner which constraint they want to change — training days, race distance, race date, or ambition — and do NOT claim the plan is built.`,
       };
     }
     await recordCoachAction(userId, {
@@ -458,7 +460,9 @@ async function handleSetupTraining(userId: string, args: unknown): Promise<ToolR
     });
     return {
       output:
-        "Training is set up and the plan is generating now. Warmly confirm to the runner that you've built their plan and it'll appear on their dashboard in a minute or two, and that you'll keep adapting it as they run. Briefly recap the goal you set up so they can correct anything.",
+        result.availabilityStatus === "constrained"
+          ? `Training is set up and a constrained plan is generating now. ${result.availabilityMessage} Warmly confirm the plan will appear on their dashboard in a minute or two, recap the goal, and explain that adding training days would unlock a fuller build.`
+          : "Training is set up and the plan is generating now. Warmly confirm to the runner that you've built their plan and it'll appear on their dashboard in a minute or two, and that you'll keep adapting it as they run. Briefly recap the goal you set up so they can correct anything.",
     };
   } catch {
     return {
@@ -689,15 +693,64 @@ async function handleUpdateTraining(userId: string, args: unknown): Promise<Tool
           "Ask the runner what they'd like to change — their training days, goal distance, how hard they're going for it, a target time, terrain, start date, current weekly mileage, or weekly running time.",
       };
     }
-    const updated =
-      Object.values(partial).every((v) => v == null)
-        ? await getTrainingConfigurationByUserId(userId)
-        : await updateTrainingPreferences(userId, partial);
-    if (!updated) {
+    const existing = await getTrainingConfigurationByUserId(userId);
+    if (!existing) {
       return {
         output:
           "They don't have a training setup yet — offer to build one with set_up_training instead of updating.",
       };
+    }
+    const nextDistance =
+      partial.priorityRaceDistanceKm ?? existing.priorityRaceDistanceKm;
+    const updatesRaceDistance =
+      partial.priorityRaceDistanceKm != null &&
+      (existing.goalType === "race" || existing.raceDate != null);
+    const candidate = {
+      ...existing,
+      availableDays: partial.availableDays ?? existing.availableDays,
+      preferredLongRunDay: partial.preferredLongRunDay ?? existing.preferredLongRunDay,
+      raceAmbition: partial.raceAmbition ?? existing.raceAmbition,
+      targetSurface: partial.targetSurface ?? existing.targetSurface,
+      targetElevationGain:
+        partial.targetElevationGainM ?? existing.targetElevationGain,
+      targetElevationUnit:
+        partial.targetElevationGainM != null ? "m" : existing.targetElevationUnit,
+      targetRaceTimeMinutes:
+        partial.targetRaceTimeMinutes ?? existing.targetRaceTimeMinutes,
+      priorityRaceDistanceKm: nextDistance,
+      targetDistance: updatesRaceDistance
+        ? partial.priorityRaceDistanceKm
+        : existing.targetDistance,
+      targetDistanceUnit: updatesRaceDistance ? "km" : existing.targetDistanceUnit,
+      reportedWeeklyVolumeKm:
+        partial.weeklyVolumeKm ?? existing.reportedWeeklyVolumeKm,
+      reportedWeeklyDurationMin:
+        partial.weeklyDurationMin ?? existing.reportedWeeklyDurationMin,
+    } as TrainingConfiguration;
+    const feasibility = evaluateAvailabilityFeasibility(candidate, {
+      currentWeeklyKm: candidate.reportedWeeklyVolumeKm,
+    });
+    if (feasibility.status === "infeasible") {
+      await recordCoachAction(userId, {
+        tool: "update_training",
+        tier: 1,
+        status: "rejected",
+        reason: "availability infeasible",
+        params: {
+          partial,
+          start: startChoice,
+          feasibility,
+          policy: await policyForTool(userId, "update_training", {
+            reason: "availability_infeasible",
+          }),
+        },
+      });
+      return {
+        output: `${feasibility.userMessage} Do not update the training setup. Explain the mismatch kindly and ask whether they want to add days, move the race, lower ambition, or choose a different goal.`,
+      };
+    }
+    if (!Object.values(partial).every((v) => v == null)) {
+      await updateTrainingPreferences(userId, partial);
     }
     // Any of these reshapes the plan; regen best-effort (the change is committed).
     try {
@@ -719,6 +772,7 @@ async function handleUpdateTraining(userId: string, args: unknown): Promise<Tool
       params: {
         partial,
         start: startChoice,
+        feasibility,
         policy: await policyForTool(userId, "update_training", {
           reason: "regenerate_plan",
         }),
@@ -726,7 +780,9 @@ async function handleUpdateTraining(userId: string, args: unknown): Promise<Tool
     });
     return {
       output:
-        "Updated their training and started rebuilding the plan around the change. Recap exactly what you changed and tell them the plan is regenerating.",
+        feasibility.status === "constrained"
+          ? "Updated their training and started rebuilding a constrained plan around the change. Recap exactly what changed, explain that the load will be capped for their available days, and tell them the plan is regenerating."
+          : "Updated their training and started rebuilding the plan around the change. Recap exactly what you changed and tell them the plan is regenerating.",
     };
   } catch {
     return { output: "Couldn't update their training just now; suggest the settings page on their dashboard." };

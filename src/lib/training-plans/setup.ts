@@ -10,6 +10,7 @@ import {
   getUserTimezone,
   markOnboardingCompleted,
   setTrainingConfigSurveyFields,
+  type TrainingConfiguration,
   type WeekdayAbbr,
   upsertOnboardingInputs,
   upsertSurveyRace,
@@ -19,6 +20,10 @@ import {
   resolveStructuredStart,
   type StartChoice,
 } from "@/lib/training-plans/free-start";
+import {
+  evaluateAvailabilityFeasibility,
+  type AvailabilityStatus,
+} from "@/lib/training-plans/availability-feasibility";
 import { regeneratePlanInBackground } from "@/lib/training-plans/regen";
 
 export type Ambition = "finish" | "finish_strong" | "personal_best";
@@ -65,7 +70,13 @@ export type SetupTrainingInput = {
   startChoice?: StartChoice;
 };
 
-export type SetupTrainingResult = { ok: true } | { ok: false; error: string };
+export type SetupTrainingResult =
+  | {
+      ok: true;
+      availabilityStatus: AvailabilityStatus;
+      availabilityMessage: string;
+    }
+  | { ok: false; error: string };
 
 /**
  * Validate + persist a runner's training setup and start plan generation.
@@ -167,6 +178,27 @@ export async function setupTraining(
   // for general keep whatever terrain was given (the vert ramp uses it) or null.
   const resolvedSurface: Surface | null = datedRace ? surface ?? "pavement" : surface;
   const resolvedElevationGainM = datedRace ? elevationGainM ?? 0 : elevationGainM;
+  const candidateTraining = {
+    targetDistance: datedRace ? raceDistanceKm : null,
+    targetDistanceUnit: datedRace ? "km" : null,
+    targetElevationGain: resolvedElevationGainM,
+    targetElevationUnit: resolvedElevationGainM != null ? "m" : null,
+    targetRaceTimeMinutes: raceTargetTimeMinutes,
+    targetSurface: resolvedSurface,
+    raceAmbition: ambition,
+    raceDate: datedRace ? raceDate : null,
+    goalType: effectiveGoalType,
+    priorityRaceDistanceKm,
+    availableDays,
+    preferredLongRunDay,
+    planMode: "structured",
+  } as TrainingConfiguration;
+  const feasibility = evaluateAvailabilityFeasibility(candidateTraining, {
+    currentWeeklyKm: weeklyVolumeKm,
+  });
+  if (feasibility.status === "infeasible") {
+    return { ok: false, error: feasibility.userMessage };
+  }
 
   await upsertOnboardingInputs(userId, {
     goalType: effectiveGoalType,
@@ -236,5 +268,9 @@ export async function setupTraining(
     // e.g. called outside a request scope — the plan can still be generated on
     // next dashboard load; don't unwind a completed setup over the kick.
   }
-  return { ok: true };
+  return {
+    ok: true,
+    availabilityStatus: feasibility.status,
+    availabilityMessage: feasibility.userMessage,
+  };
 }

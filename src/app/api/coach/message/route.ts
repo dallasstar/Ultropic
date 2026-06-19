@@ -159,7 +159,7 @@ const SETUP_TRAINING_TOOL = {
   type: "function" as const,
   name: "set_up_training",
   description:
-    "Create the runner's training plan from scratch when they don't have one yet. Gather the details CONVERSATIONALLY first (ask only for what's missing), then call this once. Required: goal_type, distance_km, ambition, available_days, weekly_volume_km. weekly_duration_min is optional and useful for trail/ultra runners. A custom distance (e.g. 80 km) is fine. Generates the plan in the background.",
+    "Create the runner's training plan from scratch when they don't have one yet. Gather the details CONVERSATIONALLY first (ask only for what's missing), then call this once. Required: goal_type, distance_km, ambition, available_days, weekly_volume_km. weekly_duration_min is optional and useful for trail/ultra runners. A custom distance (e.g. 80 km) is fine. If availability is unsafe for the goal (for example 100 miles on 3 run days/week), the backend rejects the setup so you can explain the constraint and ask what to change. Generates the plan in the background when accepted.",
   strict: false,
   parameters: {
     type: "object",
@@ -268,7 +268,7 @@ const UPDATE_TRAINING_TOOL = {
   type: "function" as const,
   name: "update_training",
   description:
-    "Change an EXISTING runner's training parameters when their goal or life changes — training days, preferred long-run day, goal distance, ambition, a target time, terrain, current weekly mileage, or when structured training should start. Only pass the fields that are changing; the rest stay as they are. Rebuilds the plan around the change. (To set up training from scratch use set_up_training; to manage races use manage_races.)",
+    "Change an EXISTING runner's training parameters when their goal or life changes — training days, preferred long-run day, goal distance, ambition, a target time, terrain, current weekly mileage, or when structured training should start. Only pass the fields that are changing; the rest stay as they are. Rebuilds the plan around the change. If the merged setup is unsafe for the goal and available days, the backend rejects it so you can ask whether to add days, move the race, lower ambition, or change goal. (To set up training from scratch use set_up_training; to manage races use manage_races.)",
   strict: false,
   parameters: {
     type: "object",
