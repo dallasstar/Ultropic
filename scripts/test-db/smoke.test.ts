@@ -1331,6 +1331,94 @@ test("time-first macro targets — trail half derives time from FRR km + terrain
   );
 });
 
+test("time-first window reconcile — low availability scheduled time matches macro envelope", async () => {
+  const { reconcileTimeFirstWindowToMacro } = await import(
+    "@/lib/training-plans/generate"
+  );
+  const weekStart = "2026-06-29";
+  const workouts = [
+    genWO({
+      date: weekStart,
+      workoutType: "intervals",
+      plannedDistanceKm: 6,
+      plannedDurationMin: 40,
+      targetElevationGainM: 240,
+      structure: [
+        { label: "Warm-up", detail: "easy", durationMin: 15, durationSec: null },
+        { label: "Rep", detail: "hard", durationMin: 15, durationSec: null },
+        { label: "Cool-down", detail: "easy", durationMin: 10, durationSec: null },
+      ],
+    }),
+    genWO({
+      date: "2026-06-30",
+      workoutType: "rest",
+      plannedDistanceKm: 0,
+      plannedDurationMin: 0,
+      structure: [],
+    }),
+    genWO({
+      date: "2026-07-01",
+      workoutType: "threshold",
+      plannedDistanceKm: 12,
+      plannedDurationMin: 80,
+      targetElevationGainM: 0,
+      structure: [
+        { label: "Warm-up", detail: "easy", durationMin: 20, durationSec: null },
+        { label: "Tempo", detail: "comfortably hard", durationMin: 40, durationSec: null },
+        { label: "Cool-down", detail: "easy", durationMin: 20, durationSec: null },
+      ],
+    }),
+    genWO({
+      date: "2026-07-04",
+      workoutType: "long",
+      plannedDistanceKm: 24,
+      plannedDurationMin: 180,
+      targetElevationGainM: 800,
+      structure: [
+        { label: "Long run", detail: "easy on trails", durationMin: 180, durationSec: null },
+      ],
+    }),
+  ] as never;
+
+  const out = reconcileTimeFirstWindowToMacro(workouts, [
+    {
+      startDate: weekStart,
+      targetDurationMin: 490,
+      targetKm: 42,
+      targetElevationGainM: 2322,
+    },
+  ]);
+  assert.equal(
+    out.reduce((sum, w) => sum + (w.plannedDurationMin ?? 0), 0),
+    490,
+    "scheduled minutes match the macro target",
+  );
+  assert.equal(
+    Math.round(out.reduce((sum, w) => sum + (w.plannedDistanceKm ?? 0), 0) * 10) / 10,
+    42,
+    "estimated distance remains on the macro envelope",
+  );
+  assert.equal(
+    out.reduce((sum, w) => sum + (w.targetElevationGainM ?? 0), 0),
+    2322,
+    "daily climb prescriptions add up to the macro climb target",
+  );
+  const rest = out.find((w) => w.date === "2026-06-30");
+  assert.equal(rest?.workoutType, "rest", "unavailable/rest days stay rest");
+  assert.equal(rest?.targetElevationGainM, null, "rest days do not carry climb");
+  const intervals = out.find((w) => w.workoutType === "intervals");
+  assert.equal(
+    intervals?.structure.find((s) => s.label === "Rep")?.durationMin,
+    15,
+    "hard reps are not lengthened to absorb missing weekly time",
+  );
+  const long = out.find((w) => w.workoutType === "long");
+  assert.ok(
+    (long?.targetElevationGainM ?? 0) > (intervals?.targetElevationGainM ?? 0),
+    "long/endurance work carries most of the climbing",
+  );
+});
+
 test("time-first display mode — road stays distance-first", async () => {
   const { displayModeFor } = await import("@/lib/training-plans/display");
   const roadHalf = {

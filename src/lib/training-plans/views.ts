@@ -10,7 +10,11 @@ import { groupFragments, toStartMs } from "@/lib/runs/sessions";
 import { routesForWorkout } from "@/lib/routes/for-workout";
 import type { RouteSuggestion } from "@/lib/routes/recommend";
 import { todayInTimeZone } from "@/lib/time";
-import { displayModeFor, type PlanDisplayMode } from "@/lib/training-plans/display";
+import {
+  displayModeFor,
+  formatDurationShort,
+  type PlanDisplayMode,
+} from "@/lib/training-plans/display";
 import { getPlanWeeks, type PlanWeek } from "@/lib/training-plans/macro-store";
 import { isVertGoal } from "@/lib/training-plans/methodology";
 import {
@@ -621,6 +625,7 @@ export async function getWeekView(
   const runs = await fetchWeekRuns(userId, weekStart, weekEnd, matchedIds);
   const slots = buildSlots(completed, byDate, heatMap, countRunsByDate(runs));
   const displayMode = displayModeFor(training, plan.plan);
+  const weekMacro = buildMacroSummary(weeks, weekStart);
 
   const plannedKm = slots.reduce(
     (sum, s) => sum + (s.workout?.distanceKm ?? 0),
@@ -691,12 +696,14 @@ export async function getWeekView(
     displayMode === "time_vert_first"
       ? {
           key: "Week time",
-          value: `${Math.round(plannedMin / 60 * 10) / 10} h`,
-          sub: `${Math.round(completedMin / 60 * 10) / 10} h completed · ≈${plannedKm.toFixed(0)} km`,
+          value:
+            formatDurationShort(weekMacro?.targetDurationMin ?? plannedMin) ??
+            "0 min",
+          sub: `${formatDurationShort(completedMin) ?? "0 min"} completed · ≈${(weekMacro?.targetKm ?? plannedKm).toFixed(0)} km`,
         }
       : {
           key: "Week load",
-          value: `${plannedKm.toFixed(0)} km`,
+          value: `${(weekMacro?.targetKm ?? plannedKm).toFixed(0)} km`,
           sub: `${completedKm.toFixed(0)} km completed`,
         },
     ...(weeklyVertTarget != null && weeklyVertTarget > 0
@@ -746,7 +753,7 @@ export async function getWeekView(
     stats,
     displayMode,
     macro: buildMacroSummary(weeks, today),
-    weekMacro: buildMacroSummary(weeks, weekStart),
+    weekMacro,
     structuredStartDate: plan.plan.structuredStartDate,
     runs,
   };

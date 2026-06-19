@@ -171,6 +171,12 @@ export async function detailWindow(
                 phase: currentWeek.phase,
               }
             : null,
+          macroWeeks: overlapping.map((w) => ({
+            startDate: w.startDate,
+            targetKm: w.targetKm,
+            targetDurationMin: w.targetDurationMin ?? null,
+            targetElevationGainM: w.targetElevationGainM,
+          })),
         })
       : { workouts: [] };
   await replaceWindowWorkouts({

@@ -68,6 +68,13 @@ type RawPlanResponse = {
   workouts: RawWorkout[];
 };
 
+export type WindowMacroWeek = {
+  startDate: string;
+  targetKm: number | null;
+  targetDurationMin: number | null;
+  targetElevationGainM: number | null;
+};
+
 const PLAN_SCHEMA = {
   type: "object",
   additionalProperties: false,
@@ -447,6 +454,313 @@ function isQualityWorkout(w: GeneratedWorkout) {
   return QUALITY_TYPES.has((w.workoutType ?? "").toLowerCase());
 }
 
+function isScalableRun(w: GeneratedWorkout) {
+  return (
+    w.workoutType !== "rest" &&
+    w.workoutType !== "race" &&
+    (w.plannedDurationMin ?? 0) > 0
+  );
+}
+
+function round1(value: number) {
+  return Math.round(value * 10) / 10;
+}
+
+function minWorkoutDuration(type: string | null | undefined) {
+  switch (type) {
+    case "long":
+      return 45;
+    case "intervals":
+    case "tempo":
+    case "threshold":
+      return 35;
+    case "easy":
+    case "recovery":
+      return 20;
+    default:
+      return 15;
+  }
+}
+
+function durationWeight(type: string | null | undefined) {
+  switch (type) {
+    case "long":
+      return 5;
+    case "easy":
+    case "recovery":
+      return 3;
+    case "tempo":
+    case "threshold":
+    case "intervals":
+      return 1;
+    default:
+      return 2;
+  }
+}
+
+function segmentIsEasy(s: GeneratedWorkout["structure"][number]) {
+  return /\b(easy|warm|cool|recover|recovery|jog|conversation)\b/i.test(
+    `${s.label} ${s.detail} ${s.effort ?? ""}`,
+  );
+}
+
+function segmentFloor(s: GeneratedWorkout["structure"][number]) {
+  const text = `${s.label} ${s.detail}`.toLowerCase();
+  if (/\brecover|recovery|jog\b/.test(text)) return 1;
+  if (/\bwarm|cool\b/.test(text)) return 5;
+  return 5;
+}
+
+function allocateMinuteDeltas(
+  workouts: GeneratedWorkout[],
+  totalDeltaMin: number,
+) {
+  const deltas = new Map<number, number>();
+  if (totalDeltaMin === 0) return deltas;
+
+  let remaining = Math.abs(totalDeltaMin);
+  const direction = totalDeltaMin > 0 ? 1 : -1;
+  while (remaining > 0) {
+    const candidates = workouts
+      .map((w, index) => {
+        const current = w.plannedDurationMin ?? 0;
+        const assigned = Math.abs(deltas.get(index) ?? 0);
+        const capacity =
+          direction > 0
+            ? Number.POSITIVE_INFINITY
+            : Math.max(0, current - minWorkoutDuration(w.workoutType) - assigned);
+        return {
+          index,
+          capacity,
+          score: durationWeight(w.workoutType) / (1 + assigned),
+        };
+      })
+      .filter((c) => c.capacity > 0)
+      .sort((a, b) => b.score - a.score);
+    if (candidates.length === 0) break;
+    const chosen = candidates[0];
+    deltas.set(chosen.index, (deltas.get(chosen.index) ?? 0) + direction);
+    remaining -= 1;
+  }
+  return deltas;
+}
+
+function adjustStructureDuration(
+  structure: GeneratedWorkout["structure"],
+  deltaMin: number,
+) {
+  if (deltaMin === 0 || structure.length === 0) return structure;
+  const next = structure.map((s) => ({ ...s }));
+  let remaining = Math.abs(deltaMin);
+  const direction = deltaMin > 0 ? 1 : -1;
+  while (remaining > 0) {
+    const candidates = next
+      .map((s, index) => {
+        const adjustable = s.durationSec == null && s.durationMin > 0;
+        if (!adjustable) return null;
+        const easy = segmentIsEasy(s);
+        const capacity =
+          direction > 0
+            ? Number.POSITIVE_INFINITY
+            : Math.max(0, s.durationMin - segmentFloor(s));
+        return {
+          index,
+          capacity,
+          score: (easy ? 3 : 1) / (1 + Math.abs((s.durationMin ?? 0) - (structure[index]?.durationMin ?? 0))),
+          easy,
+        };
+      })
+      .filter((c): c is NonNullable<typeof c> => c != null && c.capacity > 0)
+      .sort((a, b) => {
+        if (a.easy !== b.easy) return a.easy ? -1 : 1;
+        return b.score - a.score;
+      });
+    if (candidates.length === 0) break;
+    const chosen = candidates[0];
+    next[chosen.index].durationMin += direction;
+    remaining -= 1;
+  }
+  return next;
+}
+
+function applyWorkoutDurationDelta(w: GeneratedWorkout, deltaMin: number) {
+  if (deltaMin === 0) return w;
+  const current = w.plannedDurationMin ?? 0;
+  const nextMin = Math.max(0, current + deltaMin);
+  return {
+    ...w,
+    plannedDurationMin: nextMin,
+    structure: adjustStructureDuration(w.structure, nextMin - current),
+  };
+}
+
+function reconcileWeekDuration(
+  workouts: GeneratedWorkout[],
+  targetDurationMin: number | null,
+) {
+  if (targetDurationMin == null || targetDurationMin <= 0) return workouts;
+  const fixed = workouts
+    .filter((w) => w.workoutType === "race")
+    .reduce((sum, w) => sum + (w.plannedDurationMin ?? 0), 0);
+  const candidates = workouts.filter(isScalableRun);
+  if (candidates.length === 0) return workouts;
+  const candidateTotal = candidates.reduce(
+    (sum, w) => sum + (w.plannedDurationMin ?? 0),
+    0,
+  );
+  const desiredCandidateTotal = Math.max(0, targetDurationMin - fixed);
+  const delta = Math.round(desiredCandidateTotal - candidateTotal);
+  if (Math.abs(delta) <= 10) return workouts;
+  const deltas = allocateMinuteDeltas(candidates, delta);
+  if (deltas.size === 0) return workouts;
+  let candidateIndex = -1;
+  return workouts.map((w) => {
+    if (!isScalableRun(w)) return w;
+    candidateIndex += 1;
+    return applyWorkoutDurationDelta(w, deltas.get(candidateIndex) ?? 0);
+  });
+}
+
+function reconcileWeekDistance(
+  workouts: GeneratedWorkout[],
+  targetKm: number | null,
+) {
+  if (targetKm == null || targetKm <= 0) return workouts;
+  const fixed = workouts
+    .filter((w) => w.workoutType === "race")
+    .reduce((sum, w) => sum + (w.plannedDistanceKm ?? 0), 0);
+  const candidates = workouts.filter(isScalableRun);
+  if (candidates.length === 0) return workouts;
+  const currentCandidateKm = candidates.reduce(
+    (sum, w) => sum + (w.plannedDistanceKm ?? 0),
+    0,
+  );
+  const desiredCandidateKm = Math.max(0, targetKm - fixed);
+  if (currentCandidateKm <= 0 || Math.abs(desiredCandidateKm - currentCandidateKm) <= 0.5) {
+    return workouts;
+  }
+  const factor = desiredCandidateKm / currentCandidateKm;
+  let candidateIndex = -1;
+  let runningSum = 0;
+  const lastCandidate = candidates.length - 1;
+  return workouts.map((w) => {
+    if (!isScalableRun(w)) return w;
+    candidateIndex += 1;
+    const nextKm =
+      candidateIndex === lastCandidate
+        ? Math.max(0, round1(desiredCandidateKm - runningSum))
+        : Math.max(0, round1((w.plannedDistanceKm ?? 0) * factor));
+    runningSum += nextKm;
+    return { ...w, plannedDistanceKm: nextKm };
+  });
+}
+
+function elevationWeight(w: GeneratedWorkout) {
+  const text = `${w.workoutType ?? ""} ${w.description}`.toLowerCase();
+  const hasClimbCue = /\b(hill|climb|uphill|stairs|incline|vert|hilly)\b/.test(text);
+  if (w.workoutType === "long") return hasClimbCue ? 8 : 6;
+  if (hasClimbCue) return 4;
+  if (["tempo", "threshold", "intervals"].includes(w.workoutType ?? "")) return 2;
+  if (["easy", "recovery"].includes(w.workoutType ?? "")) return 1;
+  return 1;
+}
+
+function climbDescription(w: GeneratedWorkout, gainM: number | null) {
+  if (gainM == null || gainM <= 0) return w.description;
+  if (/\b(hill|climb|uphill|stairs|incline|vert|hilly|ascent)\b/i.test(w.description)) {
+    return w.description;
+  }
+  const cue =
+    w.workoutType === "long"
+      ? "Use hilly terrain, stairs, or treadmill incline as needed for the climb target."
+      : "Use runnable hills, stairs, or incline as needed for the climb target.";
+  return `${w.description} ${cue}`;
+}
+
+function clearWeekElevation(workouts: GeneratedWorkout[]) {
+  return workouts.map((w) =>
+    w.workoutType === "race" || w.targetElevationGainM == null
+      ? w
+      : { ...w, targetElevationGainM: null },
+  );
+}
+
+function reconcileWeekElevation(
+  workouts: GeneratedWorkout[],
+  targetElevationGainM: number | null,
+) {
+  if (targetElevationGainM == null) {
+    return clearWeekElevation(workouts);
+  }
+  if (targetElevationGainM <= 0) return clearWeekElevation(workouts);
+
+  const fixed = workouts
+    .filter((w) => w.workoutType === "race")
+    .reduce((sum, w) => sum + (w.targetElevationGainM ?? 0), 0);
+  const candidates = workouts.filter(isScalableRun);
+  if (candidates.length === 0) return workouts;
+  const desiredCandidateGain = Math.max(0, targetElevationGainM - fixed);
+  const currentCandidateGain = candidates.reduce(
+    (sum, w) => sum + (w.targetElevationGainM ?? 0),
+    0,
+  );
+  if (
+    currentCandidateGain > 0 &&
+    Math.abs(currentCandidateGain - desiredCandidateGain) <= 25
+  ) {
+    return workouts;
+  }
+
+  const weights = candidates.map(elevationWeight);
+  const totalWeight = weights.reduce((sum, w) => sum + w, 0);
+  if (totalWeight <= 0) return workouts;
+  let candidateIndex = -1;
+  let runningSum = 0;
+  const lastCandidate = candidates.length - 1;
+  return workouts.map((w) => {
+    if (!isScalableRun(w)) return w;
+    candidateIndex += 1;
+    const nextGain =
+      candidateIndex === lastCandidate
+        ? Math.max(0, desiredCandidateGain - runningSum)
+        : Math.max(0, Math.round((desiredCandidateGain * weights[candidateIndex]) / totalWeight));
+    runningSum += nextGain;
+    return {
+      ...w,
+      targetElevationGainM: nextGain > 0 ? nextGain : null,
+      description: climbDescription(w, nextGain),
+    };
+  });
+}
+
+export function reconcileTimeFirstWindowToMacro(
+  workouts: GeneratedWorkout[],
+  macroWeeks: WindowMacroWeek[],
+) {
+  if (macroWeeks.length === 0) return workouts;
+  let next = workouts;
+  for (const week of macroWeeks) {
+    const weekEnd = shiftDate(week.startDate, 6);
+    const inWeek = next.filter((w) => w.date >= week.startDate && w.date <= weekEnd);
+    if (inWeek.length === 0) continue;
+    const reconciledDuration = reconcileWeekDuration(
+      inWeek,
+      week.targetDurationMin,
+    );
+    const reconciled = reconcileWeekDistance(
+      reconciledDuration,
+      week.targetKm,
+    );
+    const reconciledElevation = reconcileWeekElevation(
+      reconciled,
+      week.targetElevationGainM,
+    );
+    const byDate = new Map(reconciledElevation.map((w) => [w.date, w]));
+    next = next.map((w) => byDate.get(w.date) ?? w);
+  }
+  return next;
+}
+
 function easeAroundRace(
   w: GeneratedWorkout,
   reason: string,
@@ -619,6 +933,7 @@ export async function generateWindowWorkouts(values: {
     longRunDurationMin: number | null;
     phase: string | null;
   } | null;
+  macroWeeks?: WindowMacroWeek[];
 }) {
   const config = requireOpenAIConfig();
   const { training, startDate, days } = values;
@@ -935,9 +1250,12 @@ export async function generateWindowWorkouts(values: {
     raceGainPerKm: raceVertM != null && raceKm ? raceVertM / raceKm : null,
     macroWeekVertM: weekVertM,
   });
+  const reconciled = timeFirst
+    ? reconcileTimeFirstWindowToMacro(sanitized, values.macroWeeks ?? [])
+    : sanitized;
   return {
     responseId: response.id,
     vectorStoreId: storeIds[0] ?? null,
-    workouts: sanitized,
+    workouts: reconciled,
   };
 }
