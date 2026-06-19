@@ -13,9 +13,12 @@ import {
 } from "@/lib/training-plans/display";
 import { getPlanWeeks } from "@/lib/training-plans/macro-store";
 import { isVertGoal } from "@/lib/training-plans/methodology";
+import { phaseVolumePurpose } from "@/lib/training-plans/phase-backbone";
+import { getLatestTrainingPlanByUserId } from "@/lib/training-plans/store";
 import { requireSession } from "@/lib/session";
 import { todayInTimeZone } from "@/lib/time";
 
+import PlanStrategySummary from "../plan-strategy-summary";
 import TrainingBasisSummary from "../training-basis-summary";
 
 function parseUTC(date: string) {
@@ -38,11 +41,12 @@ function fmt(date: string) {
 
 export default async function PlanPage() {
   const session = await requireSession();
-  const [weeks, training, races, tz] = await Promise.all([
+  const [weeks, training, races, tz, plan] = await Promise.all([
     getPlanWeeks(session.user.id),
     getTrainingConfigurationByUserId(session.user.id),
     getRacesByUserId(session.user.id),
     getUserTimezone(session.user.id),
+    getLatestTrainingPlanByUserId(session.user.id),
   ]);
   const today = todayInTimeZone(tz);
   const isRacePlan = Boolean(training?.raceDate);
@@ -86,6 +90,7 @@ export default async function PlanPage() {
           adapts the rest as you go.
         </p>
         <TrainingBasisSummary items={basisItems} />
+        <PlanStrategySummary summary={plan?.plan.phaseStrategySummary} />
       </header>
 
       {upcomingRaces.length > 0 ? (
@@ -117,6 +122,7 @@ export default async function PlanPage() {
           const isCurrent = today >= w.startDate && today <= end;
           const isPast = end < today;
           const isRace = isRacePlan && w.weekNumber === total;
+          const volumePurpose = phaseVolumePurpose(w);
           return (
             <li
               className={`week ${isCurrent ? "current" : ""} ${isPast ? "past" : ""}`}
@@ -132,7 +138,13 @@ export default async function PlanPage() {
               </div>
               <div className="wk-body">
                 <div className="wk-top">
-                  {w.phase ? <span className={`phase-pill ${w.phase}`}>{w.phase}</span> : null}
+                  {w.trainingPhaseTitle ? (
+                    <span className={`phase-pill ${w.phase || "build"}`}>
+                      {w.trainingPhaseTitle}
+                    </span>
+                  ) : w.phase ? (
+                    <span className={`phase-pill ${w.phase}`}>{w.phase}</span>
+                  ) : null}
                   <span className="wk-metrics">
                     {timeFirst
                       ? (formatDurationShort(w.targetDurationMin) ?? "—")
@@ -159,7 +171,16 @@ export default async function PlanPage() {
                     ) : null}
                   </span>
                 </div>
+                {w.trainingPhaseTitle && w.trainingPhaseWeek && w.trainingPhaseWeeks ? (
+                  <div className="wk-phase-meta">
+                    Week {w.trainingPhaseWeek} of {w.trainingPhaseWeeks} in{" "}
+                    {w.trainingPhaseTitle.toLowerCase()}
+                  </div>
+                ) : null}
                 {w.focus ? <div className="wk-focus">{w.focus}</div> : null}
+                {volumePurpose ? (
+                  <div className="wk-phase-purpose">{volumePurpose}</div>
+                ) : null}
                 {w.coachNote ? <div className="wk-note">{w.coachNote}</div> : null}
               </div>
             </li>

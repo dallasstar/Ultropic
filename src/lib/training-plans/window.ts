@@ -56,7 +56,8 @@ function macroContext(
   }
   return weeks
     .map((w) => {
-      const parts = [`Week ${w.weekNumber} (${w.phase || "training"})`];
+      const phaseLabel = w.trainingPhaseTitle ?? w.phase ?? "training";
+      const parts = [`Week ${w.weekNumber} (${phaseLabel})`];
       if (timeFirst && w.targetDurationMin != null) {
         parts.push(`target ${formatDurationShort(w.targetDurationMin)}`);
       }
@@ -77,7 +78,8 @@ function macroContext(
         parts.push(`↑${w.targetElevationGainM}m climbing`);
       }
       const head = parts.join(", ");
-      return w.focus ? `${head} — ${w.focus}` : head;
+      const purpose = w.trainingPhaseGoal ? ` Purpose: ${w.trainingPhaseGoal}` : "";
+      return w.focus ? `${head} — ${w.focus}.${purpose}` : `${head}.${purpose}`;
     })
     .join("\n");
 }
@@ -116,11 +118,8 @@ export async function detailWindow(
   }
 
   const start = todayInTimeZone(await getUserTimezone(userId));
-  let structuredStart = structuredStartDate;
-  if (!structuredStart) {
-    const plan = await getTrainingPlanById(planId, userId);
-    structuredStart = plan?.structuredStartDate ?? undefined;
-  }
+  const plan = await getTrainingPlanById(planId, userId);
+  let structuredStart = structuredStartDate ?? plan?.structuredStartDate ?? undefined;
   structuredStart = effectiveWindowStructuredStart(start, structuredStart);
   const end = rollingWindowEnd(start, structuredStart);
   const windowDays = rollingWindowDays(start, structuredStart);
@@ -157,6 +156,10 @@ export async function detailWindow(
           ),
           historySummary: history,
           phaseHint: currentWeek?.phase ?? null,
+          phaseStrategyMode:
+            typeof plan?.phaseStrategyAudit?.mode === "string"
+              ? plan.phaseStrategyAudit.mode
+              : null,
           races: races.filter((r) => r.raceDate >= detailStart),
           // Phase 7: race countdown + this week's macro targets, for course-simulation
           // framing + the long-run vert floor (the vert ramp still owns the numbers).
@@ -169,6 +172,9 @@ export async function detailWindow(
                 targetDurationMin: currentWeek.targetDurationMin ?? null,
                 longRunDurationMin: currentWeek.longRunDurationMin ?? null,
                 phase: currentWeek.phase,
+                trainingPhaseKey: currentWeek.trainingPhaseKey ?? null,
+                trainingPhaseTitle: currentWeek.trainingPhaseTitle ?? null,
+                trainingPhaseGoal: currentWeek.trainingPhaseGoal ?? null,
               }
             : null,
           macroWeeks: overlapping.map((w) => ({

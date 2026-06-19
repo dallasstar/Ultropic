@@ -49,6 +49,10 @@ export type CoachPolicyAudit = {
   methodologyKey: string | null;
   bookScheduleKey: string | null;
   volumeRuleVersion: string | null;
+  phaseStrategyVersion: string | null;
+  phaseStrategyMode: string | null;
+  currentTrainingPhaseKey: string | null;
+  currentTrainingPhaseGoal: string | null;
   currentWeekTargetKm: number | null;
   currentLongRunKm: number | null;
   currentWeekTargetDurationMin: number | null;
@@ -77,6 +81,8 @@ type PolicyContext = {
   methodologyKey: string | null;
   bookScheduleKey: string | null;
   volumeRuleVersion: string | null;
+  phaseStrategyVersion: string | null;
+  phaseStrategyMode: string | null;
   currentWeek: PlanWeek | null;
 };
 
@@ -207,6 +213,11 @@ async function policyContext(userId: string): Promise<PolicyContext> {
     methodologyKey: planWithWorkouts?.plan.methodologyKey ?? null,
     bookScheduleKey: planWithWorkouts?.plan.bookScheduleKey ?? null,
     volumeRuleVersion: planWithWorkouts?.plan.volumeRuleVersion ?? null,
+    phaseStrategyVersion: planWithWorkouts?.plan.phaseStrategyVersion ?? null,
+    phaseStrategyMode:
+      typeof planWithWorkouts?.plan.phaseStrategyAudit?.mode === "string"
+        ? planWithWorkouts.plan.phaseStrategyAudit.mode
+        : null,
     currentWeek,
   };
 }
@@ -229,6 +240,8 @@ export async function buildPolicyAudit(
       methodologyKey: null,
       bookScheduleKey: null,
       volumeRuleVersion: null,
+      phaseStrategyVersion: null,
+      phaseStrategyMode: null,
       currentWeek: null,
     })),
     values.recovery
@@ -260,6 +273,10 @@ export async function buildPolicyAudit(
     methodologyKey: ctx.methodologyKey,
     bookScheduleKey: ctx.bookScheduleKey,
     volumeRuleVersion: ctx.volumeRuleVersion,
+    phaseStrategyVersion: ctx.phaseStrategyVersion,
+    phaseStrategyMode: ctx.phaseStrategyMode,
+    currentTrainingPhaseKey: ctx.currentWeek?.trainingPhaseKey ?? null,
+    currentTrainingPhaseGoal: ctx.currentWeek?.trainingPhaseGoal ?? null,
     currentWeekTargetKm: ctx.currentWeek?.targetKm ?? null,
     currentLongRunKm: ctx.currentWeek?.longRunKm ?? null,
     currentWeekTargetDurationMin: ctx.currentWeek?.targetDurationMin ?? null,
@@ -467,6 +484,9 @@ export async function validateAdjustPlanChange(
     !explicitHarder
   ) {
     return fail("unjustified_increase", load);
+  }
+  if (intensityIncrease && explicitHarder && !recovery) {
+    return fail("harder_changes_require_regeneration", load);
   }
 
   const stressPattern = await validateAdjustStressPattern(userId, normalised).catch(

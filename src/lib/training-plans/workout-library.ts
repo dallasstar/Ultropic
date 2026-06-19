@@ -1,5 +1,6 @@
 import { formatPaceSecPerKm, type PaceZones } from "@/lib/training-plans/generate-zones";
 import type { Methodology } from "@/lib/training-plans/methodology";
+import type { TrainingPhaseKey } from "@/lib/training-plans/phase-backbone";
 
 // ---------------------------------------------------------------------------
 // Key-workout library (Phase 3).
@@ -134,15 +135,39 @@ function paramsFor(session: KeySession, phase: string): { reps?: number; minutes
 export function pickWeekSessions(params: {
   methodology: Methodology;
   phase: string;
+  trainingPhaseKey?: string | null;
   availableDays: number;
   isInTaper: boolean;
+  allowMultipleQuality?: boolean;
 }): { quality: KeySession[]; endurance: KeySession[] } {
   const { methodology, phase, availableDays, isInTaper } = params;
   const { bookKey, surfaceMode, trailOverlay, label } = methodology;
+  const trainingPhaseKey = params.trainingPhaseKey as TrainingPhaseKey | null | undefined;
 
   // Quality menu by methodology, in priority order.
   let quality: KeySession[];
-  if (bookKey === "koop") {
+  if (trainingPhaseKey === "speed_economy") {
+    quality =
+      surfaceMode === "road"
+        ? ["vo2max", "strides"]
+        : ["hillReps", "vo2max", "strides"];
+  } else if (trainingPhaseKey === "tempo_durability") {
+    quality =
+      surfaceMode === "road"
+        ? ["ltTempo", "ltIntervals"]
+        : ["effortClimb", "ltTempo"];
+  } else if (trainingPhaseKey === "steady_endurance") {
+    quality = surfaceMode === "road" ? ["ltTempo"] : ["effortClimb"];
+  } else if (trainingPhaseKey === "race_specific") {
+    quality =
+      surfaceMode === "road"
+        ? ["ltTempo"]
+        : trailOverlay >= 0.65
+          ? ["effortClimb", "downhillReps"]
+          : ["effortClimb", "hillReps"];
+  } else if (trainingPhaseKey === "marathon_specific") {
+    quality = ["ltTempo"];
+  } else if (bookKey === "koop") {
     // Ultra: low intensity; the work is endurance + (trail) climbing.
     quality = surfaceMode === "road" ? ["ltTempo"] : ["effortClimb", "hillReps"];
   } else if (bookKey === "pfitzingerAM") {
@@ -166,9 +191,12 @@ export function pickWeekSessions(params: {
   // Taper: sharpen, not load — keep a single quality session for feel.
   if (isInTaper) quality = quality.slice(0, 1);
 
-  // Cap to the athlete's room for hard days (floor of 1 so a 1–2-day athlete
-  // still gets one quality session).
-  const cap = Math.max(1, availableDays - 1);
+  // Conservative default: one quality session plus the endurance session.
+  // Performance PB phases may use two quality touches only when availability
+  // leaves enough room for hard/easy spacing.
+  const cap = params.allowMultipleQuality
+    ? Math.max(1, Math.min(2, availableDays - 2))
+    : 1;
   quality = quality.slice(0, cap);
 
   // Endurance: the week's long session. Koop ultra plans may use back-to-back

@@ -30,6 +30,7 @@ import {
   isVertGoal,
   methodologyFromTraining,
 } from "@/lib/training-plans/methodology";
+import { applyPhaseStrategy } from "@/lib/training-plans/phase-backbone";
 import { stripTerrainLanguage } from "@/lib/training-plans/sanitize";
 import {
   getEffectiveWeeklyDurationMin,
@@ -894,7 +895,15 @@ export async function buildMacroPlan(
     volumeBackbone,
     config,
   });
-  const ramped = proratePartialStartWeek(fullWeeks, structuredStart);
+  const phaseApplied = applyPhaseStrategy({
+    weeks: fullWeeks,
+    training,
+    methodology,
+    volumeBackbone,
+    currentWeeklyKm,
+    availabilityStatus: availability.status,
+  });
+  const ramped = proratePartialStartWeek(phaseApplied.weeks, structuredStart);
 
   await setPlanMacro(
     planId,
@@ -909,6 +918,9 @@ export async function buildMacroPlan(
       availabilityStatus: availability.status,
       availabilityAudit,
       volumeSanityAudit: volumeSanityAudit ?? undefined,
+      phaseStrategyVersion: phaseApplied.strategy.version,
+      phaseStrategySummary: phaseApplied.strategy.summary,
+      phaseStrategyAudit: phaseApplied.strategy.audit,
     },
   );
   await replacePlanWeeks(planId, userId, ramped);
@@ -985,7 +997,7 @@ export async function extendGeneralPlan(userId: string): Promise<ExtendResult> {
     getRecentLongRunKm(userId),
   ]);
 
-  const ramped = await generateMacroWeeks({
+  const generated = await generateMacroWeeks({
     userId,
     training,
     startDate: nextStart,
@@ -1003,9 +1015,22 @@ export async function extendGeneralPlan(userId: string): Promise<ExtendResult> {
     ),
     config,
   });
+  const methodology = methodologyFromTraining(training);
+  const phaseApplied = applyPhaseStrategy({
+    weeks: generated,
+    training,
+    methodology,
+    volumeBackbone: selectVolumeBackbone(
+      training,
+      effectiveVolume.value,
+      GENERAL_EXTEND_WEEKS,
+    ),
+    currentWeeklyKm: effectiveVolume.value,
+    availabilityStatus: null,
+  });
 
   const planId = await getOrCreatePlanId(userId);
-  await appendPlanWeeks(planId, userId, ramped);
+  await appendPlanWeeks(planId, userId, phaseApplied.weeks);
 
-  return { ok: true, addedWeeks: ramped.length, fromWeek: weekOffset + 1 };
+  return { ok: true, addedWeeks: phaseApplied.weeks.length, fromWeek: weekOffset + 1 };
 }

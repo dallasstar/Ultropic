@@ -33,6 +33,7 @@ function toPublicTrainingPlan(plan: StoredTrainingPlanWithWorkouts | null) {
     generationError: plan.plan.generationError,
     pushError: plan.plan.pushError,
     structuredStartDate: plan.plan.structuredStartDate,
+    phaseStrategySummary: plan.plan.phaseStrategySummary,
     availabilityStatus: plan.plan.availabilityStatus,
     availabilityMessage:
       typeof plan.plan.availabilityAudit?.userMessage === "string"

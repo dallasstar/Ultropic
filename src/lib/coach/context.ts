@@ -241,6 +241,12 @@ export async function buildCoachContext(userId: string): Promise<string> {
   if (weeks.length > 0) {
     const parts = [`Periodization: week ${current?.weekNumber ?? "?"} of ${weeks.length}`];
     if (current?.phase) parts.push(`${current.phase} phase`);
+    if (current?.trainingPhaseTitle) {
+      parts.push(`training phase ${current.trainingPhaseTitle}`);
+    }
+    if (current?.trainingPhaseWeek && current?.trainingPhaseWeeks) {
+      parts.push(`phase week ${current.trainingPhaseWeek}/${current.trainingPhaseWeeks}`);
+    }
     if (current?.targetKm != null) parts.push(`target ${Math.round(current.targetKm)}km`);
     if (current?.longRunKm != null) {
       parts.push(`long run ${Math.round(current.longRunKm)}km`);
@@ -255,18 +261,29 @@ export async function buildCoachContext(userId: string): Promise<string> {
     if (current?.focus) {
       lines.push(`This week's focus: ${current.focus}`);
     }
+    if (current?.trainingPhaseGoal) {
+      lines.push(`This phase's purpose: ${current.trainingPhaseGoal}`);
+    }
   }
 
   if (
     plan?.plan.methodologyKey ||
     plan?.plan.bookScheduleKey ||
     plan?.plan.volumeRuleVersion ||
+    plan?.plan.phaseStrategyVersion ||
     current
   ) {
     const parts = [
       plan?.plan.methodologyKey ? `methodology ${plan.plan.methodologyKey}` : null,
       plan?.plan.bookScheduleKey ? `book schedule ${plan.plan.bookScheduleKey}` : null,
       plan?.plan.volumeRuleVersion ? `volume rule ${plan.plan.volumeRuleVersion}` : null,
+      plan?.plan.phaseStrategyVersion ? `phase strategy ${plan.plan.phaseStrategyVersion}` : null,
+      plan?.plan.phaseStrategySummary ? `strategy ${plan.plan.phaseStrategySummary}` : null,
+      typeof plan?.plan.phaseStrategyAudit?.mode === "string"
+        ? `strategy mode ${plan.plan.phaseStrategyAudit.mode}`
+        : null,
+      current?.trainingPhaseKey ? `current phase key ${current.trainingPhaseKey}` : null,
+      current?.trainingPhaseGoal ? `phase goal ${current.trainingPhaseGoal}` : null,
       plan?.plan.availabilityStatus
         ? `availability ${plan.plan.availabilityStatus}`
         : null,
@@ -283,7 +300,7 @@ export async function buildCoachContext(userId: string): Promise<string> {
         : null,
     ].filter(Boolean);
     lines.push(
-      `Book coaching contract: ${parts.join(", ")}. Stay inside this envelope unless adapting downward for recovery, injury, illness, travel, or life stress; for harder or larger training changes, use update_training/manage_races and regenerate.`,
+      `Book coaching contract: ${parts.join(", ")}. Stay inside this envelope and the current phase purpose unless adapting downward for recovery, injury, illness, travel, or life stress; for harder, larger, extra-quality, or peak-volume changes, use update_training/manage_races and regenerate.`,
     );
     if (plan?.plan.availabilityStatus === "constrained") {
       lines.push(

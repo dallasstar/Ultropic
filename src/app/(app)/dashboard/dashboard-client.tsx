@@ -15,6 +15,7 @@ import OnboardingModal, {
 
 import BillingCard from "./billing-card";
 import TrainingBasisSummary from "../training-basis-summary";
+import PlanStrategySummary from "../plan-strategy-summary";
 
 type PlanStatus =
   | "queued"
@@ -86,6 +87,7 @@ export type PlanStatusView = {
   pushError: string | null;
   workoutCount: number;
   structuredStartDate: string | null;
+  phaseStrategySummary: string | null;
 } | null;
 
 export type SyncStateView = {
@@ -100,6 +102,7 @@ type ApiPlan = {
   generationError: string | null;
   pushError: string | null;
   structuredStartDate?: string | null;
+  phaseStrategySummary?: string | null;
   workouts?: unknown[];
 } | null;
 
@@ -116,6 +119,7 @@ function toPlanView(plan: ApiPlan): PlanStatusView {
     pushError: plan.pushError,
     workoutCount: plan.workouts?.length ?? 0,
     structuredStartDate: plan.structuredStartDate ?? null,
+    phaseStrategySummary: plan.phaseStrategySummary ?? null,
   };
 }
 
@@ -129,6 +133,7 @@ function queuedPlanView(previous: PlanStatusView): PlanStatusView {
     pushError: null,
     workoutCount: previous?.workoutCount ?? 0,
     structuredStartDate: previous?.structuredStartDate ?? null,
+    phaseStrategySummary: previous?.phaseStrategySummary ?? null,
   };
 }
 
@@ -618,6 +623,7 @@ export default function DashboardClient({
           your plan.
         </p>
         <TrainingBasisSummary items={trainingBasisItems} />
+        <PlanStrategySummary summary={plan?.phaseStrategySummary} />
         {plan && plan.status !== "push_failed" ? (
           <div className={`planbar ${plan.status}`}>
             <span>

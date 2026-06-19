@@ -46,7 +46,7 @@ function sessionLine(w: StoredTrainingPlanWorkout): string {
  * callers wrap this so a failure never breaks generation/roll-forward.
  */
 const OPENING_LINE: Record<string, string> = {
-  generated: "Your plan is ready — I've scheduled your upcoming training window to Intervals.",
+  generated: "Your plan is ready — I've scheduled your upcoming training window to your watch sync.",
   rolled: "I've rolled your plan forward — your upcoming training window is set.",
   extended:
     "Your current block is wrapping up, so I've added a fresh training block right after it — you won't run out of structure.",
@@ -73,13 +73,31 @@ export async function postPlanMilestone(
 
   const lines: string[] = [OPENING_LINE[kind] ?? OPENING_LINE.generated];
 
+  if (kind === "generated" && state?.phaseStrategySummary) {
+    lines.push(`Long-term strategy: ${state.phaseStrategySummary}`);
+    lines.push(
+      "Weekly volume starts from your current base and builds safely; sharper phases hold volume steadier, while endurance phases carry more time-on-feet and race specificity.",
+    );
+    lines.push(
+      "As you log runs, tell me about fatigue, injury, travel, or race changes and I'll adapt the plan without cramming missed work.",
+    );
+  }
+
   const current: PlanWeek | undefined = weeks.find(
     (w) => today >= w.startDate && today <= addDays(w.startDate, 6),
   );
   if (current) {
-    const phase = current.phase ? ` — ${cap(current.phase)} phase` : "";
+    const phase =
+      current.trainingPhaseTitle
+        ? ` — ${current.trainingPhaseTitle}`
+        : current.phase
+          ? ` — ${cap(current.phase)} phase`
+          : "";
     const wk = `You're in week ${current.weekNumber} of ${weeks.length}${phase}.`;
     lines.push(current.coachNote ? `${wk} ${current.coachNote}` : wk);
+    if (current.trainingPhaseGoal) {
+      lines.push(`This phase is here to ${current.trainingPhaseGoal.toLowerCase()}`);
+    }
   }
 
   const keySessions = workouts

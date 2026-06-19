@@ -15,6 +15,11 @@ export type PlanWeekInput = {
   targetElevationGainM: number | null;
   focus: string | null;
   coachNote: string | null;
+  trainingPhaseKey?: string | null;
+  trainingPhaseTitle?: string | null;
+  trainingPhaseGoal?: string | null;
+  trainingPhaseWeek?: number | null;
+  trainingPhaseWeeks?: number | null;
 };
 
 export type PlanWeek = PlanWeekInput & { id: string };
@@ -31,6 +36,11 @@ type WeekRow = {
   target_elevation_gain_m: string | null;
   focus: string | null;
   coach_note: string | null;
+  training_phase_key: string | null;
+  training_phase_title: string | null;
+  training_phase_goal: string | null;
+  training_phase_week: number | null;
+  training_phase_weeks: number | null;
 };
 
 function toDateStr(v: string | Date) {
@@ -53,6 +63,11 @@ function mapWeek(row: WeekRow): PlanWeek {
         : Number(row.target_elevation_gain_m),
     focus: row.focus,
     coachNote: row.coach_note,
+    trainingPhaseKey: row.training_phase_key,
+    trainingPhaseTitle: row.training_phase_title,
+    trainingPhaseGoal: row.training_phase_goal,
+    trainingPhaseWeek: row.training_phase_week,
+    trainingPhaseWeeks: row.training_phase_weeks,
   };
 }
 
@@ -86,6 +101,9 @@ export async function setPlanMacro(
     availabilityStatus?: "feasible" | "constrained" | "infeasible" | null;
     availabilityAudit?: Record<string, unknown> | null;
     volumeSanityAudit?: Record<string, unknown> | null;
+    phaseStrategyVersion?: string | null;
+    phaseStrategySummary?: string | null;
+    phaseStrategyAudit?: Record<string, unknown> | null;
   } = {},
 ) {
   await pool.query(
@@ -99,6 +117,9 @@ export async function setPlanMacro(
          availability_status = $9,
          availability_audit = $10::jsonb,
          volume_sanity_audit = $11::jsonb,
+         phase_strategy_version = $12,
+         phase_strategy_summary = $13,
+         phase_strategy_audit = $14::jsonb,
          updated_at = NOW()
      WHERE id = $1`,
     [
@@ -113,6 +134,9 @@ export async function setPlanMacro(
       audit.availabilityStatus ?? null,
       audit.availabilityAudit ? JSON.stringify(audit.availabilityAudit) : null,
       audit.volumeSanityAudit ? JSON.stringify(audit.volumeSanityAudit) : null,
+      audit.phaseStrategyVersion ?? null,
+      audit.phaseStrategySummary ?? null,
+      audit.phaseStrategyAudit ? JSON.stringify(audit.phaseStrategyAudit) : null,
     ],
   );
 }
@@ -134,8 +158,13 @@ export async function replacePlanWeeks(
         `INSERT INTO training_plan_weeks (
            id, plan_id, user_id, week_number, start_date,
            phase, target_km, long_run_km, target_duration_min,
-           long_run_duration_min, focus, coach_note, target_elevation_gain_m
-         ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`,
+           long_run_duration_min, focus, coach_note, target_elevation_gain_m,
+           training_phase_key, training_phase_title, training_phase_goal,
+           training_phase_week, training_phase_weeks
+         ) VALUES (
+           $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13,
+           $14, $15, $16, $17, $18
+         )`,
         [
           randomUUID(),
           planId,
@@ -150,6 +179,11 @@ export async function replacePlanWeeks(
           w.focus,
           w.coachNote,
           w.targetElevationGainM,
+          w.trainingPhaseKey ?? null,
+          w.trainingPhaseTitle ?? null,
+          w.trainingPhaseGoal ?? null,
+          w.trainingPhaseWeek ?? null,
+          w.trainingPhaseWeeks ?? null,
         ],
       );
     }
@@ -181,8 +215,13 @@ export async function appendPlanWeeks(
         `INSERT INTO training_plan_weeks (
            id, plan_id, user_id, week_number, start_date,
            phase, target_km, long_run_km, target_duration_min,
-           long_run_duration_min, focus, coach_note, target_elevation_gain_m
-         ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`,
+           long_run_duration_min, focus, coach_note, target_elevation_gain_m,
+           training_phase_key, training_phase_title, training_phase_goal,
+           training_phase_week, training_phase_weeks
+         ) VALUES (
+           $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13,
+           $14, $15, $16, $17, $18
+         )`,
         [
           randomUUID(),
           planId,
@@ -197,6 +236,11 @@ export async function appendPlanWeeks(
           w.focus,
           w.coachNote,
           w.targetElevationGainM,
+          w.trainingPhaseKey ?? null,
+          w.trainingPhaseTitle ?? null,
+          w.trainingPhaseGoal ?? null,
+          w.trainingPhaseWeek ?? null,
+          w.trainingPhaseWeeks ?? null,
         ],
       );
     }
@@ -219,6 +263,8 @@ export type PlanRollState = {
   status: string;
   publishedThrough: string | null;
   structuredStartDate: string | null;
+  phaseStrategySummary: string | null;
+  phaseStrategyAudit: Record<string, unknown> | null;
 };
 
 export async function getPlanRollState(
@@ -229,8 +275,11 @@ export async function getPlanRollState(
     status: string;
     published_through: string | Date | null;
     structured_start_date: string | Date | null;
+    phase_strategy_summary: string | null;
+    phase_strategy_audit: Record<string, unknown> | null;
   }>(
-    `SELECT id, status, published_through, structured_start_date
+    `SELECT id, status, published_through, structured_start_date,
+            phase_strategy_summary, phase_strategy_audit
      FROM training_plans WHERE user_id = $1
      ORDER BY updated_at DESC LIMIT 1`,
     [userId],
@@ -250,6 +299,8 @@ export async function getPlanRollState(
       row.structured_start_date instanceof Date
         ? row.structured_start_date.toISOString().slice(0, 10)
         : row.structured_start_date,
+    phaseStrategySummary: row.phase_strategy_summary,
+    phaseStrategyAudit: row.phase_strategy_audit,
   };
 }
 
@@ -257,7 +308,9 @@ export async function getPlanWeeks(userId: string): Promise<PlanWeek[]> {
   const result = await pool.query<WeekRow>(
     `SELECT w.id, w.week_number, w.start_date, w.phase, w.target_km,
             w.long_run_km, w.target_duration_min, w.long_run_duration_min,
-            w.target_elevation_gain_m, w.focus, w.coach_note
+            w.target_elevation_gain_m, w.focus, w.coach_note,
+            w.training_phase_key, w.training_phase_title, w.training_phase_goal,
+            w.training_phase_week, w.training_phase_weeks
      FROM training_plan_weeks w
      JOIN training_plans p ON p.id = w.plan_id
      WHERE w.user_id = $1

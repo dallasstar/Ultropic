@@ -92,6 +92,11 @@ export default function WeekClient({ view }: { view: WeekView }) {
       {futureStart ?? envelope ? (
         <div className="week-envelope">{futureStart ?? envelope}</div>
       ) : null}
+      {!futureStart && view.weekMacro?.trainingPhaseGoal ? (
+        <div className="week-envelope rhythm">
+          This week supports: {view.weekMacro.trainingPhaseGoal}
+        </div>
+      ) : null}
       {rhythm ? <div className="week-envelope rhythm">{rhythm}</div> : null}
 
       <div className="grid">

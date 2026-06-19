@@ -27,6 +27,7 @@ import { getActiveNoRunWindows } from "@/lib/dashboard/no-run-windows";
 import { getAthleteMemory, getRecentDailyState } from "@/lib/coach/agent";
 import { computeFuelingTarget } from "@/lib/training-plans/fueling-targets";
 import { displayModeFor } from "@/lib/training-plans/display";
+import { phaseAllowsMultipleQuality } from "@/lib/training-plans/phase-backbone";
 
 export const WORKOUT_TYPES = [
   "easy",
@@ -921,6 +922,7 @@ export async function generateWindowWorkouts(values: {
   macroContext?: string | null;
   historySummary?: string | null;
   phaseHint?: string | null;
+  phaseStrategyMode?: string | null;
   races?: Race[];
   // Phase 7: race countdown + this week's macro targets (for course simulation
   // framing + the long-run vert floor). Computed by the caller (detailWindow).
@@ -932,6 +934,9 @@ export async function generateWindowWorkouts(values: {
     targetDurationMin: number | null;
     longRunDurationMin: number | null;
     phase: string | null;
+    trainingPhaseKey?: string | null;
+    trainingPhaseTitle?: string | null;
+    trainingPhaseGoal?: string | null;
   } | null;
   macroWeeks?: WindowMacroWeek[];
 }) {
@@ -977,8 +982,15 @@ export async function generateWindowWorkouts(values: {
   const pickedSessions = pickWeekSessions({
     methodology,
     phase,
+    trainingPhaseKey: values.macroWeek?.trainingPhaseKey ?? null,
     availableDays: training.availableDays?.length || 6,
     isInTaper: phase === "taper",
+    allowMultipleQuality: phaseAllowsMultipleQuality({
+      trainingPhaseKey: values.macroWeek?.trainingPhaseKey ?? null,
+      strategyMode: values.phaseStrategyMode ?? null,
+      raceAmbition: training.raceAmbition,
+      availableDays: training.availableDays?.length || 6,
+    }),
   });
   const sessionsBlock = renderWeekSessions(
     pickedSessions,
@@ -1083,6 +1095,9 @@ export async function generateWindowWorkouts(values: {
   const windowVolumeLine = timeFirst
     ? "TIME-FIRST trail/ultra plan: if weekly duration targets are provided, make planned_duration_min add up to them and make the long run match the long-run duration target. planned_distance_km is an estimate for routes/watch context and must stay inside the provided km envelope; do not make the runner chase it."
     : "If this window's weekly plan targets are provided, make the daily workouts add up to each week's volume, long run, and focus.";
+  const phaseStrategyLine = values.macroWeek?.trainingPhaseTitle
+    ? `Current training phase: ${values.macroWeek.trainingPhaseTitle}. Purpose: ${values.macroWeek.trainingPhaseGoal ?? "support the current block"}. Keep this week's workouts inside that phase emphasis; do not add extra quality outside the deterministic rhythm.`
+    : null;
 
   // FLEXIBLE MODE = the off-ramp (the runner downshifted because life got busy).
   // Everything stays easy, every session is optional + swappable, and the only
@@ -1147,6 +1162,7 @@ export async function generateWindowWorkouts(values: {
       "Sound like a coach talking to the runner, not an encyclopedia or search engine.",
       windowFlexLine,
       windowVolumeLine,
+      phaseStrategyLine,
       windowElevationLine,
       "If recent training history is provided, calibrate volume, pace, and intensity to it. Respect a safe weekly progression and do not prescribe more than the athlete's recent training supports.",
       "Follow the deterministic weekly rhythm exactly: dates assigned rest stay rest, dates assigned long stay long, and quality sessions stay on their assigned dates. Do not move key sessions to different days.",

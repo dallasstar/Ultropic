@@ -187,6 +187,7 @@ export default async function DashboardPage({
         pushError: plan.plan.pushError,
         workoutCount: plan.workouts.length,
         structuredStartDate: plan.plan.structuredStartDate,
+        phaseStrategySummary: plan.plan.phaseStrategySummary,
       }
     : null;
   const displayMode = displayModeFor(training, plan?.plan);

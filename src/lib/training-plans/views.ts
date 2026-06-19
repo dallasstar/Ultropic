@@ -298,6 +298,11 @@ export type MacroSummary = {
   targetDurationMin: number | null;
   longRunDurationMin: number | null;
   targetElevationGainM: number | null;
+  trainingPhaseKey: string | null;
+  trainingPhaseTitle: string | null;
+  trainingPhaseGoal: string | null;
+  trainingPhaseWeek: number | null;
+  trainingPhaseWeeks: number | null;
 };
 
 function buildMacroSummary(weeks: PlanWeek[], today: string): MacroSummary | null {
@@ -317,6 +322,11 @@ function buildMacroSummary(weeks: PlanWeek[], today: string): MacroSummary | nul
     targetDurationMin: current?.targetDurationMin ?? null,
     longRunDurationMin: current?.longRunDurationMin ?? null,
     targetElevationGainM: current?.targetElevationGainM ?? null,
+    trainingPhaseKey: current?.trainingPhaseKey ?? null,
+    trainingPhaseTitle: current?.trainingPhaseTitle ?? null,
+    trainingPhaseGoal: current?.trainingPhaseGoal ?? null,
+    trainingPhaseWeek: current?.trainingPhaseWeek ?? null,
+    trainingPhaseWeeks: current?.trainingPhaseWeeks ?? null,
   };
 }
 

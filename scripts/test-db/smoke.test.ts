@@ -913,6 +913,8 @@ test("applyVolumeRamp — methodology taper length changes the ramp", async () =
 test("safe-start volume ramp — personal best begins at current weekly volume", async () => {
   const { selectVolumeBackbone } = await import("@/lib/training-plans/book-backbone");
   const { applyVolumeRamp } = await import("@/lib/training-plans/generate-macro");
+  const { methodologyFromTraining } = await import("@/lib/training-plans/methodology");
+  const { applyPhaseStrategy } = await import("@/lib/training-plans/phase-backbone");
   const base = "2026-01-05";
   const weeks = Array.from({ length: 16 }, (_, i) => ({
     weekNumber: i + 1,
@@ -944,6 +946,106 @@ test("safe-start volume ramp — personal best begins at current weekly volume",
     Math.max(...ramped.map((w) => w.targetKm ?? 0)) > 50,
     "ambition still affects the later build",
   );
+
+  const phased = applyPhaseStrategy({
+    weeks: ramped,
+    training: { ...half, availableDays: ["Mon", "Tue", "Wed", "Thu", "Sat"] } as never,
+    methodology: methodologyFromTraining(half as never),
+    volumeBackbone: backbone,
+    currentWeeklyKm: 50,
+    availabilityStatus: "feasible",
+  });
+  assert.equal(phased.weeks[0].targetKm, 49, "tempo/PB shaping can hold volume below the envelope");
+  assert.ok((phased.weeks[1].targetKm ?? 0) <= 55, "phase shaping preserves safe progression");
+  assert.equal(phased.strategy.mode, "performance_periodized");
+});
+
+test("phase strategy — ultra PB gets blocks; constrained/finish remains conservative", async () => {
+  const { selectVolumeBackbone } = await import("@/lib/training-plans/book-backbone");
+  const { applyVolumeRamp, applyVertRamp, applyDurationTargets } = await import("@/lib/training-plans/generate-macro");
+  const { methodologyFromTraining } = await import("@/lib/training-plans/methodology");
+  const { applyPhaseStrategy } = await import("@/lib/training-plans/phase-backbone");
+  const base = "2026-01-05";
+  const weeks = Array.from({ length: 20 }, (_, i) => ({
+    weekNumber: i + 1,
+    startDate: addUTC(base, i * 7),
+    phase: i >= 16 ? "taper" : i > 0 && i % 4 === 3 ? "recovery" : "build",
+    targetKm: null,
+    longRunKm: null,
+    targetElevationGainM: null,
+    focus: null,
+    coachNote: null,
+  }));
+  const ultra = {
+    raceDate: "2026-06-01",
+    targetDistance: 50,
+    targetDistanceUnit: "km",
+    targetSurface: "technical_trail",
+    targetElevationGain: 2000,
+    targetElevationUnit: "m",
+    priorityRaceDistanceKm: 50,
+    raceAmbition: "personal_best",
+    availableDays: ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat"],
+  } as never;
+  const backbone = selectVolumeBackbone(ultra, 70, weeks.length, 4);
+  const methodology = methodologyFromTraining(ultra);
+  const ramped = applyDurationTargets(
+    applyVertRamp(applyVolumeRamp(weeks as never, ultra, 70, 4, backbone), ultra),
+    ultra,
+    390,
+    backbone,
+  );
+  const phased = applyPhaseStrategy({
+    weeks: ramped,
+    training: ultra,
+    methodology,
+    volumeBackbone: backbone,
+    currentWeeklyKm: 70,
+    availabilityStatus: "feasible",
+  });
+  const keys = phased.weeks.map((w) => w.trainingPhaseKey);
+  assert.equal(phased.strategy.mode, "performance_periodized");
+  assert.ok(keys.includes("speed_economy"));
+  assert.ok(keys.includes("tempo_durability"));
+  assert.ok(keys.includes("steady_endurance"));
+  assert.ok(keys.includes("race_specific"));
+  const peakWeek = phased.weeks.reduce((best, w) =>
+    (w.targetDurationMin ?? 0) > (best.targetDurationMin ?? 0) ? w : best,
+  );
+  assert.ok(
+    ["steady_endurance", "race_specific"].includes(peakWeek.trainingPhaseKey ?? ""),
+    "time-first peak lands in endurance/race-specific work, not speed",
+  );
+  const raceSpecificPeak = Math.max(
+    ...phased.weeks
+      .filter((w) => w.trainingPhaseKey === "race_specific")
+      .map((w) => w.targetDurationMin ?? 0),
+  );
+  assert.ok(
+    raceSpecificPeak >= (peakWeek.targetDurationMin ?? 0) * 0.95,
+    "race-specific phase stays near the peak time-on-feet",
+  );
+
+  const finish = applyPhaseStrategy({
+    weeks: ramped,
+    training: { ...ultra, raceAmbition: "finish" } as never,
+    methodology,
+    volumeBackbone: backbone,
+    currentWeeklyKm: 70,
+    availabilityStatus: "feasible",
+  });
+  assert.equal(finish.strategy.mode, "conservative_progression");
+  assert.ok(!finish.weeks.some((w) => w.trainingPhaseKey === "speed_economy"));
+
+  const constrained = applyPhaseStrategy({
+    weeks: ramped,
+    training: ultra,
+    methodology,
+    volumeBackbone: backbone,
+    currentWeeklyKm: 70,
+    availabilityStatus: "constrained",
+  });
+  assert.equal(constrained.strategy.mode, "conservative_progression");
 });
 
 test("volume sanity — confirmed high base uses highest ready book tier", async () => {
@@ -3243,13 +3345,31 @@ test("workout-library — prescriptions + week-session selection", async () => {
   assert.deepEqual(ultra.endurance, ["backToBack"]);
   assert.ok(ultra.quality.includes("effortClimb"));
 
-  // Technical trail half (overlay 0.7) folds in hill + downhill work.
+  // Technical trail half (overlay 0.7) folds in hill/downhill work when a
+  // performance phase allows multiple quality touches.
   const trailHalf = pickWeekSessions({ methodology: mk(21.1, "technical_trail", 71), phase: "build", availableDays: 6, isInTaper: false });
-  assert.ok(trailHalf.quality.includes("hillReps"));
-  assert.ok(trailHalf.quality.includes("downhillReps"));
-  assert.deepEqual(trailHalf.endurance, ["longRun"], "sub-50K trail blends keep one long run");
+  assert.equal(trailHalf.quality.length, 1, "default conservative cap keeps one quality session");
+  const trailHalfSpeed = pickWeekSessions({
+    methodology: mk(21.1, "technical_trail", 71),
+    phase: "build",
+    trainingPhaseKey: "speed_economy",
+    availableDays: 6,
+    isInTaper: false,
+    allowMultipleQuality: true,
+  });
+  assert.ok(trailHalfSpeed.quality.includes("hillReps"));
+  const trailHalfPb = pickWeekSessions({
+    methodology: mk(21.1, "technical_trail", 71),
+    phase: "build",
+    trainingPhaseKey: "race_specific",
+    availableDays: 6,
+    isInTaper: false,
+    allowMultipleQuality: true,
+  });
+  assert.ok(trailHalfPb.quality.includes("downhillReps"));
+  assert.deepEqual(trailHalfPb.endurance, ["longRun"], "sub-50K trail blends keep one long run");
 
-  // Quality count capped to max(1, days-1); taper keeps a single sharpener.
+  // Quality defaults to one hard session; taper keeps a single sharpener.
   assert.equal(pickWeekSessions({ methodology: mk(5, "pavement", null), phase: "build", availableDays: 2, isInTaper: false }).quality.length, 1, "2-day athlete → 1 quality");
   assert.equal(pickWeekSessions({ methodology: mk(5, "pavement", null), phase: "taper", availableDays: 5, isInTaper: true }).quality.length, 1, "taper → 1 quality");
 

@@ -59,6 +59,9 @@ export type StoredTrainingPlan = {
   availabilityStatus: "feasible" | "constrained" | "infeasible" | null;
   availabilityAudit: Record<string, unknown> | null;
   volumeSanityAudit: Record<string, unknown> | null;
+  phaseStrategyVersion: string | null;
+  phaseStrategySummary: string | null;
+  phaseStrategyAudit: Record<string, unknown> | null;
   status: TrainingPlanStatus;
   pushError: string | null;
   generationError: string | null;
@@ -112,6 +115,9 @@ type TrainingPlanRow = {
   availability_status: "feasible" | "constrained" | "infeasible" | null;
   availability_audit: Record<string, unknown> | null;
   volume_sanity_audit: Record<string, unknown> | null;
+  phase_strategy_version: string | null;
+  phase_strategy_summary: string | null;
+  phase_strategy_audit: Record<string, unknown> | null;
   status: TrainingPlanStatus;
   push_error: string | null;
   generation_error: string | null;
@@ -120,7 +126,7 @@ type TrainingPlanRow = {
   updated_at: Date;
 };
 
-const PLAN_COLUMNS = `id, user_id, openai_response_id, vector_store_id, structured_start_date, methodology_key, book_schedule_key, volume_rule_version, availability_rule_version, availability_status, availability_audit, volume_sanity_audit, status, push_error, generation_error, requested_at, created_at, updated_at`;
+const PLAN_COLUMNS = `id, user_id, openai_response_id, vector_store_id, structured_start_date, methodology_key, book_schedule_key, volume_rule_version, availability_rule_version, availability_status, availability_audit, volume_sanity_audit, phase_strategy_version, phase_strategy_summary, phase_strategy_audit, status, push_error, generation_error, requested_at, created_at, updated_at`;
 
 type TrainingPlanWorkoutRow = {
   id: string;
@@ -174,6 +180,9 @@ function mapPlan(row: TrainingPlanRow): StoredTrainingPlan {
     availabilityStatus: row.availability_status,
     availabilityAudit: row.availability_audit,
     volumeSanityAudit: row.volume_sanity_audit,
+    phaseStrategyVersion: row.phase_strategy_version,
+    phaseStrategySummary: row.phase_strategy_summary,
+    phaseStrategyAudit: row.phase_strategy_audit,
     status: row.status,
     pushError: row.push_error,
     generationError: row.generation_error,
