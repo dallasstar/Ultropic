@@ -1,8 +1,14 @@
 import { NextResponse } from "next/server";
 
-import { deleteRace, updateRace } from "@/lib/dashboard/user-settings";
+import {
+  deleteRace,
+  getRaceById,
+  getTrainingConfigurationByUserId,
+  updateRace,
+} from "@/lib/dashboard/user-settings";
 import { parseRaceInput } from "@/lib/dashboard/race-validation";
 import { requireSession } from "@/lib/session";
+import { assessRacePriorityPolicyForUser } from "@/lib/training-plans/race-priority-policy";
 import { regeneratePlanInBackground } from "@/lib/training-plans/regen";
 
 // Full-field update (the edit modal always sends the complete form), then the
@@ -20,6 +26,30 @@ export async function PATCH(
   const parsed = parseRaceInput(body);
   if (!parsed.ok) {
     return NextResponse.json({ error: parsed.error }, { status: 400 });
+  }
+  const current = await getRaceById(raceId);
+  if (!current || current.userId !== session.user.id) {
+    return NextResponse.json({ error: "Race not found." }, { status: 404 });
+  }
+  const training = await getTrainingConfigurationByUserId(session.user.id);
+  const priorityPolicy = await assessRacePriorityPolicyForUser(
+    session.user.id,
+    parsed.value,
+    {
+      proposedRaceId: raceId,
+      currentAnchorRaceId: training?.anchorRaceId ?? null,
+      training,
+    },
+  );
+  if (priorityPolicy.status !== "accepted") {
+    return NextResponse.json(
+      {
+        error: priorityPolicy.message,
+        code: "race_priority_conflict",
+        racePriorityPolicy: priorityPolicy,
+      },
+      { status: 409 },
+    );
   }
   const { race, anchorChanged } = await updateRace(
     raceId,

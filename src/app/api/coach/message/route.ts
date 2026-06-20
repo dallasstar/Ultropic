@@ -236,7 +236,7 @@ const MANAGE_RACES_TOOL = {
   type: "function" as const,
   name: "manage_races",
   description:
-    "Manage the runner's race calendar: add a race they mention, update one's details, remove a cancelled one, or mark one done. 'add' needs race_date + priority (A = goal race that drives the plan; B/C = tune-ups). update/remove/complete need the race_id from the 'Races on file' list in your context. Changing the A (goal) race rebuilds the plan.",
+    "Manage the runner's race calendar: add a race they mention, update one's details, remove a cancelled one, or mark one done. 'add' needs race_date + priority (A = goal race that drives the plan; B/C = tune-ups). Only one close race can be a true A race; B/C races must be realistic tune-ups, not harder events that need their own taper/recovery. If there is no A race, B/C races are checked against the current no-race training target; do not treat a much harder race as a tune-up. If the backend rejects a conflict, ask the runner which race or target should anchor the plan instead of mutating. update/remove/complete need the race_id from the 'Races on file' list in your context. Changing the A (goal) race rebuilds the plan.",
   strict: false,
   parameters: {
     type: "object",

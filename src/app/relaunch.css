@@ -2904,6 +2904,16 @@
   font-size: 12.5px;
   margin: 0 0 10px;
 }
+.ob-modal-err p {
+  margin: 0;
+}
+.ob-modal-err ul {
+  margin: 6px 0 0 18px;
+  padding: 0;
+}
+.ob-modal-err li {
+  margin: 3px 0;
+}
 .ob-modal-foot {
   align-items: center;
   border-top: 1px solid var(--u-border);

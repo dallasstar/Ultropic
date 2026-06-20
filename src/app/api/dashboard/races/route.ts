@@ -7,6 +7,7 @@ import {
 } from "@/lib/dashboard/user-settings";
 import { parseRaceInput } from "@/lib/dashboard/race-validation";
 import { requireSession } from "@/lib/session";
+import { assessRacePriorityPolicyForUser } from "@/lib/training-plans/race-priority-policy";
 import { regeneratePlanInBackground } from "@/lib/training-plans/regen";
 
 export async function GET() {
@@ -27,6 +28,22 @@ export async function POST(request: Request) {
   const parsed = parseRaceInput(body);
   if (!parsed.ok) {
     return NextResponse.json({ error: parsed.error }, { status: 400 });
+  }
+  const training = await getTrainingConfigurationByUserId(session.user.id);
+  const priorityPolicy = await assessRacePriorityPolicyForUser(
+    session.user.id,
+    parsed.value,
+    { currentAnchorRaceId: training?.anchorRaceId ?? null, training },
+  );
+  if (priorityPolicy.status !== "accepted") {
+    return NextResponse.json(
+      {
+        error: priorityPolicy.message,
+        code: "race_priority_conflict",
+        racePriorityPolicy: priorityPolicy,
+      },
+      { status: 409 },
+    );
   }
   const { race, anchorChanged } = await createRace(session.user.id, parsed.value);
   // A new (or newly-nearest) A race re-periodizes the plan; a B/C race that

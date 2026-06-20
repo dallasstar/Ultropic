@@ -7,6 +7,9 @@ type Priority = "A" | "B" | "C";
 type Status = "planned" | "completed" | "skipped";
 type Surface = "" | "technical_trail" | "runnable_trail" | "pavement";
 type Ambition = "" | "finish" | "finish_strong" | "personal_best";
+type RacePriorityPolicyPayload = {
+  options?: string[];
+};
 
 export type RaceView = {
   raceId: string;
@@ -144,6 +147,7 @@ export default function RacesClient({
   const [completing, setCompleting] = useState<RaceView | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [errorOptions, setErrorOptions] = useState<string[]>([]);
   const [showRebuild, setShowRebuild] = useState(false);
   const [rebuilding, setRebuilding] = useState(false);
   const [rebuildMsg, setRebuildMsg] = useState("");
@@ -162,15 +166,18 @@ export default function RacesClient({
     setForm(EMPTY_FORM);
     setEditing("new");
     setError("");
+    setErrorOptions([]);
   }
   function openEdit(r: RaceView) {
     setForm(formFromRace(r));
     setEditing(r);
     setError("");
+    setErrorOptions([]);
   }
 
   async function submit() {
     setError("");
+    setErrorOptions([]);
     if (!form.raceDate) {
       setError("Pick a race date.");
       return;
@@ -198,8 +205,12 @@ export default function RacesClient({
         body: JSON.stringify(body),
       });
       if (!res.ok) {
-        const d = (await res.json().catch(() => null)) as { error?: string } | null;
+        const d = (await res.json().catch(() => null)) as {
+          error?: string;
+          racePriorityPolicy?: RacePriorityPolicyPayload;
+        } | null;
         setError(d?.error ?? "Couldn't save the race. Please try again.");
+        setErrorOptions(d?.racePriorityPolicy?.options ?? []);
         setBusy(false);
         return;
       }
@@ -218,6 +229,7 @@ export default function RacesClient({
       router.refresh();
     } catch {
       setError("Couldn't save the race. Please try again.");
+      setErrorOptions([]);
       setBusy(false);
     }
   }
@@ -233,6 +245,7 @@ export default function RacesClient({
 
   function openComplete(r: RaceView) {
     setError("");
+    setErrorOptions([]);
     setCompleting(r);
   }
 
@@ -240,6 +253,7 @@ export default function RacesClient({
     if (!completing) return;
     setBusy(true);
     setError("");
+    setErrorOptions([]);
     try {
       const res = await fetch(`/api/dashboard/races/${completing.raceId}/complete`, {
         method: "POST",
@@ -253,6 +267,7 @@ export default function RacesClient({
       if (!res.ok) {
         const d = (await res.json().catch(() => null)) as { error?: string } | null;
         setError(d?.error ?? "Couldn't save. Please try again.");
+        setErrorOptions([]);
         setBusy(false);
         return;
       }
@@ -261,6 +276,7 @@ export default function RacesClient({
       router.refresh();
     } catch {
       setError("Couldn't save. Please try again.");
+      setErrorOptions([]);
       setBusy(false);
     }
   }
@@ -391,6 +407,7 @@ export default function RacesClient({
           title={editing === "new" ? "Add race" : "Edit race"}
           busy={busy}
           error={error}
+          errorOptions={errorOptions}
           onClose={() => setEditing(null)}
           onSubmit={() => void submit()}
         />
@@ -492,6 +509,7 @@ function RaceModal({
   title,
   busy,
   error,
+  errorOptions,
   onClose,
   onSubmit,
 }: {
@@ -500,6 +518,7 @@ function RaceModal({
   title: string;
   busy: boolean;
   error: string;
+  errorOptions: string[];
   onClose: () => void;
   onSubmit: () => void;
 }) {
@@ -637,7 +656,18 @@ function RaceModal({
           />
         </label>
 
-        {error ? <p className="ob-modal-err">{error}</p> : null}
+        {error ? (
+          <div className="ob-modal-err">
+            <p>{error}</p>
+            {errorOptions.length ? (
+              <ul>
+                {errorOptions.map((option) => (
+                  <li key={option}>{option}</li>
+                ))}
+              </ul>
+            ) : null}
+          </div>
+        ) : null}
 
         <div className="ob-modal-foot">
           <button className="ob-modal-skip" onClick={onClose} type="button">

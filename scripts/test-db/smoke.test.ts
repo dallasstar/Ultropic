@@ -29,6 +29,7 @@ import {
   getRecentWeeklyDurationMin,
   getRecentWeeklyVolumeKm,
 } from "@/lib/training-plans/history-summary";
+import type { Race, TrainingConfiguration } from "@/lib/dashboard/user-settings";
 import { getPlanWeeks } from "@/lib/training-plans/macro-store";
 import { getTodayView, getWeekView } from "@/lib/training-plans/views";
 
@@ -4295,6 +4296,293 @@ test("getRaceCalendarForPlanning — A+B+C block from the DB", async () => {
   assert.equal(cal.conflictingAnchors.length, 0);
 });
 
+test("racePriorityPolicy — close A races must be prioritised, tune-up 5Ks can pass", async () => {
+  const { assessRacePriorityPolicy } = await import(
+    "@/lib/training-plans/race-priority-policy"
+  );
+  const today = "2026-06-15";
+  const baseRace: Race = {
+    raceId: "a-5k",
+    userId: "u",
+    name: null,
+    raceDate: addUTC(today, 28),
+    priority: "A" as const,
+    distance: 5,
+    distanceUnit: "km" as const,
+    elevationGain: null,
+    elevationUnit: null,
+    targetSurface: "pavement" as const,
+    targetTimeMinutes: null,
+    ambition: null,
+    notes: null,
+    status: "planned" as const,
+    completedAt: null,
+    resultTimeMinutes: null,
+    resultDistance: null,
+    createdAt: new Date(),
+    updatedAt: new Date(),
+  };
+
+  const closeA = assessRacePriorityPolicy({
+    races: [baseRace],
+    today,
+    proposed: {
+      raceDate: addUTC(today, 14),
+      priority: "A",
+      distance: 5,
+      distanceUnit: "km",
+      targetSurface: "pavement",
+    },
+  });
+  assert.equal(closeA.status, "needs_priority_resolution");
+  assert.equal(closeA.code, "race_priority_conflict");
+
+  const tuneUp = assessRacePriorityPolicy({
+    races: [baseRace],
+    today,
+    proposed: {
+      raceDate: addUTC(today, 14),
+      priority: "B",
+      distance: 5,
+      distanceUnit: "km",
+      targetSurface: "pavement",
+    },
+  });
+  assert.equal(tuneUp.status, "accepted");
+
+  const marathonA = {
+    ...baseRace,
+    raceId: "a-marathon",
+    raceDate: addUTC(today, 90),
+    distance: 42.2,
+  };
+  const marathonConflict = assessRacePriorityPolicy({
+    races: [marathonA],
+    today,
+    proposed: {
+      raceDate: addUTC(today, 118),
+      priority: "A",
+      distance: 42.2,
+      distanceUnit: "km",
+      targetSurface: "pavement",
+    },
+  });
+  assert.equal(marathonConflict.status, "needs_priority_resolution");
+  assert.equal(marathonConflict.audit.requiredGapDays, 112);
+});
+
+test("racePriorityPolicy — huge tune-ups before smaller A races are blocked", async () => {
+  const { assessRacePriorityPolicy } = await import(
+    "@/lib/training-plans/race-priority-policy"
+  );
+  const today = "2026-06-15";
+  const mkA = (over: Partial<Race>): Race =>
+    ({
+      raceId: "anchor",
+      userId: "u",
+      name: null,
+      raceDate: addUTC(today, 90),
+      priority: "A" as const,
+      distance: 50,
+      distanceUnit: "km" as const,
+      elevationGain: 2000,
+      elevationUnit: "m" as const,
+      targetSurface: "technical_trail" as const,
+      targetTimeMinutes: null,
+      ambition: null,
+      notes: null,
+      status: "planned" as const,
+      completedAt: null,
+      resultTimeMinutes: null,
+      resultDistance: null,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+      ...over,
+    });
+
+  const hundredMileB = assessRacePriorityPolicy({
+    races: [mkA({})],
+    today,
+    proposed: {
+      raceDate: addUTC(today, 45),
+      priority: "B",
+      distance: 160.9,
+      distanceUnit: "km",
+      elevationGain: 6000,
+      elevationUnit: "m",
+      targetSurface: "technical_trail",
+    },
+  });
+  assert.equal(hundredMileB.status, "needs_priority_resolution");
+  assert.equal(hundredMileB.code, "race_burden_mismatch");
+  assert.match(hundredMileB.message, /100 miler is too costly/);
+
+  const marathonWith5kTuneUp = assessRacePriorityPolicy({
+    races: [
+      mkA({
+        raceId: "road-marathon",
+        raceDate: addUTC(today, 60),
+        distance: 42.2,
+        elevationGain: 0,
+        targetSurface: "pavement",
+      }),
+    ],
+    today,
+    proposed: {
+      raceDate: addUTC(today, 46),
+      priority: "B",
+      distance: 5,
+      distanceUnit: "km",
+      targetSurface: "pavement",
+    },
+  });
+  assert.equal(marathonWith5kTuneUp.status, "accepted");
+
+  const hundredMileWith50kTuneUp = assessRacePriorityPolicy({
+    races: [
+      mkA({
+        raceId: "hundred-mile",
+        raceDate: addUTC(today, 120),
+        distance: 160.9,
+      }),
+    ],
+    today,
+    proposed: {
+      raceDate: addUTC(today, 60),
+      priority: "B",
+      distance: 50,
+      distanceUnit: "km",
+      elevationGain: 2000,
+      elevationUnit: "m",
+      targetSurface: "technical_trail",
+    },
+  });
+  assert.equal(hundredMileWith50kTuneUp.status, "accepted");
+
+  const taperBurden = assessRacePriorityPolicy({
+    races: [
+      mkA({
+        raceId: "hundred-mile",
+        raceDate: addUTC(today, 60),
+        distance: 160.9,
+      }),
+    ],
+    today,
+    proposed: {
+      raceDate: addUTC(today, 40),
+      priority: "C",
+      distance: 50,
+      distanceUnit: "km",
+      elevationGain: 2000,
+      elevationUnit: "m",
+      targetSurface: "technical_trail",
+    },
+  });
+  assert.equal(taperBurden.status, "rejected");
+});
+
+test("racePriorityPolicy — B/C races without an A are checked against the no-race target", async () => {
+  const { assessRacePriorityPolicy } = await import(
+    "@/lib/training-plans/race-priority-policy"
+  );
+  const today = "2026-06-15";
+  const halfTarget = {
+    goalType: "general",
+    priorityRaceDistanceKm: 21.1,
+    targetDistance: null,
+    targetDistanceUnit: null,
+    targetElevationGain: null,
+    targetElevationUnit: null,
+    targetSurface: "pavement",
+  } as TrainingConfiguration;
+
+  const shortTuneUp = assessRacePriorityPolicy({
+    races: [],
+    today,
+    training: halfTarget,
+    proposed: {
+      raceDate: addUTC(today, 21),
+      priority: "B",
+      distance: 10,
+      distanceUnit: "km",
+      targetSurface: "pavement",
+    },
+  });
+  assert.equal(shortTuneUp.status, "accepted");
+
+  const fiftyK = assessRacePriorityPolicy({
+    races: [],
+    today,
+    training: halfTarget,
+    proposed: {
+      raceDate: addUTC(today, 70),
+      priority: "B",
+      distance: 50,
+      distanceUnit: "km",
+      elevationGain: 2000,
+      elevationUnit: "m",
+      targetSurface: "technical_trail",
+    },
+  });
+  assert.equal(fiftyK.status, "needs_priority_resolution");
+  assert.equal(fiftyK.code, "race_priority_conflict");
+  assert.equal(fiftyK.audit.reason, "tuneup_exceeds_no_race_training_target");
+  assert.equal(fiftyK.audit.softAnchorDistanceKm, 21.1);
+  assert.equal(fiftyK.audit.softAnchorBurdenClass, "road_half");
+  assert.match(fiftyK.message, /too demanding/);
+  assert.ok(fiftyK.options.some((option) => option.includes("A race")));
+
+  const road10kTarget = {
+    ...halfTarget,
+    priorityRaceDistanceKm: 10,
+  } as TrainingConfiguration;
+  const trailMarathon = assessRacePriorityPolicy({
+    races: [],
+    today,
+    training: road10kTarget,
+    proposed: {
+      raceDate: addUTC(today, 56),
+      priority: "C",
+      distance: 42.2,
+      distanceUnit: "km",
+      elevationGain: 1800,
+      elevationUnit: "m",
+      targetSurface: "technical_trail",
+    },
+  });
+  assert.equal(trailMarathon.status, "needs_priority_resolution");
+  assert.ok(trailMarathon.options.length >= 3, "runner gets options, not a dead end");
+
+  const noTargetShort = assessRacePriorityPolicy({
+    races: [],
+    today,
+    training: null,
+    proposed: {
+      raceDate: addUTC(today, 14),
+      priority: "B",
+      distance: 5,
+      distanceUnit: "km",
+      targetSurface: "pavement",
+    },
+  });
+  assert.equal(noTargetShort.status, "accepted");
+
+  const noTargetUltra = assessRacePriorityPolicy({
+    races: [],
+    today,
+    training: null,
+    proposed: {
+      raceDate: addUTC(today, 60),
+      priority: "B",
+      distance: 50,
+      distanceUnit: "km",
+      targetSurface: "technical_trail",
+    },
+  });
+  assert.equal(noTargetUltra.status, "needs_priority_resolution");
+  assert.equal(noTargetUltra.audit.reason, "tuneup_without_training_anchor");
+});
+
 // ── Phase 2: coach-action atomicity ────────────────────────────────────────
 // The propose→accept→undo mutators now run inside withUserLockAndTransaction so
 // a partway failure leaves NOTHING behind (no half-applied plan, no orphaned
@@ -6061,6 +6349,102 @@ test("manage_races tool: add, update (merge), complete, remove", async () => {
     [b.rows[0].race_id],
   );
   assert.equal(gone.rows[0].n, 0, "race removed");
+
+  await pool.query(`DELETE FROM "user" WHERE id = $1`, [uid]);
+});
+
+test("manage_races tool: race priority conflicts do not mutate calendar", async () => {
+  const { pool } = await import("@/lib/db");
+  const { TOOL_HANDLERS } = await import("@/lib/coach/tool-handlers");
+  const { createRace } = await import("@/lib/dashboard/user-settings");
+  const uid = "races-tool-conflict";
+  await pool.query(`DELETE FROM "user" WHERE id = $1`, [uid]);
+  await pool.query(
+    `INSERT INTO "user" (id, name, email, "emailVerified", "createdAt", "updatedAt")
+     VALUES ($1, 'Races Conflict', $2, true, NOW(), NOW())`,
+    [uid, `${uid}@example.com`],
+  );
+  await pool.query(`INSERT INTO training_configurations (user_id) VALUES ($1)`, [uid]);
+  const today = await p4Today();
+  await createRace(uid, {
+    raceDate: addUTC(today, 90),
+    priority: "A",
+    distance: 50,
+    distanceUnit: "km",
+    elevationGain: 2000,
+    elevationUnit: "m",
+    targetSurface: "technical_trail",
+  });
+
+  const result = await TOOL_HANDLERS.manage_races(uid, {
+    action: "add",
+    race_date: addUTC(today, 45),
+    priority: "B",
+    distance_km: 160.9,
+    elevation_gain_m: 6000,
+    surface: "technical_trail",
+  });
+  assert.match(result.output, /too costly/);
+
+  const b = await pool.query<{ n: number }>(
+    `SELECT COUNT(*)::int AS n FROM races WHERE user_id = $1 AND priority = 'B'`,
+    [uid],
+  );
+  assert.equal(b.rows[0].n, 0, "conflicting B race was not inserted");
+
+  const action = await pool.query<{ status: string; reason: string | null }>(
+    `SELECT status, reason FROM coach_actions WHERE user_id = $1 ORDER BY created_at DESC LIMIT 1`,
+    [uid],
+  );
+  assert.equal(action.rows[0].status, "rejected");
+  assert.equal(action.rows[0].reason, "race priority conflict");
+
+  await pool.query(`DELETE FROM "user" WHERE id = $1`, [uid]);
+});
+
+test("manage_races tool: no-race target blocks oversized B/C races", async () => {
+  const { pool } = await import("@/lib/db");
+  const { TOOL_HANDLERS } = await import("@/lib/coach/tool-handlers");
+  const uid = "races-tool-soft-anchor";
+  await pool.query(`DELETE FROM "user" WHERE id = $1`, [uid]);
+  await pool.query(
+    `INSERT INTO "user" (id, name, email, "emailVerified", "createdAt", "updatedAt")
+     VALUES ($1, 'Races Soft Anchor', $2, true, NOW(), NOW())`,
+    [uid, `${uid}@example.com`],
+  );
+  await pool.query(
+    `INSERT INTO training_configurations
+       (user_id, goal_type, priority_race_distance_km, target_surface)
+     VALUES ($1, 'general', 21.1, 'pavement')`,
+    [uid],
+  );
+  const today = await p4Today();
+
+  const result = await TOOL_HANDLERS.manage_races(uid, {
+    action: "add",
+    race_date: addUTC(today, 70),
+    priority: "B",
+    distance_km: 50,
+    elevation_gain_m: 2000,
+    surface: "technical_trail",
+  });
+  assert.match(result.output, /too demanding/);
+  assert.match(result.output, /A race/);
+
+  const races = await pool.query<{ n: number }>(
+    `SELECT COUNT(*)::int AS n FROM races WHERE user_id = $1`,
+    [uid],
+  );
+  assert.equal(races.rows[0].n, 0, "oversized B race was not inserted");
+
+  const action = await pool.query<{ params: { policy?: { racePriority?: { reason?: string } } } }>(
+    `SELECT params FROM coach_actions WHERE user_id = $1 ORDER BY created_at DESC LIMIT 1`,
+    [uid],
+  );
+  assert.equal(
+    action.rows[0].params.policy?.racePriority?.reason,
+    "tuneup_exceeds_no_race_training_target",
+  );
 
   await pool.query(`DELETE FROM "user" WHERE id = $1`, [uid]);
 });

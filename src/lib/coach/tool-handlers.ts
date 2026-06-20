@@ -49,6 +49,10 @@ import {
   type StartChoice,
 } from "@/lib/training-plans/free-start";
 import { evaluateAvailabilityFeasibility } from "@/lib/training-plans/availability-feasibility";
+import {
+  assessRacePriorityPolicyForUser,
+  renderRacePriorityPolicyForCoach,
+} from "@/lib/training-plans/race-priority-policy";
 import { regeneratePlanInBackground } from "@/lib/training-plans/regen";
 import { evaluateWeeklyVolumeSanityForUser } from "@/lib/training-plans/volume-sanity";
 import { getWorkoutByDate } from "@/lib/training-plans/store";
@@ -521,6 +525,32 @@ async function handleManageRaces(userId: string, args: unknown): Promise<ToolRes
         ambition: asAmbition(a.ambition),
         notes: typeof a.notes === "string" ? a.notes : null,
       };
+      const training = await getTrainingConfigurationByUserId(userId).catch(() => null);
+      const priorityPolicy = await assessRacePriorityPolicyForUser(userId, input, {
+        currentAnchorRaceId: training?.anchorRaceId ?? null,
+        training,
+      });
+      if (priorityPolicy.status !== "accepted") {
+        await recordCoachAction(userId, {
+          tool: "manage_races",
+          tier: 1,
+          status: "rejected",
+          reason: "race priority conflict",
+          params: {
+            action: "add",
+            raceDate,
+            policy: {
+              ...(await buildPolicyAudit(userId, "manage_races", {
+                accepted: false,
+                reason: priorityPolicy.audit.reason,
+                affectedDates: [raceDate],
+              })),
+              racePriority: priorityPolicy.audit,
+            },
+          },
+        });
+        return { output: renderRacePriorityPolicyForCoach(priorityPolicy) };
+      }
       const { anchorChanged } = await createRace(userId, input);
       await regenIfAnchorChanged(userId, anchorChanged);
       await recordCoachAction(userId, {
@@ -532,10 +562,13 @@ async function handleManageRaces(userId: string, args: unknown): Promise<ToolRes
           action: "add",
           anchorChanged,
           raceDate,
-          policy: await policyForTool(userId, "manage_races", {
-            reason: anchorChanged ? "anchor_changed" : "calendar_only",
-            affectedDates: [raceDate],
-          }),
+          policy: {
+            ...(await policyForTool(userId, "manage_races", {
+              reason: anchorChanged ? "anchor_changed" : "calendar_only",
+              affectedDates: [raceDate],
+            })),
+            racePriority: priorityPolicy.audit,
+          },
         },
       });
       return {
@@ -630,6 +663,33 @@ async function handleManageRaces(userId: string, args: unknown): Promise<ToolRes
         ambition: asAmbition(a.ambition) ?? current.ambition,
         notes: typeof a.notes === "string" ? a.notes : current.notes,
       };
+      const training = await getTrainingConfigurationByUserId(userId).catch(() => null);
+      const priorityPolicy = await assessRacePriorityPolicyForUser(userId, input, {
+        proposedRaceId: raceId,
+        currentAnchorRaceId: training?.anchorRaceId ?? null,
+        training,
+      });
+      if (priorityPolicy.status !== "accepted") {
+        await recordCoachAction(userId, {
+          tool: "manage_races",
+          tier: 1,
+          status: "rejected",
+          reason: "race priority conflict",
+          params: {
+            action: "update",
+            raceId,
+            policy: {
+              ...(await buildPolicyAudit(userId, "manage_races", {
+                accepted: false,
+                reason: priorityPolicy.audit.reason,
+                affectedDates: [input.raceDate],
+              })),
+              racePriority: priorityPolicy.audit,
+            },
+          },
+        });
+        return { output: renderRacePriorityPolicyForCoach(priorityPolicy) };
+      }
       const { race, anchorChanged } = await updateRace(raceId, userId, input);
       if (!race) {
         return { output: "Couldn't update that race — ask them to confirm which one." };
@@ -644,10 +704,13 @@ async function handleManageRaces(userId: string, args: unknown): Promise<ToolRes
           action: "update",
           raceId,
           anchorChanged,
-          policy: await policyForTool(userId, "manage_races", {
-            reason: anchorChanged ? "anchor_changed" : "calendar_only",
-            affectedDates: [race.raceDate],
-          }),
+          policy: {
+            ...(await policyForTool(userId, "manage_races", {
+              reason: anchorChanged ? "anchor_changed" : "calendar_only",
+              affectedDates: [race.raceDate],
+            })),
+            racePriority: priorityPolicy.audit,
+          },
         },
       });
       return {
