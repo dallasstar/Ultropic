@@ -39,6 +39,12 @@ const TIME_ZONES: string[] = (() => {
   return FALLBACK_TIME_ZONES;
 })();
 
+function browserTimeZone() {
+  return (
+    Intl.DateTimeFormat().resolvedOptions().timeZone || "Asia/Singapore"
+  );
+}
+
 type Ambition = "finish" | "finish_strong" | "personal_best";
 type CountryCode = "SG" | "OTHER";
 type Surface = "" | "technical_trail" | "runnable_trail" | "pavement";
@@ -119,14 +125,15 @@ export default function OnboardingModal({
   title?: string;
 }) {
   const router = useRouter();
-  const [countryCode, setCountryCode] = useState<CountryCode>(
-    initial?.countryCode ?? profileInitial?.countryCode ?? "SG",
-  );
+  const initialCountryCode = initial?.countryCode ?? profileInitial?.countryCode ?? "SG";
+  const [countryCode, setCountryCode] = useState<CountryCode>(initialCountryCode);
   const [postalCode, setPostalCode] = useState(
     initial?.postalCode ?? profileInitial?.postalCode ?? "",
   );
   const [timezone, setTimezone] = useState(
-    initial?.timezone ?? profileInitial?.timezone ?? "Asia/Singapore",
+    initial?.timezone ??
+      profileInitial?.timezone ??
+      (initialCountryCode === "OTHER" ? browserTimeZone() : "Asia/Singapore"),
   );
   const [volume, setVolume] = useState(initial?.weeklyVolumeKm ?? "");
   // Pre-filled (editing) → default to whatever they typed before, not device.
@@ -262,7 +269,7 @@ export default function OnboardingModal({
         body: JSON.stringify({
           goalType,
           countryCode,
-          postalCode: postalCode.trim(),
+          postalCode: countryCode === "SG" ? postalCode.trim() : "",
           timezone: countryCode === "SG" ? "Asia/Singapore" : timezone,
           ambition,
           priorityDistanceKm: distanceKm,
@@ -355,29 +362,43 @@ export default function OnboardingModal({
             onChange={(e) => {
               const next = e.target.value === "OTHER" ? "OTHER" : "SG";
               setCountryCode(next);
-              if (next === "SG") setTimezone("Asia/Singapore");
+              if (next === "SG") {
+                setTimezone("Asia/Singapore");
+              } else {
+                setPostalCode("");
+                setTimezone((current) =>
+                  current && current !== "Asia/Singapore"
+                    ? current
+                    : browserTimeZone(),
+                );
+              }
             }}
             value={countryCode}
           >
             <option value="SG">Singapore</option>
             <option value="OTHER">Outside Singapore</option>
           </select>
+          {countryCode === "OTHER" ? (
+            <span className="ob-note">
+              Route suggestions are currently available in Singapore only.
+            </span>
+          ) : null}
         </label>
 
-        <label className="ob-q">
-          {countryCode === "SG" ? "Postal code" : "Home area · optional"}
-          <input
-            onChange={(e) => setPostalCode(e.target.value)}
-            placeholder={countryCode === "SG" ? "e.g. 545078" : "City or neighbourhood"}
-            type="text"
-            value={postalCode}
-          />
-          <span className="ob-note">
-            {countryCode === "SG"
-              ? "Used for Singapore weather and nearby route suggestions."
-              : "Route suggestions are currently available in Singapore only."}
-          </span>
-        </label>
+        {countryCode === "SG" ? (
+          <label className="ob-q">
+            Postal code
+            <input
+              onChange={(e) => setPostalCode(e.target.value)}
+              placeholder="e.g. 545078"
+              type="text"
+              value={postalCode}
+            />
+            <span className="ob-note">
+              Used for Singapore weather and nearby route suggestions.
+            </span>
+          </label>
+        ) : null}
 
         {countryCode === "OTHER" ? (
           <label className="ob-q">

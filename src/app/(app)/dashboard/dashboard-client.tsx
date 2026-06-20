@@ -80,6 +80,12 @@ const TIME_ZONES: string[] = (() => {
   return FALLBACK_TIME_ZONES;
 })();
 
+function browserTimeZone() {
+  return (
+    Intl.DateTimeFormat().resolvedOptions().timeZone || "Asia/Singapore"
+  );
+}
+
 export type PlanStatusView = {
   status: PlanStatus;
   updatedAt: string;
@@ -787,8 +793,13 @@ export default function DashboardClient({
                 setProfile((c) => ({
                   ...c,
                   countryCode: e.target.value === "OTHER" ? "OTHER" : "SG",
+                  postalCode: e.target.value === "OTHER" ? "" : c.postalCode,
                   timezone:
-                    e.target.value === "OTHER" ? c.timezone : "Asia/Singapore",
+                    e.target.value === "OTHER"
+                      ? c.timezone && c.timezone !== "Asia/Singapore"
+                        ? c.timezone
+                        : browserTimeZone()
+                      : "Asia/Singapore",
                 }))
               }
               value={profile.countryCode}
@@ -797,17 +808,22 @@ export default function DashboardClient({
               <option value="OTHER">Outside Singapore</option>
             </select>
           </label>
-          <label>
-            {profile.countryCode === "SG" ? "Postal code" : "Home area"}
-            <input
-              onChange={(e) =>
-                setProfile((c) => ({ ...c, postalCode: e.target.value }))
-              }
-              placeholder={profile.countryCode === "SG" ? "" : "Optional"}
-              type="text"
-              value={profile.postalCode}
-            />
-          </label>
+          {profile.countryCode === "SG" ? (
+            <label>
+              Postal code
+              <input
+                onChange={(e) =>
+                  setProfile((c) => ({ ...c, postalCode: e.target.value }))
+                }
+                type="text"
+                value={profile.postalCode}
+              />
+            </label>
+          ) : (
+            <p className="note full">
+              Route suggestions are currently available in Singapore only.
+            </p>
+          )}
           <label>
             Time zone
             <select

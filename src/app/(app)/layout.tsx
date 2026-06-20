@@ -95,7 +95,7 @@ export default async function AppLayout({
       profileInitial={{
         countryCode: profile?.countryCode ?? "SG",
         postalCode: profile?.postalCode ?? "",
-        timezone: profile?.timezone ?? "Asia/Singapore",
+        timezone: profile?.timezone ?? null,
       }}
     >
       {children}

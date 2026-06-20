@@ -175,7 +175,7 @@ export default async function DashboardPage({
     raceDate: training?.raceDate ?? "",
     countryCode: profile?.countryCode ?? "SG",
     postalCode: profile?.postalCode ?? "",
-    timezone: profile?.timezone ?? "Asia/Singapore",
+    timezone: profile?.timezone ?? null,
     readinessHardEffortFrequency: training?.readinessHardEffortFrequency ?? "",
     readinessRecentLongRunKm:
       training?.readinessRecentLongRunKm?.toString() ?? "",

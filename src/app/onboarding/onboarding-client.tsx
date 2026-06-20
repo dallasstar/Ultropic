@@ -25,6 +25,12 @@ const TIME_ZONES = [
   "UTC",
 ];
 
+function browserTimeZone() {
+  return (
+    Intl.DateTimeFormat().resolvedOptions().timeZone || "Asia/Singapore"
+  );
+}
+
 export type OnboardingTraining = {
   goalsDescription: string;
   targetDistance: string;
@@ -70,7 +76,7 @@ export default function OnboardingClient({
   initialEmail: string;
   initialCountryCode: "SG" | "OTHER";
   initialPostalCode: string;
-  initialTimezone: string;
+  initialTimezone: string | null;
   initialTraining: OnboardingTraining;
   linked: boolean;
   justLinked: boolean;
@@ -104,7 +110,10 @@ export default function OnboardingClient({
     initialCountryCode,
   );
   const [postalCode, setPostalCode] = useState(initialPostalCode);
-  const [timezone, setTimezone] = useState(initialTimezone || "Asia/Singapore");
+  const [timezone, setTimezone] = useState(
+    initialTimezone ||
+      (initialCountryCode === "OTHER" ? browserTimeZone() : "Asia/Singapore"),
+  );
   const [training, setTraining] = useState(initialTraining);
   const [isLinked] = useState(linked || justLinked);
   const [deviceModalOpen, setDeviceModalOpen] = useState(false);
@@ -120,7 +129,11 @@ export default function OnboardingClient({
 
   async function saveProfile() {
     if (!name.trim() || (countryCode === "SG" && !postalCode.trim()) || !timezone) {
-      setError("Please add your name and home base.");
+      setError(
+        countryCode === "SG"
+          ? "Please add your name and Singapore postal code."
+          : "Please add your name and time zone.",
+      );
       return;
     }
     setBusy(true);
@@ -133,7 +146,7 @@ export default function OnboardingClient({
           name,
           email: initialEmail,
           countryCode,
-          postalCode,
+          postalCode: countryCode === "SG" ? postalCode : "",
           timezone: countryCode === "SG" ? "Asia/Singapore" : timezone,
         }),
       });
@@ -264,28 +277,40 @@ export default function OnboardingClient({
                 onChange={(e) => {
                   const next = e.target.value === "OTHER" ? "OTHER" : "SG";
                   setCountryCode(next);
-                  if (next === "SG") setTimezone("Asia/Singapore");
+                  if (next === "SG") {
+                    setTimezone("Asia/Singapore");
+                  } else {
+                    setPostalCode("");
+                    setTimezone((current) =>
+                      current && current !== "Asia/Singapore"
+                        ? current
+                        : browserTimeZone(),
+                    );
+                  }
                 }}
                 value={countryCode}
               >
                 <option value="SG">Singapore</option>
                 <option value="OTHER">Outside Singapore</option>
               </select>
+              {countryCode === "OTHER" ? (
+                <span className="hint">
+                  Route suggestions are currently available in Singapore only.
+                </span>
+              ) : null}
             </label>
-            <label>
-              {countryCode === "SG" ? "Home base (postal code)" : "Home area"}
-              <input
-                onChange={(e) => setPostalCode(e.target.value)}
-                placeholder={countryCode === "SG" ? "e.g. 545078" : "Optional"}
-                type="text"
-                value={postalCode}
-              />
-              <span className="hint">
-                {countryCode === "SG"
-                  ? "Used for local weather and nearby routes."
-                  : "Route suggestions are currently available in Singapore only."}
-              </span>
-            </label>
+            {countryCode === "SG" ? (
+              <label>
+                Home base (postal code)
+                <input
+                  onChange={(e) => setPostalCode(e.target.value)}
+                  placeholder="e.g. 545078"
+                  type="text"
+                  value={postalCode}
+                />
+                <span className="hint">Used for local weather and nearby routes.</span>
+              </label>
+            ) : null}
             {countryCode === "OTHER" ? (
               <label>
                 Time zone

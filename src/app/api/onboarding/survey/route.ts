@@ -69,7 +69,7 @@ export async function POST(request: Request) {
     name: beforeProfile?.name ?? session.user.name ?? null,
     email: beforeProfile?.email ?? session.user.email ?? null,
     countryCode,
-    postalCode: countryCode === "SG" ? postalCode : postalCode || null,
+    postalCode: countryCode === "SG" ? postalCode : null,
     timezone,
   });
   if (countryCode === "SG") {

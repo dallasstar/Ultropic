@@ -66,7 +66,7 @@ export async function PUT(request: Request) {
     name,
     email,
     countryCode,
-    postalCode: countryCode === "SG" ? postalCode : postalCode || null,
+    postalCode: countryCode === "SG" ? postalCode : null,
     timezone,
   });
 

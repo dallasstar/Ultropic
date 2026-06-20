@@ -64,7 +64,7 @@ export default async function OnboardingPage({
       initialEmail={profile?.email ?? session.user.email ?? ""}
       initialCountryCode={profile?.countryCode ?? "SG"}
       initialPostalCode={profile?.postalCode ?? ""}
-      initialTimezone={profile?.timezone ?? "Asia/Singapore"}
+      initialTimezone={profile?.timezone ?? null}
       initialTraining={initialTraining}
       linked={Boolean(connection)}
       justLinked={params.success === "linked" || params.success === "linked_limited"}
