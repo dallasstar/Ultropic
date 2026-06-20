@@ -43,6 +43,7 @@ import {
   getEffectiveZone2PaceSPerKm,
 } from "@/lib/training-plans/reconcile";
 import { buildPlanVolumeSanityAudit } from "@/lib/training-plans/volume-sanity";
+import { assessTrainingReadiness } from "@/lib/training-plans/readiness";
 import {
   appendPlanWeeks,
   getOrCreatePlanId,
@@ -1000,6 +1001,7 @@ export async function buildMacroPlan(
     selectedBackbone,
     availability,
   );
+  const readiness = assessTrainingReadiness(training);
   // Make the numbers reliable rather than trusting the model: the LLM authors
   // phases/focus/notes; applyVolumeRamp + applyVertRamp overwrite the numbers.
   const fullWeeks = await generateMacroWeeks({
@@ -1023,6 +1025,7 @@ export async function buildMacroPlan(
     volumeBackbone,
     currentWeeklyKm,
     availabilityStatus: availability.status,
+    readiness,
   });
   const ramped = capMacroLongRunDuration(
     proratePartialStartWeek(phaseApplied.weeks, structuredStart),
@@ -1150,6 +1153,7 @@ export async function extendGeneralPlan(userId: string): Promise<ExtendResult> {
     ),
     currentWeeklyKm: effectiveVolume.value,
     availabilityStatus: null,
+    readiness: assessTrainingReadiness(training),
   });
 
   const planId = await getOrCreatePlanId(userId);

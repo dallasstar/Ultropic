@@ -4,12 +4,14 @@ import type { Methodology } from "@/lib/training-plans/methodology";
 import { capLongRunDurationMin } from "@/lib/training-plans/load-limits";
 import type { PlanWeekInput } from "@/lib/training-plans/macro-store";
 import { effectiveRunDayCount } from "@/lib/training-plans/rest-day-policy";
+import type { TrainingReadinessAssessment } from "@/lib/training-plans/readiness";
 
-export const PHASE_STRATEGY_VERSION = "phase-backbone-v2-race-handoff";
+export const PHASE_STRATEGY_VERSION = "phase-backbone-v3-readiness";
 
 export type TrainingPhaseKey =
   | "base_foundation"
   | "performance_base"
+  | "stress_transition"
   | "speed_economy"
   | "tempo_durability"
   | "steady_endurance"
@@ -44,6 +46,7 @@ export type PhaseStrategyAudit = {
   raceBuildSource?: string | null;
   rollingPhaseKeys?: TrainingPhaseKey[];
   racePhaseKeys?: TrainingPhaseKey[];
+  readiness?: TrainingReadinessAssessment | null;
 };
 
 export type PhaseStrategy = {
@@ -86,6 +89,15 @@ const PHASES: Record<TrainingPhaseKey, PhaseTemplate> = {
     volumeMultiplier: 1,
     longRunMultiplier: 1,
     elevationMultiplier: 0.9,
+  },
+  stress_transition: {
+    key: "stress_transition",
+    title: "Structured stress transition",
+    goal: "Prepare the legs for purposeful harder running before full quality sessions begin.",
+    volumeStance: "easy running while harder work ramps in carefully",
+    volumeMultiplier: 0.98,
+    longRunMultiplier: 0.9,
+    elevationMultiplier: 0.75,
   },
   speed_economy: {
     key: "speed_economy",
@@ -207,7 +219,15 @@ function conciseSummary(
       rollingPrepWeeks != null
         ? ` The first ${rollingPrepWeeks} weeks build fitness with rolling performance blocks.`
         : " Early weeks build fitness with rolling performance blocks.";
-    return `Long-horizon performance build.${prepText}${handoffText}`;
+    const transitionText = ordered.includes("stress_transition")
+      ? " The opening weeks prepare your legs for structured stress before full quality begins."
+      : "";
+    return `Long-horizon performance build.${transitionText}${prepText}${handoffText}`;
+  }
+  if (ordered.includes("stress_transition")) {
+    const later = ordered.filter((k) => k !== "stress_transition");
+    const laterText = later.length > 0 ? `, then ${phaseLabels(later).join(" -> ")}` : "";
+    return `Transition build: prepare for structured stress${laterText}. Easy running comes first; full quality starts after the transition.`;
   }
   if (mode === "performance_periodized") {
     return `Performance build: ${phaseLabels(ordered).join(" -> ")}. Early weeks include faster workouts without piling on extra volume; later endurance weeks add more time-on-feet and race-specific practice.`;
@@ -437,6 +457,22 @@ function longHorizonRollingBlocks(
   return rollingPerformanceBlocks(training, methodology, slots);
 }
 
+function applyReadinessTransition(
+  keys: TrainingPhaseKey[],
+  readiness?: TrainingReadinessAssessment | null,
+): TrainingPhaseKey[] {
+  const transitionWeeks = readiness?.transitionWeeks ?? 0;
+  if (transitionWeeks <= 0) return keys;
+
+  let remaining = transitionWeeks;
+  return keys.map((key) => {
+    if (remaining <= 0) return key;
+    if (key === "recovery" || key === "taper") return key;
+    remaining -= 1;
+    return "stress_transition";
+  });
+}
+
 function conservativeKey(training: TrainingConfiguration, methodology: Methodology, week: PlanWeekInput, idx: number, total: number): TrainingPhaseKey {
   if (isTaperWeek(week)) return "taper";
   if (isRecoveryWeek(week)) return "recovery";
@@ -460,9 +496,10 @@ function assignPhases(params: {
   methodology: Methodology;
   mode: PhaseStrategyMode;
   raceBuildWeeks?: number | null;
+  readiness?: TrainingReadinessAssessment | null;
 }): AppliedPhase[] {
-  const { weeks, training, methodology, mode, raceBuildWeeks } = params;
-  const keys: TrainingPhaseKey[] = [];
+  const { weeks, training, methodology, mode, raceBuildWeeks, readiness } = params;
+  let keys: TrainingPhaseKey[] = [];
   if (mode === "long_horizon_performance" && raceBuildWeeks != null && raceBuildWeeks > 0) {
     const raceStartIndex = Math.max(0, weeks.length - raceBuildWeeks);
     const rollingWeeks = weeks.slice(0, raceStartIndex);
@@ -507,6 +544,8 @@ function assignPhases(params: {
       keys.push(conservativeKey(training, methodology, weeks[i], i, weeks.length));
     }
   }
+
+  keys = applyReadinessTransition(keys, readiness);
 
   const counts = new Map<TrainingPhaseKey, number>();
   for (const key of keys) counts.set(key, (counts.get(key) ?? 0) + 1);
@@ -600,8 +639,9 @@ export function applyPhaseStrategy(params: {
   volumeBackbone?: VolumeBackbone | null;
   currentWeeklyKm: number | null;
   availabilityStatus?: "feasible" | "constrained" | "infeasible" | null;
+  readiness?: TrainingReadinessAssessment | null;
 }): { weeks: PlanWeekInput[]; strategy: PhaseStrategy } {
-  const { weeks, training, methodology, volumeBackbone, currentWeeklyKm, availabilityStatus } = params;
+  const { weeks, training, methodology, volumeBackbone, currentWeeklyKm, availabilityStatus, readiness } = params;
   const raceDecision = canUsePerformanceMode({
     training,
     methodology,
@@ -641,7 +681,14 @@ export function applyPhaseStrategy(params: {
       : raceDecision.ok
         ? raceDecision.reason
         : rollingDecision.reason;
-  const phases = assignPhases({ weeks, training, methodology, mode, raceBuildWeeks });
+  const phases = assignPhases({
+    weeks,
+    training,
+    methodology,
+    mode,
+    raceBuildWeeks,
+    readiness,
+  });
   const shaped = shapeWeeks(weeks, phases, currentWeeklyKm);
   const phaseKeys = phases.map((p) => p.key);
   const raceStartIndex =
@@ -687,6 +734,7 @@ export function applyPhaseStrategy(params: {
           : null,
       rollingPhaseKeys,
       racePhaseKeys,
+      readiness: readiness ?? null,
     },
   };
   return { weeks: shaped, strategy };

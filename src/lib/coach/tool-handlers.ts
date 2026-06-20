@@ -55,6 +55,10 @@ import {
 } from "@/lib/training-plans/race-priority-policy";
 import { regeneratePlanInBackground } from "@/lib/training-plans/regen";
 import { evaluateWeeklyVolumeSanityForUser } from "@/lib/training-plans/volume-sanity";
+import type {
+  ReadinessHardEffortFrequency,
+  ReadinessTrailVertExposure,
+} from "@/lib/training-plans/readiness";
 import { getWorkoutByDate } from "@/lib/training-plans/store";
 import { getPlanRollState } from "@/lib/training-plans/macro-store";
 import {
@@ -71,6 +75,18 @@ const SURFACE_VALUES = new Set<Surface>([
   "pavement",
 ]);
 const AMBITION_VALUES = new Set<Ambition>(["finish", "finish_strong", "personal_best"]);
+const HARD_EFFORT_VALUES = new Set<ReadinessHardEffortFrequency>([
+  "none",
+  "occasional",
+  "weekly",
+  "twice_or_more_weekly",
+]);
+const TRAIL_VERT_VALUES = new Set<ReadinessTrailVertExposure>([
+  "none",
+  "some",
+  "weekly",
+  "regular",
+]);
 const WEEKDAY_VALUES = new Set<WeekdayAbbr>([
   "Mon",
   "Tue",
@@ -86,6 +102,16 @@ function asSurface(v: unknown): Surface | null {
 }
 function asAmbition(v: unknown): Ambition | null {
   return typeof v === "string" && AMBITION_VALUES.has(v as Ambition) ? (v as Ambition) : null;
+}
+function asHardEffortFrequency(v: unknown): ReadinessHardEffortFrequency | null {
+  return typeof v === "string" && HARD_EFFORT_VALUES.has(v as ReadinessHardEffortFrequency)
+    ? (v as ReadinessHardEffortFrequency)
+    : null;
+}
+function asTrailVertExposure(v: unknown): ReadinessTrailVertExposure | null {
+  return typeof v === "string" && TRAIL_VERT_VALUES.has(v as ReadinessTrailVertExposure)
+    ? (v as ReadinessTrailVertExposure)
+    : null;
 }
 function asWeekday(v: unknown): WeekdayAbbr | null {
   return typeof v === "string" && WEEKDAY_VALUES.has(v as WeekdayAbbr)
@@ -441,6 +467,17 @@ async function handleSetupTraining(userId: string, args: unknown): Promise<ToolR
       raceDistanceKm: goalType === "race" ? distanceKm : null,
       raceTargetTimeMinutes: asNumber(a.race_target_time_minutes),
       raceDate,
+      readinessHardEffortFrequency: asHardEffortFrequency(
+        a.readiness_hard_effort_frequency,
+      ),
+      readinessRecentLongRunKm: asNumber(a.readiness_recent_long_run_km),
+      readinessTrailVertExposure: asTrailVertExposure(
+        a.readiness_trail_vert_exposure,
+      ),
+      readinessHasNiggle:
+        typeof a.readiness_has_niggle === "boolean"
+          ? a.readiness_has_niggle
+          : null,
       startChoice:
         a.start === "today" || a.start === "next_monday" ? a.start : "tomorrow",
     };
@@ -782,6 +819,17 @@ async function handleUpdateTraining(userId: string, args: unknown): Promise<Tool
       weeklyVolumeSanityStatus: volumeSanity?.status ?? null,
       weeklyVolumeSanityAudit: volumeSanity?.audit ?? null,
       weeklyDurationMin: duration,
+      readinessHardEffortFrequency: asHardEffortFrequency(
+        a.readiness_hard_effort_frequency,
+      ),
+      readinessRecentLongRunKm: asNumber(a.readiness_recent_long_run_km),
+      readinessTrailVertExposure: asTrailVertExposure(
+        a.readiness_trail_vert_exposure,
+      ),
+      readinessHasNiggle:
+        typeof a.readiness_has_niggle === "boolean"
+          ? a.readiness_has_niggle
+          : null,
     };
     if (Object.values(partial).every((v) => v == null) && startChoice == null) {
       return {
@@ -822,6 +870,15 @@ async function handleUpdateTraining(userId: string, args: unknown): Promise<Tool
         partial.weeklyVolumeKm ?? existing.reportedWeeklyVolumeKm,
       reportedWeeklyDurationMin:
         partial.weeklyDurationMin ?? existing.reportedWeeklyDurationMin,
+      readinessHardEffortFrequency:
+        partial.readinessHardEffortFrequency ??
+        existing.readinessHardEffortFrequency,
+      readinessRecentLongRunKm:
+        partial.readinessRecentLongRunKm ?? existing.readinessRecentLongRunKm,
+      readinessTrailVertExposure:
+        partial.readinessTrailVertExposure ?? existing.readinessTrailVertExposure,
+      readinessHasNiggle:
+        partial.readinessHasNiggle ?? existing.readinessHasNiggle,
     } as TrainingConfiguration;
     const feasibility = evaluateAvailabilityFeasibility(candidate, {
       currentWeeklyKm: candidate.reportedWeeklyVolumeKm,

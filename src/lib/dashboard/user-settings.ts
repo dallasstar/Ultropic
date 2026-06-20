@@ -6,6 +6,10 @@ import type {
   VolumeSanityAudit,
   VolumeSanityStatus,
 } from "@/lib/training-plans/volume-sanity";
+import type {
+  ReadinessHardEffortFrequency,
+  ReadinessTrailVertExposure,
+} from "@/lib/training-plans/readiness";
 
 export type UserProfile = {
   userId: string;
@@ -81,6 +85,10 @@ export type TrainingConfiguration = {
   weeklyVolumeRawKm: number | null;
   weeklyVolumeSanityStatus: VolumeSanityStatus | null;
   weeklyVolumeSanityAudit: VolumeSanityAudit | null;
+  readinessHardEffortFrequency: ReadinessHardEffortFrequency | null;
+  readinessRecentLongRunKm: number | null;
+  readinessTrailVertExposure: ReadinessTrailVertExposure | null;
+  readinessHasNiggle: boolean | null;
   reportedWeeklyDurationMin: number | null;
   reportedWeeklyDurationSource: MetricSource | null;
   reportedWeeklyDurationCapturedAt: Date | null;
@@ -141,6 +149,10 @@ type TrainingConfigurationRow = {
   weekly_volume_raw_km: string | null;
   weekly_volume_sanity_status: VolumeSanityStatus | null;
   weekly_volume_sanity_audit: VolumeSanityAudit | null;
+  readiness_hard_effort_frequency: ReadinessHardEffortFrequency | null;
+  readiness_recent_long_run_km: string | null;
+  readiness_trail_vert_exposure: ReadinessTrailVertExposure | null;
+  readiness_has_niggle: boolean | null;
   reported_weekly_duration_min: number | null;
   reported_weekly_duration_source: MetricSource | null;
   reported_weekly_duration_captured_at: Date | null;
@@ -222,6 +234,10 @@ function mapTrainingConfiguration(
     weeklyVolumeRawKm: numOrNull(row.weekly_volume_raw_km),
     weeklyVolumeSanityStatus: row.weekly_volume_sanity_status,
     weeklyVolumeSanityAudit: row.weekly_volume_sanity_audit,
+    readinessHardEffortFrequency: row.readiness_hard_effort_frequency,
+    readinessRecentLongRunKm: numOrNull(row.readiness_recent_long_run_km),
+    readinessTrailVertExposure: row.readiness_trail_vert_exposure,
+    readinessHasNiggle: row.readiness_has_niggle,
     reportedWeeklyDurationMin: row.reported_weekly_duration_min,
     reportedWeeklyDurationSource: row.reported_weekly_duration_source,
     reportedWeeklyDurationCapturedAt: row.reported_weekly_duration_captured_at,
@@ -829,6 +845,10 @@ export async function getTrainingConfigurationByUserId(userId: string) {
        weekly_volume_raw_km,
        weekly_volume_sanity_status,
        weekly_volume_sanity_audit,
+       readiness_hard_effort_frequency,
+       readiness_recent_long_run_km,
+       readiness_trail_vert_exposure,
+       readiness_has_niggle,
        reported_weekly_duration_min,
        reported_weekly_duration_source,
        reported_weekly_duration_captured_at,
@@ -1087,6 +1107,10 @@ export type OnboardingInputs = {
   weeklyVolumeRawKm: number | null;
   weeklyVolumeSanityStatus: VolumeSanityStatus | null;
   weeklyVolumeSanityAudit: VolumeSanityAudit | null;
+  readinessHardEffortFrequency: ReadinessHardEffortFrequency | null;
+  readinessRecentLongRunKm: number | null;
+  readinessTrailVertExposure: ReadinessTrailVertExposure | null;
+  readinessHasNiggle: boolean | null;
   weeklyVolumeKmCapturedAt: Date | null;
   weeklyVolumeKmSource: MetricSource | null;
   weeklyDurationMin: number | null;
@@ -1115,6 +1139,10 @@ type OnboardingInputsRow = {
   weekly_volume_raw_km: string | null;
   weekly_volume_sanity_status: VolumeSanityStatus | null;
   weekly_volume_sanity_audit: VolumeSanityAudit | null;
+  readiness_hard_effort_frequency: ReadinessHardEffortFrequency | null;
+  readiness_recent_long_run_km: string | null;
+  readiness_trail_vert_exposure: ReadinessTrailVertExposure | null;
+  readiness_has_niggle: boolean | null;
   weekly_volume_km_captured_at: Date | null;
   weekly_volume_km_source: MetricSource | null;
   weekly_duration_min: number | null;
@@ -1144,6 +1172,10 @@ function mapOnboardingInputs(row: OnboardingInputsRow): OnboardingInputs {
     weeklyVolumeRawKm: numOrNull(row.weekly_volume_raw_km),
     weeklyVolumeSanityStatus: row.weekly_volume_sanity_status,
     weeklyVolumeSanityAudit: row.weekly_volume_sanity_audit,
+    readinessHardEffortFrequency: row.readiness_hard_effort_frequency,
+    readinessRecentLongRunKm: numOrNull(row.readiness_recent_long_run_km),
+    readinessTrailVertExposure: row.readiness_trail_vert_exposure,
+    readinessHasNiggle: row.readiness_has_niggle,
     weeklyVolumeKmCapturedAt: row.weekly_volume_km_captured_at,
     weeklyVolumeKmSource: row.weekly_volume_km_source,
     weeklyDurationMin: row.weekly_duration_min,
@@ -1170,6 +1202,8 @@ const ONBOARDING_INPUTS_COLUMNS = `
   preferred_long_run_day,
   weekly_volume_km, weekly_volume_raw_km, weekly_volume_sanity_status,
   weekly_volume_sanity_audit, weekly_volume_km_captured_at, weekly_volume_km_source,
+  readiness_hard_effort_frequency, readiness_recent_long_run_km,
+  readiness_trail_vert_exposure, readiness_has_niggle,
   weekly_duration_min, weekly_duration_captured_at, weekly_duration_source,
   zone2_pace_s_per_km, zone2_pace_captured_at, zone2_pace_source,
   upcoming_race_distance_km, upcoming_race_elevation_gain_m, upcoming_race_surface,
@@ -1195,6 +1229,10 @@ export type OnboardingInputsWrite = {
   weeklyVolumeRawKm?: number | null;
   weeklyVolumeSanityStatus?: VolumeSanityStatus | null;
   weeklyVolumeSanityAudit?: VolumeSanityAudit | null;
+  readinessHardEffortFrequency?: ReadinessHardEffortFrequency | null;
+  readinessRecentLongRunKm?: number | null;
+  readinessTrailVertExposure?: ReadinessTrailVertExposure | null;
+  readinessHasNiggle?: boolean | null;
   weeklyVolumeKmSource: MetricSource | null;
   weeklyDurationMin: number | null;
   weeklyDurationSource: MetricSource | null;
@@ -1222,6 +1260,8 @@ export async function upsertOnboardingInputs(
        preferred_long_run_day,
        weekly_volume_km, weekly_volume_raw_km, weekly_volume_sanity_status,
        weekly_volume_sanity_audit, weekly_volume_km_source, weekly_volume_km_captured_at,
+       readiness_hard_effort_frequency, readiness_recent_long_run_km,
+       readiness_trail_vert_exposure, readiness_has_niggle,
        weekly_duration_min, weekly_duration_source, weekly_duration_captured_at,
        zone2_pace_s_per_km, zone2_pace_source, zone2_pace_captured_at,
        upcoming_race_distance_km, upcoming_race_elevation_gain_m,
@@ -1231,9 +1271,10 @@ export async function upsertOnboardingInputs(
        $1, $2, $3, $4, $5,
        $6,
        $7, $8, $9, $10::jsonb, $11, CASE WHEN $7::numeric IS NULL THEN NULL ELSE NOW() END,
-       $12, $13, CASE WHEN $12::integer IS NULL THEN NULL ELSE NOW() END,
-       $14, $15, CASE WHEN $14::integer IS NULL THEN NULL ELSE NOW() END,
-       $16, $17, $18, $19, $20, NOW()
+       $12, $13, $14, $15,
+       $16, $17, CASE WHEN $16::integer IS NULL THEN NULL ELSE NOW() END,
+       $18, $19, CASE WHEN $18::integer IS NULL THEN NULL ELSE NOW() END,
+       $20, $21, $22, $23, $24, NOW()
      )
      ON CONFLICT (user_id) DO UPDATE SET
        goal_type = EXCLUDED.goal_type,
@@ -1247,6 +1288,10 @@ export async function upsertOnboardingInputs(
        weekly_volume_sanity_audit = EXCLUDED.weekly_volume_sanity_audit,
        weekly_volume_km_source = EXCLUDED.weekly_volume_km_source,
        weekly_volume_km_captured_at = EXCLUDED.weekly_volume_km_captured_at,
+       readiness_hard_effort_frequency = EXCLUDED.readiness_hard_effort_frequency,
+       readiness_recent_long_run_km = EXCLUDED.readiness_recent_long_run_km,
+       readiness_trail_vert_exposure = EXCLUDED.readiness_trail_vert_exposure,
+       readiness_has_niggle = EXCLUDED.readiness_has_niggle,
        weekly_duration_min = EXCLUDED.weekly_duration_min,
        weekly_duration_source = EXCLUDED.weekly_duration_source,
        weekly_duration_captured_at = EXCLUDED.weekly_duration_captured_at,
@@ -1272,6 +1317,10 @@ export async function upsertOnboardingInputs(
       v.weeklyVolumeSanityStatus ?? null,
       v.weeklyVolumeSanityAudit ? JSON.stringify(v.weeklyVolumeSanityAudit) : null,
       v.weeklyVolumeKmSource,
+      v.readinessHardEffortFrequency ?? null,
+      v.readinessRecentLongRunKm ?? null,
+      v.readinessTrailVertExposure ?? null,
+      v.readinessHasNiggle ?? null,
       v.weeklyDurationMin,
       v.weeklyDurationSource,
       v.zone2PaceSPerKm,
@@ -1328,6 +1377,10 @@ export async function setTrainingConfigSurveyFields(
     targetDistanceUnit: "km" | "mi" | null;
     targetRaceTimeMinutes: number | null;
     raceDate: string | null;
+    readinessHardEffortFrequency?: ReadinessHardEffortFrequency | null;
+    readinessRecentLongRunKm?: number | null;
+    readinessTrailVertExposure?: ReadinessTrailVertExposure | null;
+    readinessHasNiggle?: boolean | null;
   },
 ): Promise<void> {
   await pool.query(
@@ -1335,8 +1388,11 @@ export async function setTrainingConfigSurveyFields(
        (user_id, goal_type, priority_race_distance_km, available_days,
         preferred_long_run_day, race_ambition,
         goals_description, target_surface, target_elevation_gain, target_elevation_unit,
-        target_distance, target_distance_unit, target_race_time_minutes, race_date)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
+        target_distance, target_distance_unit, target_race_time_minutes, race_date,
+        readiness_hard_effort_frequency, readiness_recent_long_run_km,
+        readiness_trail_vert_exposure, readiness_has_niggle)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14,
+             $15, $16, $17, $18)
      ON CONFLICT (user_id) DO UPDATE SET
        goal_type = EXCLUDED.goal_type,
        priority_race_distance_km = EXCLUDED.priority_race_distance_km,
@@ -1352,6 +1408,10 @@ export async function setTrainingConfigSurveyFields(
        target_distance_unit = EXCLUDED.target_distance_unit,
        target_race_time_minutes = EXCLUDED.target_race_time_minutes,
        race_date = EXCLUDED.race_date,
+       readiness_hard_effort_frequency = EXCLUDED.readiness_hard_effort_frequency,
+       readiness_recent_long_run_km = EXCLUDED.readiness_recent_long_run_km,
+       readiness_trail_vert_exposure = EXCLUDED.readiness_trail_vert_exposure,
+       readiness_has_niggle = EXCLUDED.readiness_has_niggle,
        updated_at = NOW()`,
     [
       userId,
@@ -1368,6 +1428,10 @@ export async function setTrainingConfigSurveyFields(
       v.targetDistanceUnit,
       v.targetRaceTimeMinutes,
       v.raceDate,
+      v.readinessHardEffortFrequency ?? null,
+      v.readinessRecentLongRunKm ?? null,
+      v.readinessTrailVertExposure ?? null,
+      v.readinessHasNiggle ?? null,
     ],
   );
 }
@@ -1418,6 +1482,10 @@ export async function updateTrainingPreferences(
     weeklyVolumeSanityAudit?: VolumeSanityAudit | null;
     weeklyDurationMin?: number | null;
     preferredLongRunDay?: WeekdayAbbr | null;
+    readinessHardEffortFrequency?: ReadinessHardEffortFrequency | null;
+    readinessRecentLongRunKm?: number | null;
+    readinessTrailVertExposure?: ReadinessTrailVertExposure | null;
+    readinessHasNiggle?: boolean | null;
   },
 ): Promise<boolean> {
   const r = await pool.query(
@@ -1459,6 +1527,10 @@ export async function updateTrainingPreferences(
        reported_weekly_duration_captured_at =
          CASE WHEN $12::integer IS NOT NULL THEN NOW() ELSE reported_weekly_duration_captured_at END,
        preferred_long_run_day = COALESCE($13::text, preferred_long_run_day),
+       readiness_hard_effort_frequency = COALESCE($14::text, readiness_hard_effort_frequency),
+       readiness_recent_long_run_km = COALESCE($15::numeric, readiness_recent_long_run_km),
+       readiness_trail_vert_exposure = COALESCE($16::text, readiness_trail_vert_exposure),
+       readiness_has_niggle = COALESCE($17::boolean, readiness_has_niggle),
        updated_at = NOW()
      WHERE user_id = $1`,
     [
@@ -1475,6 +1547,10 @@ export async function updateTrainingPreferences(
       p.weeklyVolumeSanityAudit ? JSON.stringify(p.weeklyVolumeSanityAudit) : null,
       p.weeklyDurationMin ?? null,
       p.preferredLongRunDay ?? null,
+      p.readinessHardEffortFrequency ?? null,
+      p.readinessRecentLongRunKm ?? null,
+      p.readinessTrailVertExposure ?? null,
+      p.readinessHasNiggle ?? null,
     ],
   );
   if ((r.rowCount ?? 0) === 0) return false;

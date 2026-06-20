@@ -8,6 +8,10 @@ import {
   type Surface,
   type SetupTrainingInput,
 } from "@/lib/training-plans/setup";
+import type {
+  ReadinessHardEffortFrequency,
+  ReadinessTrailVertExposure,
+} from "@/lib/training-plans/readiness";
 
 function num(v: unknown): number | null {
   const n = typeof v === "number" ? v : Number.parseFloat(String(v));
@@ -52,6 +56,17 @@ export async function POST(request: Request) {
     raceDistanceKm: num(body.raceDistanceKm),
     raceTargetTimeMinutes: num(body.raceTargetTimeMinutes),
     raceDate: typeof body.raceDate === "string" ? body.raceDate : null,
+    readinessHardEffortFrequency:
+      typeof body.readinessHardEffortFrequency === "string"
+        ? (body.readinessHardEffortFrequency as ReadinessHardEffortFrequency)
+        : null,
+    readinessRecentLongRunKm: num(body.readinessRecentLongRunKm),
+    readinessTrailVertExposure:
+      typeof body.readinessTrailVertExposure === "string"
+        ? (body.readinessTrailVertExposure as ReadinessTrailVertExposure)
+        : null,
+    readinessHasNiggle:
+      typeof body.readinessHasNiggle === "boolean" ? body.readinessHasNiggle : null,
     startChoice:
       body.start === "today" || body.start === "next_monday" ? body.start : "tomorrow",
   };

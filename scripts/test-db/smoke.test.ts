@@ -231,6 +231,78 @@ test("resolveGoalElevationGainM — trail defaults and user overrides", async ()
   );
 });
 
+test("training readiness inserts a stress transition before hard quality", async () => {
+  const { assessTrainingReadiness } = await import("@/lib/training-plans/readiness");
+  const { applyPhaseStrategy } = await import("@/lib/training-plans/phase-backbone");
+  const { methodologyFromTraining } = await import("@/lib/training-plans/methodology");
+
+  const training = {
+    targetDistance: 50,
+    targetDistanceUnit: "km",
+    targetSurface: "technical_trail",
+    raceAmbition: "personal_best",
+    raceDate: "2027-04-10",
+    goalType: "race",
+    priorityRaceDistanceKm: 50,
+    availableDays: ["Mon", "Tue", "Wed", "Thu", "Sat"],
+    planMode: "structured",
+    readinessHardEffortFrequency: "none",
+    readinessRecentLongRunKm: 20,
+    readinessTrailVertExposure: "none",
+    readinessHasNiggle: false,
+  } as TrainingConfiguration;
+  const weeks = Array.from({ length: 8 }, (_, i) => ({
+    weekNumber: i + 1,
+    startDate: addUTC("2026-07-06", i * 7),
+    phase: "build" as const,
+    targetKm: 80,
+    longRunKm: 28,
+    targetDurationMin: 600,
+    longRunDurationMin: 240,
+    targetElevationGainM: 1800,
+    focus: null,
+    coachNote: null,
+  }));
+  const readiness = assessTrainingReadiness(training);
+  assert.equal(readiness.transitionWeeks, 4);
+
+  const applied = applyPhaseStrategy({
+    weeks,
+    training,
+    methodology: methodologyFromTraining(training),
+    currentWeeklyKm: 80,
+    availabilityStatus: "feasible",
+    readiness,
+  });
+
+  assert.equal(applied.weeks[0].trainingPhaseKey, "stress_transition");
+  assert.equal(applied.weeks[3].trainingPhaseKey, "stress_transition");
+  assert.notEqual(applied.weeks[4].trainingPhaseKey, "stress_transition");
+  assert.match(applied.strategy.summary, /Transition build|opening weeks prepare/i);
+  assert.equal(applied.strategy.audit.readiness?.normalQualityStartsWeek, 5);
+});
+
+test("stress transition week uses only relaxed strides as quality", async () => {
+  const { pickWeekSessions } = await import("@/lib/training-plans/workout-library");
+  const { methodologyFromTraining } = await import("@/lib/training-plans/methodology");
+  const training = {
+    targetDistance: 50,
+    targetDistanceUnit: "km",
+    targetSurface: "technical_trail",
+    raceAmbition: "personal_best",
+    priorityRaceDistanceKm: 50,
+  } as TrainingConfiguration;
+  const picked = pickWeekSessions({
+    methodology: methodologyFromTraining(training),
+    phase: "build",
+    trainingPhaseKey: "stress_transition",
+    availableDays: 5,
+    isInTaper: false,
+    allowMultipleQuality: true,
+  });
+  assert.deepEqual(picked.quality, ["strides"]);
+});
+
 test("getOnboardingInputsByUserId reads the survey capture", async () => {
   const inputs = await getOnboardingInputsByUserId(USER);
   assert.ok(inputs, "expected seeded onboarding inputs");

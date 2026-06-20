@@ -33,6 +33,11 @@ import { regeneratePlanInBackground } from "@/lib/training-plans/regen";
 import {
   evaluateWeeklyVolumeSanityForUser,
 } from "@/lib/training-plans/volume-sanity";
+import {
+  normalizeReadinessForSetup,
+  type ReadinessHardEffortFrequency,
+  type ReadinessTrailVertExposure,
+} from "@/lib/training-plans/readiness";
 
 export type Ambition = "finish" | "finish_strong" | "personal_best";
 export type Surface = "technical_trail" | "runnable_trail" | "pavement";
@@ -40,6 +45,18 @@ export type Surface = "technical_trail" | "runnable_trail" | "pavement";
 const AMBITIONS = new Set<Ambition>(["finish", "finish_strong", "personal_best"]);
 const SURFACES = new Set<Surface>(["technical_trail", "runnable_trail", "pavement"]);
 const DAYS = new Set(["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]);
+const HARD_EFFORT_FREQUENCIES = new Set<ReadinessHardEffortFrequency>([
+  "none",
+  "occasional",
+  "weekly",
+  "twice_or_more_weekly",
+]);
+const TRAIL_VERT_EXPOSURES = new Set<ReadinessTrailVertExposure>([
+  "none",
+  "some",
+  "weekly",
+  "regular",
+]);
 
 // Sane bounds so a fat-fingered entry can't drive an absurd ramp before device
 // data can correct it (reconcile.ts trusts the number at plan-creation time).
@@ -73,6 +90,10 @@ export type SetupTrainingInput = {
   raceDistanceKm?: number | null;
   raceTargetTimeMinutes?: number | null;
   raceDate?: string | null;
+  readinessHardEffortFrequency?: ReadinessHardEffortFrequency | null;
+  readinessRecentLongRunKm?: number | null;
+  readinessTrailVertExposure?: ReadinessTrailVertExposure | null;
+  readinessHasNiggle?: boolean | null;
   // When structured training begins: 'tomorrow' (default, today is free), 'today',
   // or 'next_monday' (a clean first week).
   startChoice?: StartChoice;
@@ -182,6 +203,25 @@ export async function setupTraining(
       ? Math.min(Math.round(input.elevationGainM), ELEV_MAX_M)
       : null;
 
+  const readinessHardEffortFrequency =
+    input.readinessHardEffortFrequency &&
+    HARD_EFFORT_FREQUENCIES.has(input.readinessHardEffortFrequency)
+      ? input.readinessHardEffortFrequency
+      : null;
+  const readinessRecentLongRunKm =
+    typeof input.readinessRecentLongRunKm === "number" &&
+    Number.isFinite(input.readinessRecentLongRunKm) &&
+    input.readinessRecentLongRunKm >= 0
+      ? Math.min(input.readinessRecentLongRunKm, DISTANCE_MAX_KM)
+      : null;
+  const readinessTrailVertExposure =
+    input.readinessTrailVertExposure &&
+    TRAIL_VERT_EXPOSURES.has(input.readinessTrailVertExposure)
+      ? input.readinessTrailVertExposure
+      : null;
+  const readinessHasNiggle =
+    typeof input.readinessHasNiggle === "boolean" ? input.readinessHasNiggle : null;
+
   const goalsDescription = input.goalsDescription?.trim()
     ? input.goalsDescription.trim().slice(0, 1000)
     : null;
@@ -221,6 +261,16 @@ export async function setupTraining(
   // for general keep whatever terrain was given (the vert ramp uses it) or null.
   const resolvedSurface: Surface | null = datedRace ? surface ?? "pavement" : surface;
   const resolvedElevationGainM = elevationGainM;
+  const readiness = normalizeReadinessForSetup({
+    distanceKm: priorityRaceDistanceKm,
+    surface: resolvedSurface,
+    ambition,
+    currentWeeklyKm: weeklyVolumeKm,
+    hardEffortFrequency: readinessHardEffortFrequency,
+    recentLongRunKm: readinessRecentLongRunKm,
+    trailVertExposure: readinessTrailVertExposure,
+    hasNiggle: readinessHasNiggle,
+  });
   const candidateTraining = {
     targetDistance: datedRace ? raceDistanceKm : null,
     targetDistanceUnit: datedRace ? "km" : null,
@@ -234,6 +284,10 @@ export async function setupTraining(
     priorityRaceDistanceKm,
     availableDays,
     preferredLongRunDay,
+    readinessHardEffortFrequency: readiness.hardEffortFrequency,
+    readinessRecentLongRunKm: readiness.recentLongRunKm,
+    readinessTrailVertExposure: readiness.trailVertExposure,
+    readinessHasNiggle: readiness.hasNiggle,
     planMode: "structured",
   } as TrainingConfiguration;
   const feasibility = evaluateAvailabilityFeasibility(candidateTraining, {
@@ -254,6 +308,10 @@ export async function setupTraining(
     weeklyVolumeRawKm: volumeSanity.rawWeeklyVolumeKm,
     weeklyVolumeSanityStatus: volumeSanity.status,
     weeklyVolumeSanityAudit: volumeSanity.audit,
+    readinessHardEffortFrequency: readiness.hardEffortFrequency,
+    readinessRecentLongRunKm: readiness.recentLongRunKm,
+    readinessTrailVertExposure: readiness.trailVertExposure,
+    readinessHasNiggle: readiness.hasNiggle,
     weeklyVolumeKmSource: useDeviceVolume ? "device" : "self_reported",
     weeklyDurationMin,
     weeklyDurationSource: useDeviceDuration
@@ -286,6 +344,10 @@ export async function setupTraining(
     targetDistanceUnit: datedRace ? "km" : null,
     targetRaceTimeMinutes: datedRace ? raceTargetTimeMinutes : null,
     raceDate: datedRace ? raceDate : null,
+    readinessHardEffortFrequency: readiness.hardEffortFrequency,
+    readinessRecentLongRunKm: readiness.recentLongRunKm,
+    readinessTrailVertExposure: readiness.trailVertExposure,
+    readinessHasNiggle: readiness.hasNiggle,
   });
   await setTrainingVolumeSanityAudit(userId, {
     rawWeeklyVolumeKm: volumeSanity.rawWeeklyVolumeKm,

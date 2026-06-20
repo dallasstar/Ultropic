@@ -9,6 +9,8 @@ const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 type Ambition = "finish" | "finish_strong" | "personal_best";
 type Surface = "" | "technical_trail" | "runnable_trail" | "pavement";
 type StartChoice = "tomorrow" | "today" | "next_monday";
+type HardEffortFrequency = "" | "none" | "occasional" | "weekly" | "twice_or_more_weekly";
+type TrailVertExposure = "" | "none" | "some" | "weekly" | "regular";
 type VolumeWarning = {
   userMessage?: string | null;
   rawWeeklyVolumeKm?: number | null;
@@ -39,6 +41,10 @@ export type OnboardingInitial = {
   raceDistance: string;
   raceTime: string;
   raceDate: string;
+  readinessHardEffortFrequency?: HardEffortFrequency | null;
+  readinessRecentLongRunKm?: string | null;
+  readinessTrailVertExposure?: TrailVertExposure | null;
+  readinessHasNiggle?: boolean | null;
   start?: StartChoice;
 };
 
@@ -104,6 +110,21 @@ export default function OnboardingModal({
   const [elev, setElev] = useState(initial?.elev ?? "");
   const [raceTime, setRaceTime] = useState(initial?.raceTime ?? "");
   const [raceDate, setRaceDate] = useState(initial?.raceDate ?? "");
+  const [hardEffortFrequency, setHardEffortFrequency] =
+    useState<HardEffortFrequency>(initial?.readinessHardEffortFrequency ?? "");
+  const [recentLongRunKm, setRecentLongRunKm] = useState(
+    initial?.readinessRecentLongRunKm ?? "",
+  );
+  const [trailVertExposure, setTrailVertExposure] = useState<TrailVertExposure>(
+    initial?.readinessTrailVertExposure ?? "",
+  );
+  const [readinessNiggle, setReadinessNiggle] = useState(
+    initial?.readinessHasNiggle == null
+      ? ""
+      : initial.readinessHasNiggle
+        ? "yes"
+        : "no",
+  );
   const [start, setStart] = useState<StartChoice>(initial?.start ?? "tomorrow");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -118,6 +139,13 @@ export default function OnboardingModal({
     surface === "technical_trail" ||
     surface === "runnable_trail" ||
     distanceKm >= 50;
+  const currentWeeklyKm =
+    !useDeviceVolume && volume.trim() !== "" ? Number(volume) : null;
+  const readinessRequired =
+    ambition === "personal_best" ||
+    timeFirstCandidate ||
+    distanceKm >= 42 ||
+    (currentWeeklyKm != null && currentWeeklyKm >= 60);
 
   function toggleDay(d: string) {
     setDays((prev) => (prev.includes(d) ? prev.filter((x) => x !== d) : [...prev, d]));
@@ -144,6 +172,27 @@ export default function OnboardingModal({
     if (!(distanceKm > 0) || distanceKm > 500) {
       setError("Enter a valid distance in km.");
       return;
+    }
+    if (readinessRequired) {
+      if (!hardEffortFrequency) {
+        setError("Tell us how often you've done purposeful harder running recently.");
+        return;
+      }
+      if (
+        recentLongRunKm.trim() === "" ||
+        !(Number(recentLongRunKm) >= 0)
+      ) {
+        setError("Enter your longest run from the past 6 weeks.");
+        return;
+      }
+      if (timeFirstCandidate && !trailVertExposure) {
+        setError("Tell us how much trail or climbing you've done recently.");
+        return;
+      }
+      if (!readinessNiggle) {
+        setError("Tell us whether you're carrying any niggle, pain, or unusual fatigue.");
+        return;
+      }
     }
     setBusy(true);
     try {
@@ -181,6 +230,18 @@ export default function OnboardingModal({
                 raceDate,
               }
             : {}),
+          readinessHardEffortFrequency:
+            readinessRequired ? hardEffortFrequency || null : null,
+          readinessRecentLongRunKm:
+            readinessRequired && recentLongRunKm.trim() !== ""
+              ? Number(recentLongRunKm)
+              : null,
+          readinessTrailVertExposure:
+            readinessRequired ? trailVertExposure || null : null,
+          readinessHasNiggle:
+            !readinessRequired || readinessNiggle === ""
+              ? null
+              : readinessNiggle === "yes",
         }),
       });
       if (!res.ok) {
@@ -491,6 +552,69 @@ export default function OnboardingModal({
             <option value="personal_best">Personal best</option>
           </select>
         </label>
+
+        {readinessRequired ? (
+          <>
+            <label className="ob-q">
+              Purposeful harder running in the past 6 weeks
+              <select
+                onChange={(e) =>
+                  setHardEffortFrequency(e.target.value as HardEffortFrequency)
+                }
+                value={hardEffortFrequency}
+              >
+                <option value="">Select one</option>
+                <option value="none">None, mostly easy running</option>
+                <option value="occasional">Occasional harder efforts</option>
+                <option value="weekly">About once per week</option>
+                <option value="twice_or_more_weekly">Twice or more per week</option>
+              </select>
+            </label>
+
+            <label className="ob-q">
+              Longest run in the past 6 weeks
+              <span className="ob-inline">
+                <input
+                  inputMode="decimal"
+                  onChange={(e) => setRecentLongRunKm(e.target.value)}
+                  placeholder="e.g. 24"
+                  value={recentLongRunKm}
+                />
+                <span className="ob-unit">km</span>
+              </span>
+            </label>
+
+            {timeFirstCandidate ? (
+              <label className="ob-q">
+                Trail, climbing, or descending in the past 6 weeks
+                <select
+                  onChange={(e) =>
+                    setTrailVertExposure(e.target.value as TrailVertExposure)
+                  }
+                  value={trailVertExposure}
+                >
+                  <option value="">Select one</option>
+                  <option value="none">None</option>
+                  <option value="some">Some, but not weekly</option>
+                  <option value="weekly">About weekly</option>
+                  <option value="regular">Regular and race-like</option>
+                </select>
+              </label>
+            ) : null}
+
+            <label className="ob-q">
+              Any current niggle, pain, or unusual fatigue?
+              <select
+                onChange={(e) => setReadinessNiggle(e.target.value)}
+                value={readinessNiggle}
+              >
+                <option value="">Select one</option>
+                <option value="no">No</option>
+                <option value="yes">Yes</option>
+              </select>
+            </label>
+          </>
+        ) : null}
 
         <label className="ob-q">
           Anything else we should know? · optional

@@ -172,6 +172,11 @@ export default async function DashboardPage({
     raceDistance: training?.targetDistance?.toString() ?? "",
     raceTime: formatRaceTime(training?.targetRaceTimeMinutes),
     raceDate: training?.raceDate ?? "",
+    readinessHardEffortFrequency: training?.readinessHardEffortFrequency ?? "",
+    readinessRecentLongRunKm:
+      training?.readinessRecentLongRunKm?.toString() ?? "",
+    readinessTrailVertExposure: training?.readinessTrailVertExposure ?? "",
+    readinessHasNiggle: training?.readinessHasNiggle,
     start: startChoiceForPlan(
       todayInTimeZone(profile?.timezone),
       plan?.plan.structuredStartDate,

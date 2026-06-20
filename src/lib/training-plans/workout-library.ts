@@ -151,6 +151,8 @@ export function pickWeekSessions(params: {
       surfaceMode === "road"
         ? ["vo2max", "strides"]
         : ["hillReps", "vo2max", "strides"];
+  } else if (trainingPhaseKey === "stress_transition") {
+    quality = ["strides"];
   } else if (trainingPhaseKey === "tempo_durability") {
     quality =
       surfaceMode === "road"

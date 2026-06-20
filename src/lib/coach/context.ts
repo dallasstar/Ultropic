@@ -273,6 +273,12 @@ export async function buildCoachContext(userId: string): Promise<string> {
     plan?.plan.phaseStrategyVersion ||
     current
   ) {
+    const readinessAudit =
+      plan?.plan.phaseStrategyAudit &&
+      typeof plan.plan.phaseStrategyAudit.readiness === "object" &&
+      plan.plan.phaseStrategyAudit.readiness !== null
+        ? (plan.plan.phaseStrategyAudit.readiness as Record<string, unknown>)
+        : null;
     const parts = [
       plan?.plan.methodologyKey ? `methodology ${plan.plan.methodologyKey}` : null,
       plan?.plan.bookScheduleKey ? `book schedule ${plan.plan.bookScheduleKey}` : null,
@@ -298,6 +304,15 @@ export async function buildCoachContext(userId: string): Promise<string> {
         : null,
       current?.trainingPhaseKey ? `current phase key ${current.trainingPhaseKey}` : null,
       current?.trainingPhaseGoal ? `phase goal ${current.trainingPhaseGoal}` : null,
+      typeof readinessAudit?.transitionWeeks === "number"
+        ? `readiness transition ${readinessAudit.transitionWeeks} weeks`
+        : null,
+      typeof readinessAudit?.qualityReadiness === "string"
+        ? `quality readiness ${readinessAudit.qualityReadiness}`
+        : null,
+      typeof readinessAudit?.normalQualityStartsWeek === "number"
+        ? `normal quality starts week ${readinessAudit.normalQualityStartsWeek}`
+        : null,
       plan?.plan.availabilityStatus
         ? `availability ${plan.plan.availabilityStatus}`
         : null,
