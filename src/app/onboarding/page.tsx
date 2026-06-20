@@ -62,7 +62,9 @@ export default async function OnboardingPage({
     <OnboardingClient
       initialName={profile?.name ?? session.user.name ?? ""}
       initialEmail={profile?.email ?? session.user.email ?? ""}
+      initialCountryCode={profile?.countryCode ?? "SG"}
       initialPostalCode={profile?.postalCode ?? ""}
+      initialTimezone={profile?.timezone ?? "Asia/Singapore"}
       initialTraining={initialTraining}
       linked={Boolean(connection)}
       justLinked={params.success === "linked" || params.success === "linked_limited"}

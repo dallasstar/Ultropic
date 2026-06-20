@@ -157,9 +157,11 @@ export async function buildCoachContext(userId: string): Promise<string> {
 
   const lines: string[] = [];
 
-  lines.push(
-    `Athlete: ${profile?.name ?? "the runner"} (based in Singapore / Southeast Asia).`,
-  );
+  const athleteRegion =
+    profile?.countryCode === "OTHER"
+      ? `outside Singapore; timezone ${profile.timezone ?? "unknown"}`
+      : "based in Singapore / Southeast Asia";
+  lines.push(`Athlete: ${profile?.name ?? "the runner"} (${athleteRegion}).`);
 
   if (config?.raceDate) {
     const parts = [`race date ${config.raceDate}`];

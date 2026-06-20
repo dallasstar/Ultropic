@@ -29,6 +29,9 @@ export async function routesForWorkout(
     getUserProfileByUserId(userId),
     getTrainingConfigurationByUserId(userId),
   ]);
+  if (profile?.countryCode !== "SG") {
+    return [];
+  }
   return recommendRoutes(
     {
       type: workout.workoutType,

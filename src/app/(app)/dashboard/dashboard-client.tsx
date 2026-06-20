@@ -38,6 +38,7 @@ type IntervalsStatus =
 export type ProfileForm = {
   name: string;
   email: string;
+  countryCode: "SG" | "OTHER";
   postalCode: string;
   timezone: string;
 };
@@ -780,11 +781,29 @@ export default function DashboardClient({
             />
           </label>
           <label>
-            Postal code
+            Country / region
+            <select
+              onChange={(e) =>
+                setProfile((c) => ({
+                  ...c,
+                  countryCode: e.target.value === "OTHER" ? "OTHER" : "SG",
+                  timezone:
+                    e.target.value === "OTHER" ? c.timezone : "Asia/Singapore",
+                }))
+              }
+              value={profile.countryCode}
+            >
+              <option value="SG">Singapore</option>
+              <option value="OTHER">Outside Singapore</option>
+            </select>
+          </label>
+          <label>
+            {profile.countryCode === "SG" ? "Postal code" : "Home area"}
             <input
               onChange={(e) =>
                 setProfile((c) => ({ ...c, postalCode: e.target.value }))
               }
+              placeholder={profile.countryCode === "SG" ? "" : "Optional"}
               type="text"
               value={profile.postalCode}
             />

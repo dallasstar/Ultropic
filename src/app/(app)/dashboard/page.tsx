@@ -140,6 +140,7 @@ export default async function DashboardPage({
   const initialProfile: ProfileForm = {
     name: profile?.name ?? session.user.name ?? "",
     email: profile?.email ?? session.user.email ?? "",
+    countryCode: profile?.countryCode ?? "SG",
     postalCode: profile?.postalCode ?? "",
     timezone: profile?.timezone ?? "Asia/Singapore",
   };
@@ -172,6 +173,9 @@ export default async function DashboardPage({
     raceDistance: training?.targetDistance?.toString() ?? "",
     raceTime: formatRaceTime(training?.targetRaceTimeMinutes),
     raceDate: training?.raceDate ?? "",
+    countryCode: profile?.countryCode ?? "SG",
+    postalCode: profile?.postalCode ?? "",
+    timezone: profile?.timezone ?? "Asia/Singapore",
     readinessHardEffortFrequency: training?.readinessHardEffortFrequency ?? "",
     readinessRecentLongRunKm:
       training?.readinessRecentLongRunKm?.toString() ?? "",

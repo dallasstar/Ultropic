@@ -6,7 +6,41 @@ import { useState } from "react";
 import { PRIORITY_DISTANCE_OPTIONS as DISTANCES } from "@/lib/training-plans/distances";
 
 const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+const FALLBACK_TIME_ZONES = [
+  "Asia/Singapore",
+  "Asia/Kuala_Lumpur",
+  "Asia/Jakarta",
+  "Asia/Bangkok",
+  "Asia/Manila",
+  "Asia/Ho_Chi_Minh",
+  "Asia/Hong_Kong",
+  "Asia/Tokyo",
+  "Asia/Seoul",
+  "Asia/Kolkata",
+  "Asia/Dubai",
+  "Australia/Perth",
+  "Australia/Sydney",
+  "Europe/London",
+  "America/New_York",
+  "America/Los_Angeles",
+  "UTC",
+];
+
+const TIME_ZONES: string[] = (() => {
+  const supported = (
+    Intl as unknown as { supportedValuesOf?: (key: string) => string[] }
+  ).supportedValuesOf;
+  try {
+    const all = supported?.("timeZone");
+    if (Array.isArray(all) && all.length > 0) return all;
+  } catch {
+    // Older browser — fall back to the curated list.
+  }
+  return FALLBACK_TIME_ZONES;
+})();
+
 type Ambition = "finish" | "finish_strong" | "personal_best";
+type CountryCode = "SG" | "OTHER";
 type Surface = "" | "technical_trail" | "runnable_trail" | "pavement";
 type StartChoice = "tomorrow" | "today" | "next_monday";
 type HardEffortFrequency = "" | "none" | "occasional" | "weekly" | "twice_or_more_weekly";
@@ -45,6 +79,9 @@ export type OnboardingInitial = {
   readinessRecentLongRunKm?: string | null;
   readinessTrailVertExposure?: TrailVertExposure | null;
   readinessHasNiggle?: boolean | null;
+  countryCode?: CountryCode | null;
+  postalCode?: string | null;
+  timezone?: string | null;
   start?: StartChoice;
 };
 
@@ -66,6 +103,7 @@ export default function OnboardingModal({
   onPlanQueued,
   intervalsConnected,
   initial,
+  profileInitial,
   title = "Build your plan",
 }: {
   open: boolean;
@@ -73,9 +111,23 @@ export default function OnboardingModal({
   onPlanQueued?: (start: StartChoice) => void;
   intervalsConnected: boolean;
   initial?: OnboardingInitial;
+  profileInitial?: {
+    countryCode?: CountryCode | null;
+    postalCode?: string | null;
+    timezone?: string | null;
+  };
   title?: string;
 }) {
   const router = useRouter();
+  const [countryCode, setCountryCode] = useState<CountryCode>(
+    initial?.countryCode ?? profileInitial?.countryCode ?? "SG",
+  );
+  const [postalCode, setPostalCode] = useState(
+    initial?.postalCode ?? profileInitial?.postalCode ?? "",
+  );
+  const [timezone, setTimezone] = useState(
+    initial?.timezone ?? profileInitial?.timezone ?? "Asia/Singapore",
+  );
   const [volume, setVolume] = useState(initial?.weeklyVolumeKm ?? "");
   // Pre-filled (editing) → default to whatever they typed before, not device.
   const [useDeviceVolume, setUseDeviceVolume] = useState(
@@ -157,6 +209,14 @@ export default function OnboardingModal({
       setError("Enter your weekly distance.");
       return;
     }
+    if (countryCode === "SG" && !postalCode.trim()) {
+      setError("Enter your Singapore postal code.");
+      return;
+    }
+    if (countryCode !== "SG" && !timezone) {
+      setError("Select your time zone.");
+      return;
+    }
     if (
       !useDeviceDuration &&
       durationHours.trim() !== "" &&
@@ -201,6 +261,9 @@ export default function OnboardingModal({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           goalType,
+          countryCode,
+          postalCode: postalCode.trim(),
+          timezone: countryCode === "SG" ? "Asia/Singapore" : timezone,
           ambition,
           priorityDistanceKm: distanceKm,
           availableDays: days,
@@ -285,6 +348,52 @@ export default function OnboardingModal({
           </button>
         </div>
         <p className="ob-modal-sub">Survey · plan · connect device</p>
+
+        <label className="ob-q">
+          Country / region
+          <select
+            onChange={(e) => {
+              const next = e.target.value === "OTHER" ? "OTHER" : "SG";
+              setCountryCode(next);
+              if (next === "SG") setTimezone("Asia/Singapore");
+            }}
+            value={countryCode}
+          >
+            <option value="SG">Singapore</option>
+            <option value="OTHER">Outside Singapore</option>
+          </select>
+        </label>
+
+        <label className="ob-q">
+          {countryCode === "SG" ? "Postal code" : "Home area · optional"}
+          <input
+            onChange={(e) => setPostalCode(e.target.value)}
+            placeholder={countryCode === "SG" ? "e.g. 545078" : "City or neighbourhood"}
+            type="text"
+            value={postalCode}
+          />
+          <span className="ob-note">
+            {countryCode === "SG"
+              ? "Used for Singapore weather and nearby route suggestions."
+              : "Route suggestions are currently available in Singapore only."}
+          </span>
+        </label>
+
+        {countryCode === "OTHER" ? (
+          <label className="ob-q">
+            Time zone
+            <select onChange={(e) => setTimezone(e.target.value)} value={timezone}>
+              {(TIME_ZONES.includes(timezone)
+                ? TIME_ZONES
+                : [timezone, ...TIME_ZONES]
+              ).map((tz) => (
+                <option key={tz} value={tz}>
+                  {tz.replace(/_/g, " ")}
+                </option>
+              ))}
+            </select>
+          </label>
+        ) : null}
 
         <div className="ob-q">
           Recent running volume

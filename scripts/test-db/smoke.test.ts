@@ -12,7 +12,10 @@ import {
   writeDeletionTombstone,
 } from "@/lib/billing/deletion-tombstone";
 import { entitlementFromRow } from "@/lib/billing/entitlement";
-import { getOnboardingInputsByUserId } from "@/lib/dashboard/user-settings";
+import {
+  getOnboardingInputsByUserId,
+  getUserProfileByUserId,
+} from "@/lib/dashboard/user-settings";
 import { buildCoachContext } from "@/lib/coach/context";
 import { getProgressView } from "@/lib/progress/views";
 import {
@@ -108,6 +111,11 @@ test("buildCoachContext", async () => {
   await buildCoachContext(USER);
 });
 
+test("seeded user profile defaults to Singapore", async () => {
+  const profile = await getUserProfileByUserId(USER);
+  assert.equal(profile?.countryCode, "SG");
+});
+
 test("buildCoachContext surfaces the private book coaching contract", async () => {
   const { pool } = await import("@/lib/db");
   const uid = "coach-book-context";
@@ -161,6 +169,28 @@ test("buildCoachContext surfaces the private book coaching contract", async () =
   await pool.query(`DELETE FROM "user" WHERE id = $1`, [uid]);
 });
 
+test("buildCoachContext uses non-Singapore region copy when selected", async () => {
+  const { pool } = await import("@/lib/db");
+  const uid = "coach-non-sg-context";
+  await pool.query(`DELETE FROM "user" WHERE id = $1`, [uid]);
+  await pool.query(
+    `INSERT INTO "user" (id, name, email, "emailVerified", "createdAt", "updatedAt")
+     VALUES ($1, 'Outside Runner', $2, true, NOW(), NOW())`,
+    [uid, `${uid}@example.com`],
+  );
+  await pool.query(
+    `INSERT INTO user_profiles (user_id, name, email, country_code, timezone)
+     VALUES ($1, 'Outside Runner', $2, 'OTHER', 'Europe/London')`,
+    [uid, `${uid}@example.com`],
+  );
+
+  const ctx = await buildCoachContext(uid);
+  assert.match(ctx, /outside Singapore; timezone Europe\/London/);
+  assert.doesNotMatch(ctx, /based in Singapore \/ Southeast Asia/);
+
+  await pool.query(`DELETE FROM "user" WHERE id = $1`, [uid]);
+});
+
 test("routesForWorkout", async () => {
   await routesForWorkout(USER, {
     workoutType: "long",
@@ -171,6 +201,40 @@ test("routesForWorkout", async () => {
     structure: [],
     date: null,
   });
+});
+
+test("routesForWorkout returns no suggestions outside Singapore", async () => {
+  const { pool } = await import("@/lib/db");
+  const uid = "routes-non-sg";
+  await pool.query(`DELETE FROM "user" WHERE id = $1`, [uid]);
+  await pool.query(
+    `INSERT INTO "user" (id, name, email, "emailVerified", "createdAt", "updatedAt")
+     VALUES ($1, 'Routes Non SG', $2, true, NOW(), NOW())`,
+    [uid, `${uid}@example.com`],
+  );
+  await pool.query(
+    `INSERT INTO user_profiles (user_id, name, email, country_code, timezone)
+     VALUES ($1, 'Routes Non SG', $2, 'OTHER', 'Europe/London')`,
+    [uid, `${uid}@example.com`],
+  );
+  await pool.query(
+    `INSERT INTO training_configurations (user_id, target_surface)
+     VALUES ($1, 'technical_trail')`,
+    [uid],
+  );
+
+  const routes = await routesForWorkout(uid, {
+    workoutType: "long",
+    description: "22 km long run with climbing",
+    plannedDistanceKm: 22,
+    plannedDurationMin: 150,
+    targetElevationGainM: 600,
+    structure: [],
+    date: null,
+  });
+
+  assert.equal(routes.length, 0);
+  await pool.query(`DELETE FROM "user" WHERE id = $1`, [uid]);
 });
 
 test("recommendRoutes — trail fallback prefers rolling trail over flat road", async () => {

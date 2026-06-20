@@ -15,6 +15,7 @@ export type UserProfile = {
   userId: string;
   name: string | null;
   email: string | null;
+  countryCode: CountryCode;
   postalCode: string | null;
   // Geocoded from the postal code via OneMap at save time (migration 021).
   // NULL when geocoding hasn't run or failed; consumers must degrade.
@@ -26,6 +27,7 @@ export type UserProfile = {
   updatedAt: Date;
 };
 
+export type CountryCode = "SG" | "OTHER";
 export type MetricSource = "self_reported" | "device";
 export type GoalType = "general" | "race";
 export type RacePriority = "A" | "B" | "C";
@@ -118,6 +120,7 @@ type UserProfileRow = {
   user_id: string;
   name: string | null;
   email: string | null;
+  country_code: CountryCode | null;
   postal_code: string | null;
   latitude: string | null;
   longitude: string | null;
@@ -192,6 +195,7 @@ function mapUserProfile(row: UserProfileRow): UserProfile {
     userId: row.user_id,
     name: row.name,
     email: row.email,
+    countryCode: row.country_code === "OTHER" ? "OTHER" : "SG",
     postalCode: row.postal_code,
     latitude: numOrNull(row.latitude),
     longitude: numOrNull(row.longitude),
@@ -708,7 +712,7 @@ export async function clearSurveyRace(userId: string): Promise<void> {
 
 export async function getUserProfileByUserId(userId: string) {
   const result = await pool.query<UserProfileRow>(
-    `SELECT user_id, name, email, postal_code, latitude, longitude, timezone,
+    `SELECT user_id, name, email, country_code, postal_code, latitude, longitude, timezone,
             onboarding_completed, created_at, updated_at
      FROM user_profiles
      WHERE user_id = $1`,
@@ -727,25 +731,43 @@ export async function upsertUserProfile(
   values: {
     name: string | null;
     email: string | null;
+    countryCode?: CountryCode | null;
     postalCode: string | null;
     timezone?: string | null;
   },
 ) {
   const result = await pool.query<UserProfileRow>(
-    `INSERT INTO user_profiles (user_id, name, email, postal_code, timezone)
-     VALUES ($1, $2, $3, $4, COALESCE($5, 'Asia/Singapore'))
+    `INSERT INTO user_profiles (user_id, name, email, country_code, postal_code, timezone)
+     VALUES ($1, $2, $3, COALESCE($4, 'SG'), $5, COALESCE($6, 'Asia/Singapore'))
      ON CONFLICT (user_id) DO UPDATE SET
        name = EXCLUDED.name,
        email = EXCLUDED.email,
+       country_code = EXCLUDED.country_code,
        postal_code = EXCLUDED.postal_code,
-       timezone = COALESCE($5, user_profiles.timezone),
+       timezone = COALESCE($6, user_profiles.timezone),
        updated_at = NOW()
-     RETURNING user_id, name, email, postal_code, latitude, longitude, timezone,
+     RETURNING user_id, name, email, country_code, postal_code, latitude, longitude, timezone,
                onboarding_completed, created_at, updated_at`,
-    [userId, values.name, values.email, values.postalCode, values.timezone ?? null],
+    [
+      userId,
+      values.name,
+      values.email,
+      values.countryCode ?? "SG",
+      values.postalCode,
+      values.timezone ?? null,
+    ],
   );
 
   return mapUserProfile(result.rows[0]);
+}
+
+export async function clearUserCoordinates(userId: string) {
+  await pool.query(
+    `UPDATE user_profiles
+     SET latitude = NULL, longitude = NULL, updated_at = NOW()
+     WHERE user_id = $1`,
+    [userId],
+  );
 }
 
 /**
@@ -1040,10 +1062,14 @@ async function syncAnchorRaceFromTrainingConfiguration(
 export function isUserProfileComplete(profile: {
   name: string | null;
   email: string | null;
+  countryCode?: CountryCode | null;
   postalCode: string | null;
 }) {
+  const countryCode = profile.countryCode === "OTHER" ? "OTHER" : "SG";
   return Boolean(
-    profile.name?.trim() && profile.email?.trim() && profile.postalCode?.trim(),
+    profile.name?.trim() &&
+      profile.email?.trim() &&
+      (countryCode === "OTHER" || profile.postalCode?.trim()),
   );
 }
 

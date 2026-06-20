@@ -5,6 +5,26 @@ import { useState } from "react";
 
 import DeviceConnectModal from "@/app/(app)/device-connect-modal";
 
+const TIME_ZONES = [
+  "Asia/Singapore",
+  "Asia/Kuala_Lumpur",
+  "Asia/Jakarta",
+  "Asia/Bangkok",
+  "Asia/Manila",
+  "Asia/Ho_Chi_Minh",
+  "Asia/Hong_Kong",
+  "Asia/Tokyo",
+  "Asia/Seoul",
+  "Asia/Kolkata",
+  "Asia/Dubai",
+  "Australia/Perth",
+  "Australia/Sydney",
+  "Europe/London",
+  "America/New_York",
+  "America/Los_Angeles",
+  "UTC",
+];
+
 export type OnboardingTraining = {
   goalsDescription: string;
   targetDistance: string;
@@ -39,21 +59,28 @@ const STEP_TITLES = ["Welcome", "About you", "Your race", "Connect", "Build plan
 export default function OnboardingClient({
   initialName,
   initialEmail,
+  initialCountryCode,
   initialPostalCode,
+  initialTimezone,
   initialTraining,
   linked,
   justLinked,
 }: {
   initialName: string;
   initialEmail: string;
+  initialCountryCode: "SG" | "OTHER";
   initialPostalCode: string;
+  initialTimezone: string;
   initialTraining: OnboardingTraining;
   linked: boolean;
   justLinked: boolean;
 }) {
   const router = useRouter();
 
-  const hasProfile = Boolean(initialName.trim() && initialPostalCode.trim());
+  const hasProfile = Boolean(
+    initialName.trim() &&
+      (initialCountryCode === "OTHER" || initialPostalCode.trim()),
+  );
   const hasTraining = Boolean(
     initialTraining.raceDate &&
       initialTraining.targetDistance &&
@@ -73,7 +100,11 @@ export default function OnboardingClient({
 
   const [step, setStep] = useState(firstStep);
   const [name, setName] = useState(initialName);
+  const [countryCode, setCountryCode] = useState<"SG" | "OTHER">(
+    initialCountryCode,
+  );
   const [postalCode, setPostalCode] = useState(initialPostalCode);
+  const [timezone, setTimezone] = useState(initialTimezone || "Asia/Singapore");
   const [training, setTraining] = useState(initialTraining);
   const [isLinked] = useState(linked || justLinked);
   const [deviceModalOpen, setDeviceModalOpen] = useState(false);
@@ -88,7 +119,7 @@ export default function OnboardingClient({
   }
 
   async function saveProfile() {
-    if (!name.trim() || !postalCode.trim()) {
+    if (!name.trim() || (countryCode === "SG" && !postalCode.trim()) || !timezone) {
       setError("Please add your name and home base.");
       return;
     }
@@ -98,7 +129,13 @@ export default function OnboardingClient({
       const res = await fetch("/api/dashboard/profile", {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name, email: initialEmail, postalCode }),
+        body: JSON.stringify({
+          name,
+          email: initialEmail,
+          countryCode,
+          postalCode,
+          timezone: countryCode === "SG" ? "Asia/Singapore" : timezone,
+        }),
       });
       if (!res.ok) throw new Error("Could not save your details.");
       setStep(2);
@@ -222,17 +259,51 @@ export default function OnboardingClient({
               />
             </label>
             <label>
-              Home base (postal code)
+              Country / region
+              <select
+                onChange={(e) => {
+                  const next = e.target.value === "OTHER" ? "OTHER" : "SG";
+                  setCountryCode(next);
+                  if (next === "SG") setTimezone("Asia/Singapore");
+                }}
+                value={countryCode}
+              >
+                <option value="SG">Singapore</option>
+                <option value="OTHER">Outside Singapore</option>
+              </select>
+            </label>
+            <label>
+              {countryCode === "SG" ? "Home base (postal code)" : "Home area"}
               <input
                 onChange={(e) => setPostalCode(e.target.value)}
-                placeholder="e.g. 545078"
+                placeholder={countryCode === "SG" ? "e.g. 545078" : "Optional"}
                 type="text"
                 value={postalCode}
               />
               <span className="hint">
-                Used for local weather and, later, nearby routes.
+                {countryCode === "SG"
+                  ? "Used for local weather and nearby routes."
+                  : "Route suggestions are currently available in Singapore only."}
               </span>
             </label>
+            {countryCode === "OTHER" ? (
+              <label>
+                Time zone
+                <select
+                  onChange={(e) => setTimezone(e.target.value)}
+                  value={timezone}
+                >
+                  {(TIME_ZONES.includes(timezone)
+                    ? TIME_ZONES
+                    : [timezone, ...TIME_ZONES]
+                  ).map((tz) => (
+                    <option key={tz} value={tz}>
+                      {tz.replace(/_/g, " ")}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            ) : null}
           </div>
         ) : null}
 

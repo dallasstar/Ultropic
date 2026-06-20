@@ -1,7 +1,16 @@
 import { NextResponse } from "next/server";
 
 import { apiEntitlementGate } from "@/lib/billing/entitlement";
+import {
+  clearUserCoordinates,
+  getUserProfileByUserId,
+  setUserCoordinates,
+  type CountryCode,
+  upsertUserProfile,
+} from "@/lib/dashboard/user-settings";
+import { geocodeSingaporePostal } from "@/lib/location/onemap";
 import { requireSession } from "@/lib/session";
+import { DEFAULT_TIMEZONE, isValidTimeZone } from "@/lib/time";
 import {
   setupTraining,
   type Ambition,
@@ -33,6 +42,47 @@ export async function POST(request: Request) {
 
   // Coerce the form fields; setupTraining validates + clamps (single source of
   // truth shared with the coach's set_up_training tool).
+  const countryCode: CountryCode = body.countryCode === "OTHER" ? "OTHER" : "SG";
+  const postalCode =
+    typeof body.postalCode === "string" ? body.postalCode.trim().slice(0, 32) : "";
+  const timezoneRaw =
+    typeof body.timezone === "string" ? body.timezone.trim() : "";
+  const timezone = isValidTimeZone(timezoneRaw)
+    ? timezoneRaw
+    : countryCode === "SG"
+      ? DEFAULT_TIMEZONE
+      : null;
+  if ((countryCode === "SG" && !postalCode) || !timezone) {
+    return NextResponse.json(
+      {
+        error:
+          countryCode === "SG"
+            ? "Postal code and time zone are required."
+            : "Time zone is required.",
+      },
+      { status: 400 },
+    );
+  }
+
+  const beforeProfile = await getUserProfileByUserId(userId);
+  await upsertUserProfile(userId, {
+    name: beforeProfile?.name ?? session.user.name ?? null,
+    email: beforeProfile?.email ?? session.user.email ?? null,
+    countryCode,
+    postalCode: countryCode === "SG" ? postalCode : postalCode || null,
+    timezone,
+  });
+  if (countryCode === "SG") {
+    try {
+      const coords = await geocodeSingaporePostal(postalCode);
+      if (coords) await setUserCoordinates(userId, coords.lat, coords.lon);
+    } catch {
+      // Location enrichments must not block plan setup.
+    }
+  } else {
+    await clearUserCoordinates(userId);
+  }
+
   const input: SetupTrainingInput = {
     goalType: body.goalType === "race" ? "race" : "general",
     priorityRaceDistanceKm: num(body.priorityDistanceKm) ?? 0,

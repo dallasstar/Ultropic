@@ -64,6 +64,7 @@ export default function AppShell({
   onboardingCompleted = true,
   intervalsConnected = false,
   initialMessages,
+  profileInitial,
   children,
 }: {
   userName: string;
@@ -74,6 +75,11 @@ export default function AppShell({
   onboardingCompleted?: boolean;
   intervalsConnected?: boolean;
   initialMessages: Msg[];
+  profileInitial?: {
+    countryCode?: "SG" | "OTHER" | null;
+    postalCode?: string | null;
+    timezone?: string | null;
+  };
   children: React.ReactNode;
 }) {
   const pathname = usePathname();
@@ -295,6 +301,7 @@ export default function AppShell({
           open
           onClose={() => setSurveyOpen(false)}
           intervalsConnected={intervalsConnected}
+          profileInitial={profileInitial}
         />
       ) : null}
 

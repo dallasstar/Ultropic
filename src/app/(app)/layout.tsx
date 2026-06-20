@@ -92,6 +92,11 @@ export default async function AppLayout({
       onboardingCompleted={onboardingCompleted}
       intervalsConnected={Boolean(intervalsConnection)}
       initialMessages={initialMessages}
+      profileInitial={{
+        countryCode: profile?.countryCode ?? "SG",
+        postalCode: profile?.postalCode ?? "",
+        timezone: profile?.timezone ?? "Asia/Singapore",
+      }}
     >
       {children}
     </AppShell>

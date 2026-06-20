@@ -1,8 +1,10 @@
 import { NextResponse } from "next/server";
 
 import {
+  clearUserCoordinates,
   getUserProfileByUserId,
   setUserCoordinates,
+  type CountryCode,
   upsertUserProfile,
 } from "@/lib/dashboard/user-settings";
 import { geocodeSingaporePostal } from "@/lib/location/onemap";
@@ -17,6 +19,7 @@ export async function GET() {
     profile: {
       name: profile?.name ?? session.user.name ?? "",
       email: profile?.email ?? session.user.email ?? "",
+      countryCode: profile?.countryCode ?? "SG",
       postalCode: profile?.postalCode ?? "",
       timezone: profile?.timezone ?? DEFAULT_TIMEZONE,
     },
@@ -37,13 +40,23 @@ export async function PUT(request: Request) {
     typeof payload?.postalCode === "string"
       ? payload.postalCode.trim().slice(0, 32)
       : "";
+  const countryCode: CountryCode = payload?.countryCode === "OTHER" ? "OTHER" : "SG";
   const timezoneRaw =
     typeof payload?.timezone === "string" ? payload.timezone.trim() : "";
-  const timezone = isValidTimeZone(timezoneRaw) ? timezoneRaw : DEFAULT_TIMEZONE;
+  const timezone = isValidTimeZone(timezoneRaw)
+    ? timezoneRaw
+    : countryCode === "SG"
+      ? DEFAULT_TIMEZONE
+      : null;
 
-  if (!name || !email || !postalCode) {
+  if (!name || !email || (countryCode === "SG" && !postalCode) || !timezone) {
     return NextResponse.json(
-      { error: "Name, email, and postal code are required." },
+      {
+        error:
+          countryCode === "SG"
+            ? "Name, email, postal code, and time zone are required."
+            : "Name, email, and time zone are required.",
+      },
       { status: 400 },
     );
   }
@@ -52,7 +65,8 @@ export async function PUT(request: Request) {
   const profile = await upsertUserProfile(session.user.id, {
     name,
     email,
-    postalCode,
+    countryCode,
+    postalCode: countryCode === "SG" ? postalCode : postalCode || null,
     timezone,
   });
 
@@ -60,9 +74,10 @@ export async function PUT(request: Request) {
   // the postal changed or we have no fix yet. Best-effort and inline — it's a
   // single cached call; weather + route proximity both feed off the result.
   if (
-    before?.postalCode !== postalCode ||
-    before?.latitude == null ||
-    before?.longitude == null
+    countryCode === "SG" &&
+    (before?.postalCode !== postalCode ||
+      before?.latitude == null ||
+      before?.longitude == null)
   ) {
     try {
       const coords = await geocodeSingaporePostal(postalCode);
@@ -73,11 +88,15 @@ export async function PUT(request: Request) {
       // keep whatever fix we had; coordinates are enrichment, not a requirement
     }
   }
+  if (countryCode !== "SG") {
+    await clearUserCoordinates(session.user.id);
+  }
 
   return NextResponse.json({
     profile: {
       name: profile.name ?? "",
       email: profile.email ?? "",
+      countryCode: profile.countryCode,
       postalCode: profile.postalCode ?? "",
       timezone: profile.timezone,
     },

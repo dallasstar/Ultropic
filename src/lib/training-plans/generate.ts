@@ -941,6 +941,7 @@ export async function generateWindowWorkouts(values: {
   days: number;
   macroContext?: string | null;
   historySummary?: string | null;
+  countryCode?: "SG" | "OTHER" | null;
   phaseHint?: string | null;
   phaseStrategyMode?: string | null;
   races?: Race[];
@@ -966,6 +967,7 @@ export async function generateWindowWorkouts(values: {
   const methodology = methodologyFromTraining(training);
   const displayMode = displayModeFor(training);
   const timeFirst = displayMode === "time_vert_first";
+  const isSingaporeRunner = values.countryCode !== "OTHER";
   // Resolve terrain ONCE, in code (the single source of truth) — threaded into
   // the session prescriptions, the elevation instruction, and the post-LLM
   // sanitizer so the LLM is never asked to decide "is this goal hilly?".
@@ -1101,7 +1103,7 @@ export async function generateWindowWorkouts(values: {
   // and no fabricated climbing example to anchor on); a vert goal gets the
   // climbing-distribution guidance. The sanitizer enforces this regardless.
   const windowElevationLine = isVert
-    ? "If the week has an elevation-gain (climbing) target, the daily workouts MUST add up to it. The LONG RUN is the primary vehicle for vertical and carries the majority — roughly two-thirds — of the week's climbing (specific endurance on terrain); uphill/hill sessions supply the rest. Hill repeats alone do NOT substitute for climbing on the long run. Set target_elevation_gain_m on the long run and the hill/vert session(s) so the week's total is met, and state the terrain in the description (e.g. 'hilly — steady effort on the ups'). In flat areas (e.g. Singapore), reach the vert with hill repeats, stairs, or treadmill incline, and put the long run on the hilliest terrain available."
+    ? `If the week has an elevation-gain (climbing) target, the daily workouts MUST add up to it. The LONG RUN is the primary vehicle for vertical and carries the majority — roughly two-thirds — of the week's climbing (specific endurance on terrain); uphill/hill sessions supply the rest. Hill repeats alone do NOT substitute for climbing on the long run. Set target_elevation_gain_m on the long run and the hill/vert session(s) so the week's total is met, and state the terrain in the description (e.g. 'hilly — steady effort on the ups'). ${isSingaporeRunner ? "In flat Singapore, reach the vert with hill repeats, stairs, or treadmill incline, and put the long run on the hilliest terrain available." : "If local terrain is flat, reach the vert with hill repeats, stairs, or treadmill incline, and put the long run on the hilliest terrain available."}`
     : "This is a FLAT-ROAD goal. Set target_elevation_gain_m to null on EVERY workout. Use no hill, climbing, elevation, uphill, vertical, or 'hilly terrain' language anywhere — prescribe the long run and all sessions on flat-to-rolling, race-representative terrain.";
   const windowElevationField = isVert
     ? "target_elevation_gain_m (metres of climbing on hilly long runs / hill sessions, else null)"
@@ -1145,7 +1147,7 @@ export async function generateWindowWorkouts(values: {
     raceVertM != null &&
     raceVertM > 0 &&
     raceKm != null
-      ? `Race-specific now — about ${weeksToRace} week${weeksToRace === 1 ? "" : "s"} out. The race climbs ~${raceVertM} m over ${Math.round(raceKm)} km (~${(raceVertM / raceKm).toFixed(0)} m/km on ${training.targetSurface?.replaceAll("_", " ") ?? "its terrain"}). This week targets ${Math.round(weekVertM)} m of climbing — about ${Math.round((weekVertM / raceVertM) * 100)}% of the race total. Frame the LONG RUN as a course rehearsal carrying roughly two-thirds of that on the hilliest terrain available, and say so concretely (e.g. "about a third of race-day climbing"). Match the race's climb-rate and surface; in flat Singapore reach it with repeats on one hill, stairs, or treadmill incline. Run the climbs by EFFORT, and note real local terrain will differ from the race. Do NOT change the numeric climbing targets you were given — only relate them to the race.`
+      ? `Race-specific now — about ${weeksToRace} week${weeksToRace === 1 ? "" : "s"} out. The race climbs ~${raceVertM} m over ${Math.round(raceKm)} km (~${(raceVertM / raceKm).toFixed(0)} m/km on ${training.targetSurface?.replaceAll("_", " ") ?? "its terrain"}). This week targets ${Math.round(weekVertM)} m of climbing — about ${Math.round((weekVertM / raceVertM) * 100)}% of the race total. Frame the LONG RUN as a course rehearsal carrying roughly two-thirds of that on the hilliest terrain available, and say so concretely (e.g. "about a third of race-day climbing"). Match the race's climb-rate and surface; ${isSingaporeRunner ? "in flat Singapore reach it with repeats on one hill, stairs, or treadmill incline." : "if local terrain is flat, reach it with repeats on one hill, stairs, or treadmill incline."} Run the climbs by EFFORT, and note real local terrain will differ from the race. Do NOT change the numeric climbing targets you were given — only relate them to the race.`
       : null;
 
   // Phase 7 — in-run fuelling as gut training (in-run carbs/hour ONLY; the
@@ -1199,7 +1201,9 @@ export async function generateWindowWorkouts(values: {
       "Break every running workout into a precise segment-by-segment structure (warm-up, work reps, recoveries, cool-down). Each segment MUST carry a duration and an effort + rpe. Where a pace target helps (runnable/flat ground, road quality work), express it as a TIGHT band with a 'no faster than' fast cap: put the FASTER bound (smaller m:ss) in target_pace_min_per_km and the slower bound in target_pace_max_per_km — e.g. min \"4:25\" max \"4:30\" — never a wide symmetric range the runner reads as 'aim for the middle' (that causes over-pacing). For easy/recovery/warm-up/cool-down segments the cap is the point: keep them genuinely easy.",
       "Durations: set duration_sec (integer seconds) whenever seconds matter — strides, short reps, and the recoveries between them (a 20-second stride is duration_sec 20, a 60-second jog is duration_sec 60); use duration_min for longer steps and set duration_sec to null there. Each segment needs at least one of the two.",
       "CRITICAL — expand every repeated set into ONE segment PER rep AND one segment per recovery; never collapse reps into a single block. For example '5x20s strides with 60s jog recovery' MUST become ten segments: Stride/20s, Easy jog/60s, repeated five times. Every repetition MUST be byte-identical: use the SAME label word for every rep ('Rep', NOT 'Rep 1'/'Rep 2'; 'Recovery', NOT 'Recovery 1'/'Recovery 2'), and the SAME duration and the SAME paces on every rep and on every recovery — so they form one clean repeat on the watch.",
-      "Hill repeat work intervals must be 8 minutes or shorter — Singapore's longest continuous climb (the paved Bukit Timah summit road, ~1.2 km) takes about that long. For more hill volume prescribe more reps, never longer ones.",
+      isSingaporeRunner
+        ? "Hill repeat work intervals must be 8 minutes or shorter — Singapore's longest continuous climb (the paved Bukit Timah summit road, ~1.2 km) takes about that long. For more hill volume prescribe more reps, never longer ones."
+        : "Hill repeat work intervals must be 8 minutes or shorter so they stay controlled repeats rather than long climbs. For more hill volume prescribe more reps, never longer ones.",
       "Express all paces as min/km strings like \"6:15\" (M:SS). For rest days use type \"rest\", planned_distance_km 0, planned_duration_min 0, null workout paces, null HR zone, null elevation, and an empty structure.",
       "target_hr_zone is 1-5. Do not include markdown citations or footnotes.",
     ]

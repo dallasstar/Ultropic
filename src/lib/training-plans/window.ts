@@ -2,6 +2,7 @@ import { postPlanMilestone } from "@/lib/coach/plan-milestone";
 import {
   getRacesInRange,
   getTrainingConfigurationByUserId,
+  getUserProfileByUserId,
   getUserTimezone,
 } from "@/lib/dashboard/user-settings";
 import {
@@ -125,10 +126,11 @@ export async function detailWindow(
   const windowDays = rollingWindowDays(start, structuredStart);
   const detailStart = structuredStart;
   const detailDays = detailStart <= end ? daySpanInclusive(detailStart, end) : 0;
-  const [weeks, history, races] = await Promise.all([
+  const [weeks, history, races, profile] = await Promise.all([
     getPlanWeeks(userId),
     buildAthleteHistorySummary(userId),
     getRacesInRange(userId, start, end),
+    getUserProfileByUserId(userId),
   ]);
   const displayMode = displayModeFor(training);
   const overlapping = detailDays > 0 ? weeksOverlapping(weeks, detailStart, end) : [];
@@ -155,6 +157,7 @@ export async function detailWindow(
             displayMode === "time_vert_first",
           ),
           historySummary: history,
+          countryCode: profile?.countryCode ?? "SG",
           phaseHint: currentWeek?.phase ?? null,
           phaseStrategyMode:
             typeof plan?.phaseStrategyAudit?.mode === "string"

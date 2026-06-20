@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 
 import { pool } from "@/lib/db";
+import { getUserProfileByUserId } from "@/lib/dashboard/user-settings";
 import { geocodeSingaporePostal } from "@/lib/location/onemap";
 import { routesForWorkout } from "@/lib/routes/for-workout";
 import { requireSession } from "@/lib/session";
@@ -44,6 +45,11 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Workout not found." }, { status: 404 });
   }
   const w = result.rows[0];
+
+  const profile = await getUserProfileByUserId(session.user.id);
+  if (profile?.countryCode !== "SG") {
+    return NextResponse.json({ routes: [] });
+  }
 
   let origin: { lat: number; lon: number } | null = null;
   if (postalCode) {

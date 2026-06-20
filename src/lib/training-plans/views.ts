@@ -189,6 +189,9 @@ async function fetchActivityStats(ids: string[]) {
 
 async function loadUserHeat(userId: string): Promise<Map<string, DayHeat>> {
   const profile = await getUserProfileByUserId(userId);
+  if (profile?.countryCode !== "SG") {
+    return new Map();
+  }
   // Prefer the OneMap-geocoded home base (building-precise; Open-Meteo's
   // geocoder can't resolve SG postal codes and used to fall back to the
   // island centre). resolveLocation remains the fallback for older profiles.
@@ -405,7 +408,7 @@ export async function getTodayView(userId: string): Promise<TodayView> {
     todayRunDetail,
     todayRoutes,
     todayWorkoutId: todayWorkout?.id ?? null,
-    homePostal: profile?.postalCode ?? null,
+    homePostal: profile?.countryCode === "SG" ? profile.postalCode : null,
   };
 }
 
