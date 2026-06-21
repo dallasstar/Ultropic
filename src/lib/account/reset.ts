@@ -1,4 +1,5 @@
 import { pool } from "@/lib/db";
+import { cleanupFuturePublishedWorkouts } from "@/lib/training-plans/calendar-sync";
 
 /**
  * Wipe a user's training data so they can start over from zero, WITHOUT deleting
@@ -15,6 +16,8 @@ import { pool } from "@/lib/db";
  * runner described before resetting (athlete_memory survived the wipe).
  */
 export async function resetAccount(userId: string): Promise<void> {
+  await cleanupFuturePublishedWorkouts(userId, { strict: true });
+
   const client = await pool.connect();
   try {
     await client.query("BEGIN");

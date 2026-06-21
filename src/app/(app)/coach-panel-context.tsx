@@ -253,6 +253,7 @@ export function CoachPanelProvider({
           status?: CoachActionStatus;
           adaptations?: Adaptation[];
           error?: "mutation_failed";
+          syncError?: string;
         };
         // The mutation rolled back: the server reverted the card to 'proposed'.
         // Reflect that and tell the runner so they can tap to retry — never leave
@@ -262,6 +263,9 @@ export function CoachPanelProvider({
           setError("That didn't go through — tap to try again.");
         } else {
           patch(data.status ?? optimistic, verb === "accept" ? data.adaptations : undefined);
+          if (data.syncError) {
+            setError("Plan changed, but watch sync failed. Try watch sync again from the dashboard.");
+          }
         }
       } catch {
         patch(prior);

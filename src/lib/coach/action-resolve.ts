@@ -38,6 +38,7 @@ export type ResolveResult = {
   status: CoachActionStatus;
   adaptations?: CoachAdaptation[];
   noop?: boolean;
+  syncError?: string;
   // The mutation threw and rolled back — nothing changed, the action is still in
   // its prior state, and the client should offer a retry.
   error?: "mutation_failed";
@@ -246,10 +247,15 @@ export async function resolveAction(
     // Re-sync to Intervals AFTER the tx commits + the lock releases. A pause can
     // create a no-run window with zero workout conversions — that still changes
     // which days publishWindow excludes, so republish on the window too.
-    if (outcome.adaptations.length > 0 || noRunWindowId) {
-      await republishUserWindow(userId);
-    }
-    return { status: "applied", adaptations: outcome.adaptations };
+    const sync =
+      outcome.adaptations.length > 0 || noRunWindowId
+        ? await republishUserWindow(userId)
+        : undefined;
+    return {
+      status: "applied",
+      adaptations: outcome.adaptations,
+      ...(!sync || sync.ok ? {} : { syncError: sync.error }),
+    };
   }
 
   // undo — claim applied→undone AND restore the snapshot in ONE locked tx. A
@@ -287,6 +293,10 @@ export async function resolveAction(
   }
   // Republish if workouts were restored OR a no-run window was deleted (the
   // deletion re-opens those days for publishWindow).
-  if (undo.n > 0 || snap.noRunWindowId) await republishUserWindow(userId);
-  return { status: "undone" };
+  const sync =
+    undo.n > 0 || snap.noRunWindowId ? await republishUserWindow(userId) : undefined;
+  return {
+    status: "undone",
+    ...(!sync || sync.ok ? {} : { syncError: sync.error }),
+  };
 }

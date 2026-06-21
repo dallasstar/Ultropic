@@ -3435,6 +3435,149 @@ test("Intervals push — non-run sessions are local-only (never pushed)", async 
   assert.equal(result.size, 0, "no non-run session is pushed to Intervals");
 });
 
+test("account reset deletes future published workouts from Intervals before wiping local rows", async () => {
+  const { pool } = await import("@/lib/db");
+  const { resetAccount } = await import("@/lib/account/reset");
+  const uid = "reset-remote-cleanup";
+  const today = await p4Today();
+  await pool.query(`DELETE FROM "user" WHERE id = $1`, [uid]);
+  await pool.query(
+    `INSERT INTO "user" (id, name, email, "emailVerified", "createdAt", "updatedAt")
+     VALUES ($1, 'Remote Reset', $2, true, NOW(), NOW())`,
+    [uid, `${uid}@example.com`],
+  );
+  await pool.query(
+    `INSERT INTO user_profiles (user_id, name, email, timezone)
+     VALUES ($1, 'Remote Reset', $2, 'Asia/Singapore')`,
+    [uid, `${uid}@example.com`],
+  );
+  await pool.query(
+    `INSERT INTO intervals_connections (user_id, athlete_id, access_token, refresh_token, expires_at)
+     VALUES ($1, 'ath-reset-remote', 'tok', '', NOW() + INTERVAL '1 day')`,
+    [uid],
+  );
+  await pool.query(
+    `INSERT INTO training_plans (id, user_id, status, plan_start_date, total_weeks, published_through)
+     VALUES ('reset-remote-plan', $1, 'pushed', CURRENT_DATE, 4, CURRENT_DATE + 13)`,
+    [uid],
+  );
+  await pool.query(
+    `INSERT INTO training_plan_workouts
+       (id, plan_id, user_id, workout_date, description, intervals_external_id,
+        intervals_event_id, published, workout_type, planned_distance_km, structure)
+     VALUES ('reset-remote-wo', 'reset-remote-plan', $1, $2::date, 'Easy run',
+        'ultropic:test-reset:${today}', 'evt-reset', TRUE, 'easy', 8, '[]'::jsonb)`,
+    [uid, addUTC(today, 1)],
+  );
+
+  const savedEnv = {
+    INTERVALS_CLIENT_ID: process.env.INTERVALS_CLIENT_ID,
+    INTERVALS_CLIENT_SECRET: process.env.INTERVALS_CLIENT_SECRET,
+    BETTER_AUTH_URL: process.env.BETTER_AUTH_URL,
+  };
+  const originalFetch = globalThis.fetch;
+  let body: unknown = null;
+  try {
+    process.env.INTERVALS_CLIENT_ID = "client";
+    process.env.INTERVALS_CLIENT_SECRET = "secret";
+    process.env.BETTER_AUTH_URL = "https://example.com";
+    globalThis.fetch = (async (_input, init) => {
+      body = JSON.parse(String(init?.body ?? "null"));
+      return new Response("1", {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
+    }) as typeof fetch;
+
+    await resetAccount(uid);
+  } finally {
+    globalThis.fetch = originalFetch;
+    for (const [k, v] of Object.entries(savedEnv)) {
+      if (v === undefined) delete process.env[k as keyof typeof savedEnv];
+      else process.env[k as keyof typeof savedEnv] = v;
+    }
+  }
+
+  assert.deepEqual(body, [{ external_id: `ultropic:test-reset:${today}` }]);
+  const remaining = await pool.query<{ n: number }>(
+    `SELECT COUNT(*)::int AS n FROM training_plan_workouts WHERE user_id = $1`,
+    [uid],
+  );
+  assert.equal(remaining.rows[0].n, 0, "local workouts wiped after remote cleanup");
+  await pool.query(`DELETE FROM "user" WHERE id = $1`, [uid]);
+});
+
+test("account reset aborts and preserves identifiers when Intervals cleanup fails", async () => {
+  const { pool } = await import("@/lib/db");
+  const { resetAccount } = await import("@/lib/account/reset");
+  const uid = "reset-remote-fail";
+  const today = await p4Today();
+  await pool.query(`DELETE FROM "user" WHERE id = $1`, [uid]);
+  await pool.query(
+    `INSERT INTO "user" (id, name, email, "emailVerified", "createdAt", "updatedAt")
+     VALUES ($1, 'Remote Fail', $2, true, NOW(), NOW())`,
+    [uid, `${uid}@example.com`],
+  );
+  await pool.query(
+    `INSERT INTO user_profiles (user_id, name, email, timezone)
+     VALUES ($1, 'Remote Fail', $2, 'Asia/Singapore')`,
+    [uid, `${uid}@example.com`],
+  );
+  await pool.query(
+    `INSERT INTO intervals_connections (user_id, athlete_id, access_token, refresh_token, expires_at)
+     VALUES ($1, 'ath-reset-fail', 'tok', '', NOW() + INTERVAL '1 day')`,
+    [uid],
+  );
+  await pool.query(
+    `INSERT INTO training_plans (id, user_id, status, plan_start_date, total_weeks, published_through)
+     VALUES ('reset-fail-plan', $1, 'pushed', CURRENT_DATE, 4, CURRENT_DATE + 13)`,
+    [uid],
+  );
+  await pool.query(
+    `INSERT INTO training_plan_workouts
+       (id, plan_id, user_id, workout_date, description, intervals_external_id,
+        intervals_event_id, published, workout_type, planned_distance_km, structure)
+     VALUES ('reset-fail-wo', 'reset-fail-plan', $1, $2::date, 'Easy run',
+        'ultropic:test-fail:${today}', 'evt-fail', TRUE, 'easy', 8, '[]'::jsonb)`,
+    [uid, addUTC(today, 1)],
+  );
+
+  const savedEnv = {
+    INTERVALS_CLIENT_ID: process.env.INTERVALS_CLIENT_ID,
+    INTERVALS_CLIENT_SECRET: process.env.INTERVALS_CLIENT_SECRET,
+    BETTER_AUTH_URL: process.env.BETTER_AUTH_URL,
+  };
+  const originalFetch = globalThis.fetch;
+  try {
+    process.env.INTERVALS_CLIENT_ID = "client";
+    process.env.INTERVALS_CLIENT_SECRET = "secret";
+    process.env.BETTER_AUTH_URL = "https://example.com";
+    globalThis.fetch = (async () =>
+      new Response(JSON.stringify({ message: "boom" }), {
+        status: 500,
+        headers: { "content-type": "application/json" },
+      })) as typeof fetch;
+
+    await assert.rejects(() => resetAccount(uid), /boom/);
+  } finally {
+    globalThis.fetch = originalFetch;
+    for (const [k, v] of Object.entries(savedEnv)) {
+      if (v === undefined) delete process.env[k as keyof typeof savedEnv];
+      else process.env[k as keyof typeof savedEnv] = v;
+    }
+  }
+
+  const rows = await pool.query<{ workouts: number; connections: number }>(
+    `SELECT
+       (SELECT COUNT(*)::int FROM training_plan_workouts WHERE user_id = $1) AS workouts,
+       (SELECT COUNT(*)::int FROM intervals_connections WHERE user_id = $1) AS connections`,
+    [uid],
+  );
+  assert.equal(rows.rows[0].workouts, 1, "workout external id preserved for retry");
+  assert.equal(rows.rows[0].connections, 1, "Intervals token preserved for retry");
+  await pool.query(`DELETE FROM "user" WHERE id = $1`, [uid]);
+});
+
 test("generated non-run migration — include_strength is deprecated off", async () => {
   const { pool } = await import("@/lib/db");
   const result = await pool.query<{ column_default: string | null; comment: string | null }>(
@@ -5802,10 +5945,17 @@ test("adjust_plan policy: enforces macro load and allows recovery reductions", a
   await pool.query(
     `INSERT INTO training_plan_workouts
        (id, plan_id, user_id, workout_date, description, intervals_external_id,
-        workout_type, planned_distance_km, planned_duration_min, structure, status, week_number)
+        workout_type, planned_distance_km, planned_duration_min,
+        target_pace_min_s_per_km, target_pace_max_s_per_km, target_hr_zone,
+        target_elevation_gain_m, structure, status, week_number)
      VALUES ('adj-load-wo', 'adj-load-plan', $1, $2::date, 'Threshold 8k',
-        'adj-load-ext', 'threshold', 8, 50, '[]'::jsonb, 'planned', 1)`,
-    [uid, today],
+        'adj-load-ext', 'threshold', 8, 50, 250, 270, 4, 120,
+        $3::jsonb, 'planned', 1)`,
+    [
+      uid,
+      today,
+      JSON.stringify([{ label: "Threshold", detail: "hard", durationMin: 20 }]),
+    ],
   );
 
   const tooMuch = await TOOL_HANDLERS.adjust_plan(uid, {
@@ -5865,12 +6015,35 @@ test("adjust_plan policy: enforces macro load and allows recovery reductions", a
     ],
   });
   assert.match(reduced.output, /Applied/i);
-  row = await pool.query<{ km: string; t: string }>(
-    `SELECT planned_distance_km AS km, workout_type AS t
+  assert.match(reduced.output, /watch calendar/i, "watch-sync failure is surfaced");
+  const pushState = await pool.query<{ status: string; err: string | null }>(
+    `SELECT status, push_error AS err FROM training_plans WHERE id = 'adj-load-plan'`,
+  );
+  assert.equal(pushState.rows[0].status, "push_failed");
+  assert.match(pushState.rows[0].err ?? "", /Intervals\.icu/i);
+  const edited = await pool.query<{
+    km: string;
+    t: string;
+    structure: unknown[];
+    pace_min: number | null;
+    pace_max: number | null;
+    hr: number | null;
+    elev: number | null;
+  }>(
+    `SELECT planned_distance_km AS km, workout_type AS t, structure,
+            target_pace_min_s_per_km AS pace_min,
+            target_pace_max_s_per_km AS pace_max,
+            target_hr_zone AS hr,
+            target_elevation_gain_m AS elev
      FROM training_plan_workouts WHERE id = 'adj-load-wo'`,
   );
-  assert.equal(row.rows[0].t, "easy", "recovery edit downgraded intensity");
-  assert.equal(Number(row.rows[0].km), 5, "recovery edit reduced load");
+  assert.equal(edited.rows[0].t, "easy", "recovery edit downgraded intensity");
+  assert.equal(Number(edited.rows[0].km), 5, "recovery edit reduced load");
+  assert.deepEqual(edited.rows[0].structure, [], "stale threshold structure cleared");
+  assert.equal(edited.rows[0].pace_min, null, "stale pace target cleared");
+  assert.equal(edited.rows[0].pace_max, null, "stale pace target cleared");
+  assert.equal(edited.rows[0].hr, null, "stale HR target cleared");
+  assert.equal(edited.rows[0].elev, null, "stale elevation target cleared");
 
   await pool.query(`DELETE FROM "user" WHERE id = $1`, [uid]);
 });

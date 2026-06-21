@@ -12,16 +12,18 @@ import {
 import { getUserTimezone } from "@/lib/dashboard/user-settings";
 import { withUserLockAndTransaction } from "@/lib/locks";
 import { todayInTimeZone } from "@/lib/time";
+import {
+  publishCurrentWindow,
+  type CalendarSyncResult,
+} from "@/lib/training-plans/calendar-sync";
 import { getPlanRollState } from "@/lib/training-plans/macro-store";
 import {
   getWorkoutByDate,
   getWorkoutsInRange,
   overwriteWorkoutPrescription,
-  updateWorkoutFields,
   type StoredTrainingPlanWorkout,
   type WorkoutPrescriptionFields,
 } from "@/lib/training-plans/store";
-import { publishWindow } from "@/lib/training-plans/window";
 import { rollingWindowEnd } from "@/lib/training-plans/window-range";
 
 export type ProposedChange = {
@@ -39,6 +41,7 @@ export type WorkoutSnapshot = { id: string; date: string } & WorkoutPrescription
 export type AdaptResult = {
   adaptations: CoachAdaptation[];
   beforeSnapshot: { workouts: WorkoutSnapshot[] };
+  sync?: CalendarSyncResult;
 };
 
 const EMPTY: AdaptResult = { adaptations: [], beforeSnapshot: { workouts: [] } };
@@ -150,19 +153,55 @@ function round1(n: number) {
 }
 
 /** Republish the rolling window to Intervals; best-effort (edits are saved regardless). */
-export async function republishUserWindow(userId: string): Promise<void> {
+export async function republishUserWindow(userId: string): Promise<CalendarSyncResult> {
   return republish(userId);
 }
 
-async function republish(userId: string) {
-  const state = await getPlanRollState(userId);
-  if (state) {
-    try {
-      await publishWindow(userId, state.planId);
-    } catch {
-      // Edits are saved; the calendar reconciles on the next publish.
-    }
-  }
+async function republish(userId: string): Promise<CalendarSyncResult> {
+  return publishCurrentWindow(userId);
+}
+
+function adjustedPrescription(
+  workout: StoredTrainingPlanWorkout,
+  change: ProposedChange,
+): WorkoutPrescriptionFields {
+  const nextType = change.type ?? workout.workoutType;
+  const isRest = (nextType ?? "").toLowerCase() === "rest";
+  const nextDistance = isRest
+    ? null
+    : change.planned_distance_km != null
+      ? change.planned_distance_km
+      : workout.plannedDistanceKm;
+  const nextDuration = isRest
+    ? null
+    : change.planned_duration_min != null
+      ? change.planned_duration_min
+      : workout.plannedDurationMin;
+  const typeChanged =
+    change.type != null &&
+    change.type.toLowerCase() !== (workout.workoutType ?? "").toLowerCase();
+  const distanceChanged =
+    change.planned_distance_km != null &&
+    change.planned_distance_km !== workout.plannedDistanceKm;
+  const durationChanged =
+    change.planned_duration_min != null &&
+    change.planned_duration_min !== workout.plannedDurationMin;
+  const materialChange = isRest || typeChanged || distanceChanged || durationChanged;
+
+  return {
+    workoutType: nextType,
+    description:
+      change.description ??
+      (isRest ? "Rest day." : workout.description),
+    plannedDistanceKm: nextDistance,
+    plannedDurationMin: nextDuration,
+    targetPaceMinSPerKm: materialChange ? null : workout.targetPaceMinSPerKm,
+    targetPaceMaxSPerKm: materialChange ? null : workout.targetPaceMaxSPerKm,
+    targetHrZone: materialChange ? null : workout.targetHrZone,
+    targetElevationGainM: materialChange ? null : workout.targetElevationGainM,
+    structure: materialChange ? [] : workout.structure ?? [],
+    coachRationale: materialChange ? "Adjusted by coach." : workout.coachRationale,
+  };
 }
 
 /**
@@ -202,14 +241,9 @@ export async function applyPlanAdjustments(
           change.planned_distance_km ?? workout.plannedDistanceKm,
         );
 
-        await updateWorkoutFields(
+        await overwriteWorkoutPrescription(
           workout.id,
-          {
-            workoutType: change.type,
-            description: change.description,
-            plannedDistanceKm: change.planned_distance_km,
-            plannedDurationMin: change.planned_duration_min,
-          },
+          adjustedPrescription(workout, change),
           client,
         );
 
@@ -229,8 +263,8 @@ export async function applyPlanAdjustments(
   const final = result ?? EMPTY;
   // Republish AFTER the transaction commits and the lock is released — the
   // Intervals round-trip must never run while holding the pooled connection.
-  if (final.adaptations.length > 0) await republish(userId);
-  return final;
+  const sync = final.adaptations.length > 0 ? await republish(userId) : undefined;
+  return { ...final, sync };
 }
 
 /**
@@ -330,8 +364,8 @@ export async function reschedulePrescription(
     },
   );
   const final = result ?? EMPTY;
-  if (final.adaptations.length > 0) await republish(userId);
-  return final;
+  const sync = final.adaptations.length > 0 ? await republish(userId) : undefined;
+  return { ...final, sync };
 }
 
 export async function delayByRewrite(
@@ -387,8 +421,8 @@ export async function delayByRewrite(
     },
   );
   const final = result ?? EMPTY;
-  if (final.adaptations.length > 0) await republish(userId);
-  return final;
+  const sync = final.adaptations.length > 0 ? await republish(userId) : undefined;
+  return { ...final, sync };
 }
 
 export type EaseMode =

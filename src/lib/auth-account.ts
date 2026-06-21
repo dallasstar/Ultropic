@@ -2,6 +2,7 @@ import { writeDeletionTombstone } from "@/lib/billing/deletion-tombstone";
 import { getBillingRow } from "@/lib/billing/store";
 import { getStripe, isStripeConfigured } from "@/lib/billing/stripe";
 import { isEmailConfigured, sendEmail } from "@/lib/email/resend";
+import { cleanupFuturePublishedWorkouts } from "@/lib/training-plans/calendar-sync";
 
 // Helpers for Better Auth's deleteUser flow (see src/lib/auth.ts). Kept out of
 // auth.ts to avoid pulling Stripe/Resend into every auth import site.
@@ -44,17 +45,18 @@ export async function sendAccountDeletionEmail(
 }
 
 /**
- * Runs in beforeDelete (before the cascade): deletes the Stripe customer (which
- * cancels any subscription) and writes the 6-month tombstone — both best-effort.
- * The tombstone MUST be written here, not afterDelete: user_billing is gone once
- * the cascade runs, so we capture the prior trial end now. Never throws — a
- * user's right to erasure outranks our anti-abuse gate, so deletion always
- * proceeds even if cleanup fails (a rare escape is logged, not blocked).
+ * Runs in beforeDelete (before the cascade): first removes future watch-calendar
+ * workouts while the Intervals token + external ids still exist, then deletes the
+ * Stripe customer (which cancels any subscription) and writes the 6-month
+ * tombstone best-effort. Intervals cleanup may throw to abort deletion; otherwise
+ * the local cascade would erase the only identifiers needed to retry.
  */
 export async function cleanupExternalAccounts(
   userId: string,
   email: string,
 ): Promise<void> {
+  await cleanupFuturePublishedWorkouts(userId, { strict: true });
+
   let billing = null;
   try {
     billing = await getBillingRow(userId);

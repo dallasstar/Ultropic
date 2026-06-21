@@ -191,8 +191,8 @@ export async function buildCoachContext(userId: string): Promise<string> {
   }
 
   // Full race calendar so the coach is aware of B/C races (and any further A's),
-  // not just the anchor. Read-only context — the engine doesn't tailor for B/C
-  // yet (that's the coaching sprint); this just lets chat reference them.
+  // not just the anchor. B/C races can refresh the visible window as tune-ups, but
+  // they do not become the plan anchor.
   const calendar = computeRaceCalendarPlanning(races, today);
   const extra = calendar.upcomingRaces.filter(
     (r) => r.raceId !== calendar.anchorRace?.raceId,

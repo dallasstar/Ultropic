@@ -15,9 +15,9 @@ import {
   getTrainingPlanById,
   markTrainingPlanGenerating,
   markTrainingPlanGenerationFailed,
-  markTrainingPlanPushFailed,
 } from "@/lib/training-plans/store";
-import { detailWindow, publishWindow } from "@/lib/training-plans/window";
+import { publishCurrentWindow } from "@/lib/training-plans/calendar-sync";
+import { detailWindow } from "@/lib/training-plans/window";
 
 /**
  * Full plan lifecycle for an enqueued plan:
@@ -86,14 +86,6 @@ export async function runPlanGeneration(userId: string, planId: string) {
 
     // Publishing is a separate failure mode (e.g. Intervals not linked): the
     // plan is saved either way.
-    try {
-      await publishWindow(userId, planId);
-    } catch (error) {
-      const message =
-        error instanceof Error
-          ? error.message
-          : "Failed to publish the plan to Intervals.icu.";
-      await markTrainingPlanPushFailed(planId, message);
-    }
+    await publishCurrentWindow(userId);
   });
 }

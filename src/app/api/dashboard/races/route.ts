@@ -7,6 +7,10 @@ import {
 } from "@/lib/dashboard/user-settings";
 import { parseRaceInput } from "@/lib/dashboard/race-validation";
 import { requireSession } from "@/lib/session";
+import {
+  raceDateTouchesCurrentWindow,
+  refreshCurrentWindowInBackground,
+} from "@/lib/training-plans/calendar-sync";
 import { assessRacePriorityPolicyForUser } from "@/lib/training-plans/race-priority-policy";
 import { regeneratePlanInBackground } from "@/lib/training-plans/regen";
 
@@ -50,6 +54,10 @@ export async function POST(request: Request) {
   // doesn't move the anchor changes nothing and regenerates nothing.
   if (anchorChanged) {
     await regeneratePlanInBackground(session.user.id);
+  } else if (
+    await raceDateTouchesCurrentWindow(session.user.id, parsed.value.raceDate)
+  ) {
+    await refreshCurrentWindowInBackground(session.user.id);
   }
   return NextResponse.json({ race });
 }

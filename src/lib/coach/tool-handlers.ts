@@ -48,6 +48,11 @@ import {
   resolveStructuredStart,
   type StartChoice,
 } from "@/lib/training-plans/free-start";
+import {
+  calendarSyncWarning,
+  raceDateTouchesCurrentWindow,
+  refreshCurrentWindowInBackground,
+} from "@/lib/training-plans/calendar-sync";
 import { evaluateAvailabilityFeasibility } from "@/lib/training-plans/availability-feasibility";
 import {
   assessRacePriorityPolicyForUser,
@@ -165,7 +170,7 @@ async function handleAdjustPlan(userId: string, args: unknown): Promise<ToolResu
       });
       return { output: policy.output };
     }
-    const { adaptations, beforeSnapshot } = await applyPlanAdjustments(
+    const { adaptations, beforeSnapshot, sync } = await applyPlanAdjustments(
       userId,
       policy.changes,
     );
@@ -184,7 +189,7 @@ async function handleAdjustPlan(userId: string, args: unknown): Promise<ToolResu
       beforeSnapshot,
     });
     return {
-      output: `Applied: ${adaptations.map((x) => x.summary).join("; ")}. Tell the runner what changed and why, looking ahead.`,
+      output: `Applied: ${adaptations.map((x) => x.summary).join("; ")}.${calendarSyncWarning(sync)} Tell the runner what changed and why, looking ahead.`,
       adaptations,
       action: { id, tool: "adjust_plan", tier: 1, status: "applied", reason },
     };
@@ -271,7 +276,7 @@ async function handleMissedRun(userId: string, args: unknown): Promise<ToolResul
         });
         return { output: renderStressPatternFailure(stress.reason) };
       }
-      const { adaptations, beforeSnapshot } = await delayByRewrite(userId, missedDate, c.reason);
+      const { adaptations, beforeSnapshot, sync } = await delayByRewrite(userId, missedDate, c.reason);
       if (adaptations.length === 0) {
         return {
           output:
@@ -297,7 +302,7 @@ async function handleMissedRun(userId: string, args: unknown): Promise<ToolResul
       });
       return {
         output:
-          "Shifted the plan forward a day so the missed session is picked up next. Tell the runner warmly that they're still on track — never guilt-trip.",
+          `Shifted the plan forward a day so the missed session is picked up next.${calendarSyncWarning(sync)} Tell the runner warmly that they're still on track — never guilt-trip.`,
         adaptations,
         action: { id, tool: "handle_missed_run", tier: 1, status: "applied", reason: c.reason },
       };
@@ -522,14 +527,25 @@ async function handleSetupTraining(userId: string, args: unknown): Promise<ToolR
   }
 }
 
-async function regenIfAnchorChanged(userId: string, anchorChanged: boolean): Promise<void> {
-  if (!anchorChanged) return;
-  // Best-effort: the race is already committed; the plan rebuild is a side effect.
-  try {
-    await regeneratePlanInBackground(userId);
-  } catch {
-    // e.g. no request scope; the plan regenerates on next dashboard load.
+async function syncAfterRaceChange(
+  userId: string,
+  anchorChanged: boolean,
+  ...dates: Array<string | null | undefined>
+): Promise<boolean> {
+  if (anchorChanged) {
+    // Best-effort: the race is already committed; the plan rebuild is a side effect.
+    try {
+      await regeneratePlanInBackground(userId);
+    } catch {
+      // e.g. no request scope; the plan regenerates on next dashboard load.
+    }
+    return true;
   }
+  if (await raceDateTouchesCurrentWindow(userId, ...dates).catch(() => false)) {
+    await refreshCurrentWindowInBackground(userId).catch(() => {});
+    return true;
+  }
+  return false;
 }
 
 async function handleManageRaces(userId: string, args: unknown): Promise<ToolResult> {
@@ -589,7 +605,7 @@ async function handleManageRaces(userId: string, args: unknown): Promise<ToolRes
         return { output: renderRacePriorityPolicyForCoach(priorityPolicy) };
       }
       const { anchorChanged } = await createRace(userId, input);
-      await regenIfAnchorChanged(userId, anchorChanged);
+      const refreshed = await syncAfterRaceChange(userId, anchorChanged, raceDate);
       await recordCoachAction(userId, {
         tool: "manage_races",
         tier: 1,
@@ -611,7 +627,9 @@ async function handleManageRaces(userId: string, args: unknown): Promise<ToolRes
       return {
         output: anchorChanged
           ? "Added it as their goal race and rebuilt the plan around it — tell them the plan is regenerating and recap the goal."
-          : "Added the race to their calendar — confirm it's noted (B/C races don't reshape the plan yet).",
+          : refreshed
+            ? "Added the race to their calendar and refreshed the current training window if it falls there — confirm it's noted."
+            : "Added the race to their calendar — confirm it's noted.",
       };
     }
 
@@ -621,8 +639,9 @@ async function handleManageRaces(userId: string, args: unknown): Promise<ToolRes
     }
 
     if (action === "remove") {
+      const current = await getRaceById(raceId);
       const anchorChanged = await deleteRace(raceId, userId);
-      await regenIfAnchorChanged(userId, anchorChanged);
+      const refreshed = await syncAfterRaceChange(userId, anchorChanged, current?.raceDate);
       await recordCoachAction(userId, {
         tool: "manage_races",
         tier: 1,
@@ -640,7 +659,9 @@ async function handleManageRaces(userId: string, args: unknown): Promise<ToolRes
       return {
         output: anchorChanged
           ? "Removed it. It was the goal race, so the plan is rebuilding around their next race (or general fitness) — let them know."
-          : "Removed the race from their calendar — confirm it's gone.",
+          : refreshed
+            ? "Removed the race and refreshed the current training window if it was visible — confirm it's gone."
+            : "Removed the race from their calendar — confirm it's gone.",
       };
     }
 
@@ -653,7 +674,7 @@ async function handleManageRaces(userId: string, args: unknown): Promise<ToolRes
       if (!race) {
         return { output: "Couldn't find that race to mark done — ask them to confirm which one." };
       }
-      await regenIfAnchorChanged(userId, anchorChanged);
+      const refreshed = await syncAfterRaceChange(userId, anchorChanged, race.raceDate);
       await recordCoachAction(userId, {
         tool: "manage_races",
         tier: 1,
@@ -674,9 +695,17 @@ async function handleManageRaces(userId: string, args: unknown): Promise<ToolRes
         output:
           status === "completed"
             ? "Marked the race done — congratulate them warmly. " +
-              (anchorChanged ? "Re-anchored to their next goal and rebuilt the plan." : "")
+              (anchorChanged
+                ? "Re-anchored to their next goal and rebuilt the plan."
+                : refreshed
+                  ? "Refreshed the visible plan so the race no longer sits on the watch calendar."
+                  : "")
             : "Marked the race as skipped. " +
-              (anchorChanged ? "Re-anchored to their next goal and rebuilt the plan." : "Acknowledge it without judgement."),
+              (anchorChanged
+                ? "Re-anchored to their next goal and rebuilt the plan."
+                : refreshed
+                  ? "Acknowledge it without judgement and say the visible plan is refreshing."
+                  : "Acknowledge it without judgement."),
       };
     }
 
@@ -731,7 +760,12 @@ async function handleManageRaces(userId: string, args: unknown): Promise<ToolRes
       if (!race) {
         return { output: "Couldn't update that race — ask them to confirm which one." };
       }
-      await regenIfAnchorChanged(userId, anchorChanged);
+      const refreshed = await syncAfterRaceChange(
+        userId,
+        anchorChanged,
+        current.raceDate,
+        race.raceDate,
+      );
       await recordCoachAction(userId, {
         tool: "manage_races",
         tier: 1,
@@ -753,7 +787,9 @@ async function handleManageRaces(userId: string, args: unknown): Promise<ToolRes
       return {
         output: anchorChanged
           ? "Updated the race — it changed their goal, so the plan is rebuilding. Recap what changed."
-          : "Updated the race on their calendar — confirm the change.",
+          : refreshed
+            ? "Updated the race and refreshed the current training window if it was visible — confirm the change."
+            : "Updated the race on their calendar — confirm the change.",
       };
     }
 
@@ -1040,7 +1076,7 @@ async function handleReschedule(userId: string, args: unknown): Promise<ToolResu
       return { output: renderStressPatternFailure(stress.reason) };
     }
 
-    const { adaptations, beforeSnapshot } = await reschedulePrescription(
+    const { adaptations, beforeSnapshot, sync } = await reschedulePrescription(
       userId,
       fromDate,
       toDate,
@@ -1071,7 +1107,7 @@ async function handleReschedule(userId: string, args: unknown): Promise<ToolResu
       beforeSnapshot,
     });
     return {
-      output: `Done — ${adaptations.map((x) => x.summary).join("; ")}. Tell the runner what moved where, looking ahead; they can undo it.`,
+      output: `Done — ${adaptations.map((x) => x.summary).join("; ")}.${calendarSyncWarning(sync)} Tell the runner what moved where, looking ahead; they can undo it.`,
       adaptations,
       action: { id, tool: "reschedule_workout", tier: 1, status: "applied", reason: null },
     };

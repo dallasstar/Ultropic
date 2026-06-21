@@ -342,120 +342,21 @@ export async function getFutureTrainingPlanWorkoutsByUserId(userId: string) {
   return result.rows.map(mapWorkout);
 }
 
-export async function replaceTrainingPlan(values: {
-  planId: string;
-  userId: string;
-  openaiResponseId: string | null;
-  vectorStoreId: string | null;
-  workouts: GeneratedWorkout[];
-}) {
-  const client = await pool.connect();
-
-  try {
-    await client.query("BEGIN");
-
-    const planResult = await client.query<TrainingPlanRow>(
-      `UPDATE training_plans
-       SET
-         openai_response_id = $3,
-         vector_store_id = $4,
-         status = 'generated',
-         push_error = NULL,
-         generation_error = NULL,
-         updated_at = NOW()
-       WHERE id = $1 AND user_id = $2
-       RETURNING ${PLAN_COLUMNS}`,
-      [values.planId, values.userId, values.openaiResponseId, values.vectorStoreId],
-    );
-
-    if (planResult.rowCount === 0) {
-      throw new Error("Training plan was not found.");
-    }
-
-    await client.query(`DELETE FROM training_plan_workouts WHERE plan_id = $1`, [
-      values.planId,
-    ]);
-
-    const workouts: StoredTrainingPlanWorkout[] = [];
-    for (const workout of values.workouts) {
-      const workoutResult = await client.query<TrainingPlanWorkoutRow>(
-        `INSERT INTO training_plan_workouts (
-           id, plan_id, user_id, workout_date, description,
-           workout_type, planned_distance_km, planned_duration_min,
-           target_pace_min_s_per_km, target_pace_max_s_per_km, target_hr_zone,
-           structure, coach_rationale, intervals_external_id,
-           target_elevation_gain_m
-         ) VALUES (
-           $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12::jsonb, $13, $14, $15
-         )
-         RETURNING ${WORKOUT_COLUMNS}`,
-        [
-          randomUUID(),
-          values.planId,
-          values.userId,
-          workout.date,
-          workout.description,
-          workout.workoutType,
-          workout.plannedDistanceKm,
-          workout.plannedDurationMin,
-          workout.targetPaceMinSPerKm,
-          workout.targetPaceMaxSPerKm,
-          workout.targetHrZone,
-          JSON.stringify(workout.structure ?? []),
-          workout.coachRationale,
-          buildExternalId(values.userId, workout.date),
-          workout.targetElevationGainM,
-        ],
-      );
-      workouts.push(mapWorkout(workoutResult.rows[0]));
-    }
-
-    await client.query("COMMIT");
-
-    return {
-      plan: mapPlan(planResult.rows[0]),
-      workouts,
-    };
-  } catch (error) {
-    await client.query("ROLLBACK");
-    throw error;
-  } finally {
-    client.release();
-  }
-}
-
-export async function markTrainingPlanPushed(
-  planId: string,
-  eventIdsByExternalId: Map<string, string>,
+export async function getFuturePublishedWorkoutsByUserId(
+  userId: string,
+  fromDate: string,
 ) {
-  const client = await pool.connect();
+  const result = await pool.query<TrainingPlanWorkoutRow>(
+    `SELECT ${WORKOUT_COLUMNS}
+     FROM training_plan_workouts
+     WHERE user_id = $1
+       AND workout_date >= $2
+       AND (published = TRUE OR intervals_event_id IS NOT NULL)
+     ORDER BY workout_date ASC`,
+    [userId, fromDate],
+  );
 
-  try {
-    await client.query("BEGIN");
-
-    for (const [externalId, eventId] of eventIdsByExternalId) {
-      await client.query(
-        `UPDATE training_plan_workouts
-         SET intervals_event_id = $1, updated_at = NOW()
-         WHERE plan_id = $2 AND intervals_external_id = $3`,
-        [eventId, planId, externalId],
-      );
-    }
-
-    await client.query(
-      `UPDATE training_plans
-       SET status = 'pushed', push_error = NULL, updated_at = NOW()
-       WHERE id = $1`,
-      [planId],
-    );
-
-    await client.query("COMMIT");
-  } catch (error) {
-    await client.query("ROLLBACK");
-    throw error;
-  } finally {
-    client.release();
-  }
+  return result.rows.map(mapWorkout);
 }
 
 export async function markTrainingPlanPushFailed(planId: string, error: string) {

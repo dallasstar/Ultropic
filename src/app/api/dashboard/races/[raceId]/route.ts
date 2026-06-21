@@ -8,6 +8,10 @@ import {
 } from "@/lib/dashboard/user-settings";
 import { parseRaceInput } from "@/lib/dashboard/race-validation";
 import { requireSession } from "@/lib/session";
+import {
+  raceDateTouchesCurrentWindow,
+  refreshCurrentWindowInBackground,
+} from "@/lib/training-plans/calendar-sync";
 import { assessRacePriorityPolicyForUser } from "@/lib/training-plans/race-priority-policy";
 import { regeneratePlanInBackground } from "@/lib/training-plans/regen";
 
@@ -62,6 +66,14 @@ export async function PATCH(
   // Editing the anchor race's date/distance/etc. re-periodizes the plan.
   if (anchorChanged) {
     await regeneratePlanInBackground(session.user.id);
+  } else if (
+    await raceDateTouchesCurrentWindow(
+      session.user.id,
+      current.raceDate,
+      race.raceDate,
+    )
+  ) {
+    await refreshCurrentWindowInBackground(session.user.id);
   }
   return NextResponse.json({ race });
 }
@@ -72,10 +84,16 @@ export async function DELETE(
 ) {
   const session = await requireSession();
   const { raceId } = await params;
+  const current = await getRaceById(raceId);
   // Removing the anchor race re-anchors to the next A (or general) → regenerate.
   const anchorChanged = await deleteRace(raceId, session.user.id);
   if (anchorChanged) {
     await regeneratePlanInBackground(session.user.id);
+  } else if (
+    current?.userId === session.user.id &&
+    await raceDateTouchesCurrentWindow(session.user.id, current.raceDate)
+  ) {
+    await refreshCurrentWindowInBackground(session.user.id);
   }
   return NextResponse.json({ ok: true });
 }

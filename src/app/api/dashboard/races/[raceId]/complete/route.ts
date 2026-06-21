@@ -3,6 +3,10 @@ import { NextResponse } from "next/server";
 import { completeRace } from "@/lib/dashboard/user-settings";
 import { numOrNull } from "@/lib/dashboard/race-validation";
 import { requireSession } from "@/lib/session";
+import {
+  raceDateTouchesCurrentWindow,
+  refreshCurrentWindowInBackground,
+} from "@/lib/training-plans/calendar-sync";
 import { regeneratePlanInBackground } from "@/lib/training-plans/regen";
 
 // Mark a race completed (a finish) or skipped (incl. a DNF, carrying a partial
@@ -35,6 +39,8 @@ export async function POST(
   // Finishing the anchor race re-anchors to the next goal → regenerate for it.
   if (anchorChanged) {
     await regeneratePlanInBackground(session.user.id);
+  } else if (await raceDateTouchesCurrentWindow(session.user.id, race.raceDate)) {
+    await refreshCurrentWindowInBackground(session.user.id);
   }
   return NextResponse.json({ race });
 }
