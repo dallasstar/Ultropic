@@ -1,6 +1,30 @@
 import Link from "next/link";
+import { headers } from "next/headers";
+import { redirect } from "next/navigation";
 
+import { appUrl } from "@/lib/app-url";
 import { getHomeContent, type MarketingImage } from "@/lib/marketing/content";
+import { getSession } from "@/lib/session";
+
+const APP_HOSTS = new Set(["app.ultropic.com", "app-staging.ultropic.com"]);
+
+async function redirectAppRoot() {
+  const headerList = await headers();
+  const host = (
+    headerList.get("x-forwarded-host") ??
+    headerList.get("host") ??
+    ""
+  )
+    .split(":")[0]
+    .toLowerCase();
+
+  if (!APP_HOSTS.has(host)) {
+    return;
+  }
+
+  const session = await getSession();
+  redirect(session ? "/today" : "/login");
+}
 
 // Render an editable product shot when an image is set in home.mdx, else the
 // fallback mockup. Supports a phone frame, a crop ratio (to hide browser
@@ -120,7 +144,9 @@ function CoachActionMock() {
   );
 }
 
-export default function MarketingHome() {
+export default async function MarketingHome() {
+  await redirectAppRoot();
+
   const c = getHomeContent();
 
   return (
@@ -152,10 +178,13 @@ export default function MarketingHome() {
               ))}
             </ul>
             <div className="home-cta">
-              <Link className="home-btn primary" href="/login?mode=signup">
+              <Link
+                className="home-btn primary"
+                href={appUrl("/login?mode=signup")}
+              >
                 {c.hero.primaryCta}
               </Link>
-              <Link className="home-btn ghost" href="/login">
+              <Link className="home-btn ghost" href={appUrl("/login")}>
                 {c.hero.secondaryCta}
               </Link>
             </div>
@@ -262,7 +291,10 @@ export default function MarketingHome() {
               <li key={b}>{b}</li>
             ))}
           </ul>
-          <Link className="home-btn primary" href="/login?mode=signup">
+          <Link
+            className="home-btn primary"
+            href={appUrl("/login?mode=signup")}
+          >
             {c.hero.primaryCta}
           </Link>
           <p className="home-price-note">

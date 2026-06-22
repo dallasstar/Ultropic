@@ -10,7 +10,7 @@ export async function GET(request: NextRequest) {
   const origin = process.env.BETTER_AUTH_URL ?? request.nextUrl.origin;
 
   if (!session) {
-    return NextResponse.redirect(new URL("/", origin));
+    return NextResponse.redirect(new URL("/login", origin));
   }
 
   if (!getIntervalsConfig()) {

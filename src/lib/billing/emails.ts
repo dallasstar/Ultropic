@@ -1,3 +1,4 @@
+import { configuredAppUrl } from "@/lib/app-url";
 import { pool } from "@/lib/db";
 import { isEmailConfigured, sendEmail } from "@/lib/email/resend";
 import {
@@ -7,7 +8,7 @@ import {
   welcomeEmail,
 } from "@/lib/email/templates";
 
-const APP_URL = process.env.NEXT_PUBLIC_APP_URL ?? "https://ultropic.com";
+const APP_URL = configuredAppUrl();
 const DAY_MS = 86_400_000;
 
 // Fixed allowlist — these are the only column names ever interpolated below.

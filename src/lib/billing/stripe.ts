@@ -1,5 +1,7 @@
 import Stripe from "stripe";
 
+import { configuredAppUrl } from "@/lib/app-url";
+
 import type { SubscriptionStatus } from "./store";
 
 let client: Stripe | null = null;
@@ -46,9 +48,5 @@ export function mapSubscriptionStatus(
 
 /** Resolve the app's base URL for Checkout/Portal redirects. */
 export function appOrigin(req: Request): string {
-  return (
-    req.headers.get("origin") ??
-    process.env.NEXT_PUBLIC_APP_URL ??
-    "https://ultropic.com"
-  );
+  return req.headers.get("origin") ?? configuredAppUrl();
 }

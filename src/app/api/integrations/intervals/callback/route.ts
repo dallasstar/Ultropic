@@ -58,7 +58,7 @@ async function recalibrateAfterConnect(userId: string) {
 export async function GET(request: NextRequest) {
   const session = await getSession();
   if (!session) {
-    return NextResponse.redirect(new URL("/", request.nextUrl.origin));
+    return NextResponse.redirect(new URL("/login", request.nextUrl.origin));
   }
 
   if (!getIntervalsConfig()) {

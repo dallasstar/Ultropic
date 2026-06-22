@@ -9,12 +9,13 @@ import {
   markCoachMessagesDelivered,
   revertCoachMessageDelivery,
 } from "@/lib/coach/store";
+import { configuredAppUrl } from "@/lib/app-url";
 import { pool } from "@/lib/db";
 import { isEmailConfigured, sendEmail } from "@/lib/email/resend";
 import { coachNotificationEmail } from "@/lib/email/templates";
 import { localHourInTimeZone, startOfLocalDayInUtc } from "@/lib/time";
 
-const APP_URL = process.env.NEXT_PUBLIC_APP_URL ?? "https://ultropic.com";
+const APP_URL = configuredAppUrl();
 const QUIET_START_HOUR = 8; // local — don't email before 08:00
 const QUIET_END_HOUR = 21; // local — or after 21:00 (exclusive)
 

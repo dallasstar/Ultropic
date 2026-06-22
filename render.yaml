@@ -87,7 +87,7 @@ services:
     startCommand: npm start
     healthCheckPath: /
     domains:
-      - staging.ultropic.com
+      - app-staging.ultropic.com
     envVars:
       - key: NODE_ENV
         value: production # keep prod runtime behaviour; staging-ness is APP_ENV
@@ -152,11 +152,11 @@ envVarGroups:
   - name: ultropic-prod
     envVars:
       - key: BETTER_AUTH_URL
-        value: https://ultropic.com
+        value: https://app.ultropic.com
       - key: NEXT_PUBLIC_APP_URL
-        value: https://ultropic.com
+        value: https://app.ultropic.com
       - key: INTERVALS_REDIRECT_URI
-        value: https://ultropic.com/api/integrations/intervals/callback
+        value: https://app.ultropic.com/api/integrations/intervals/callback
       - key: BETTER_AUTH_SECRET
         sync: false
       - key: INTERVALS_CLIENT_ID
@@ -193,11 +193,11 @@ envVarGroups:
   - name: ultropic-staging
     envVars:
       - key: BETTER_AUTH_URL
-        value: https://staging.ultropic.com
+        value: https://app-staging.ultropic.com
       - key: NEXT_PUBLIC_APP_URL
-        value: https://staging.ultropic.com
+        value: https://app-staging.ultropic.com
       - key: INTERVALS_REDIRECT_URI
-        value: https://staging.ultropic.com/api/integrations/intervals/callback
+        value: https://app-staging.ultropic.com/api/integrations/intervals/callback
       - key: BETTER_AUTH_SECRET
         sync: false
       - key: STAGING_USER

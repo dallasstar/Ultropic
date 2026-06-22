@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 
+import { configuredAppUrl } from "@/lib/app-url";
 import { verifyUnsubToken } from "@/lib/coach/email-token";
 import { setCoachEmailPaused } from "@/lib/dashboard/user-settings";
 
@@ -10,7 +11,7 @@ import { setCoachEmailPaused } from "@/lib/dashboard/user-settings";
 
 export const dynamic = "force-dynamic";
 
-const APP_URL = process.env.NEXT_PUBLIC_APP_URL ?? "https://ultropic.com";
+const APP_URL = configuredAppUrl();
 
 function html(body: string, status: number): NextResponse {
   return new NextResponse(

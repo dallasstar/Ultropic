@@ -1,5 +1,6 @@
 import Link from "next/link";
 
+import { appUrl } from "@/lib/app-url";
 import { listMarketingPages } from "@/lib/marketing/content";
 
 // Marketing pages are static, but advertise a short shared-cache lifetime so a
@@ -46,10 +47,10 @@ export default function MarketingLayout({
                 {p.nav}
               </Link>
             ))}
-          <Link className="mkt-signin" href="/login">
+          <Link className="mkt-signin" href={appUrl("/login")}>
             Sign in
           </Link>
-          <Link className="mkt-cta" href="/login?mode=signup">
+          <Link className="mkt-cta" href={appUrl("/login?mode=signup")}>
             Start free
           </Link>
         </nav>
