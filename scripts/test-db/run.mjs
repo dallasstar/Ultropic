@@ -51,15 +51,11 @@ await withPool((pool) =>
   pool.query("DROP SCHEMA IF EXISTS public CASCADE; CREATE SCHEMA public;"),
 );
 
-step("auth:migrate (Better Auth schema)", "npx", [
-  "--yes",
-  "auth@latest",
-  "migrate",
-  "--config",
-  "src/lib/auth.ts",
-  "--yes",
-]);
-step("db:migrate (app migrations)", "node", ["scripts/run-migrations.mjs"]);
+// Run the same npm scripts the deploy runs, so CI exercises the real commands
+// (the pinned local `auth` CLI + the ledgered migration runner) rather than a
+// drifting `npx auth@latest`.
+step("auth:migrate (Better Auth schema)", "npm", ["run", "auth:migrate"]);
+step("db:migrate (app migrations)", "npm", ["run", "db:migrate"]);
 
 const seedSql = readFileSync(join(__dirname, "seed.sql"), "utf8");
 await withPool((pool) => pool.query(seedSql));
