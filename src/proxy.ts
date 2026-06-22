@@ -7,6 +7,8 @@ import { type NextRequest, NextResponse } from "next/server";
 //   - marks every response noindex so staging never lands in search results.
 
 const REALM = "Ultropic Staging";
+const OLD_STAGING_HOST = "staging.ultropic.com";
+const STAGING_APP_ORIGIN = "https://app-staging.ultropic.com";
 
 // Server-to-server callers / email recipients that can't present Basic Auth must
 // stay reachable. The Stripe webhook is secured by signature verification; the
@@ -23,6 +25,21 @@ export function proxy(req: NextRequest) {
   // Prod / local: do nothing.
   if (process.env.APP_ENV !== "staging") {
     return NextResponse.next();
+  }
+
+  const host = (
+    req.headers.get("x-forwarded-host") ??
+    req.headers.get("host") ??
+    ""
+  )
+    .split(":")[0]
+    .toLowerCase();
+
+  if (host === OLD_STAGING_HOST) {
+    return NextResponse.redirect(
+      new URL(`${req.nextUrl.pathname}${req.nextUrl.search}`, STAGING_APP_ORIGIN),
+      307,
+    );
   }
 
   const { pathname } = req.nextUrl;
