@@ -25,6 +25,8 @@ export const socialProvidersEnabled = {
 
 // Google and Apple both return verified emails, so it's safe to auto-link a
 // social login to an existing email/password account with the same address.
+// Local password accounts are not email-verified today, so let the trusted
+// provider's verified email claim the matching account.
 const trustedProviders: ("google" | "apple")[] = [];
 if (googleConfigured) trustedProviders.push("google");
 if (appleConfigured) trustedProviders.push("apple");
@@ -58,6 +60,7 @@ export const auth = betterAuth({
     accountLinking: {
       enabled: true,
       trustedProviders,
+      requireLocalEmailVerified: false,
     },
   },
   user: {
