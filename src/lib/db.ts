@@ -18,6 +18,16 @@ if (!connectionString) {
   console.warn("DATABASE_URL is not set. Better Auth will fail until it is configured.");
 }
 
+function isLocalConnectionString(value: string | undefined) {
+  if (!value) return false;
+  try {
+    const host = new URL(value).hostname;
+    return host === "localhost" || host === "127.0.0.1" || host === "::1";
+  } catch {
+    return false;
+  }
+}
+
 declare global {
   var ultropicPgPool: Pool | undefined;
 }
@@ -32,7 +42,7 @@ export const pool =
     // One runaway query must not pin a pooled connection indefinitely.
     statement_timeout: 15_000,
     ssl:
-      process.env.NODE_ENV === "production"
+      process.env.NODE_ENV === "production" && !isLocalConnectionString(connectionString)
         ? { rejectUnauthorized: false }
         : undefined,
   });
