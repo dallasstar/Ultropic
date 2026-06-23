@@ -329,7 +329,9 @@ export default function DashboardClient({
     setDeleting(true);
     setDeleteMsg("");
     try {
-      const { error } = await authClient.deleteUser({ callbackURL: "/" });
+      const { error } = await authClient.deleteUser({
+        callbackURL: "/account-deleted",
+      });
       setDeleteMsg(
         error
           ? (error.message ?? "Couldn't start account deletion. Please try again.")

@@ -9,6 +9,16 @@ import { authClient } from "@/lib/auth-client";
 type AuthMode = "login" | "signup";
 type SocialProvider = "google" | "apple";
 
+function socialErrorMessage(error: string | null, provider: string | null) {
+  if (!error) return "";
+  const providerName =
+    provider === "google" ? "Google" : provider === "apple" ? "Apple" : "social";
+  if (error === "signup_disabled") {
+    return `No Ultropic account exists for that ${providerName} account. Use Get started to create one.`;
+  }
+  return "That social sign-in didn't complete. Please try again.";
+}
+
 function GoogleIcon() {
   return (
     <svg width="17" height="17" viewBox="0 0 18 18" aria-hidden="true">
@@ -73,25 +83,27 @@ export default function LoginClient({
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [message, setMessage] = useState(
-    searchParams.get("error") === "social"
-      ? "That sign-in didn't complete. Please try again."
-      : "",
+    socialErrorMessage(searchParams.get("error"), searchParams.get("provider")),
   );
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [socialBusy, setSocialBusy] = useState<SocialProvider | null>(null);
   const hasSocial = providers.google || providers.apple;
 
+  function switchMode(nextMode: AuthMode) {
+    setMode(nextMode);
+    setMessage("");
+  }
+
   async function signInSocial(provider: SocialProvider) {
     setSocialBusy(provider);
     setMessage("");
     try {
-      // New and returning users land in the app; onboarding stays non-blocking
-      // through the in-app nudge/modal.
       await authClient.signIn.social({
         provider,
         callbackURL: "/today",
         newUserCallbackURL: "/today",
-        errorCallbackURL: "/login?error=social",
+        errorCallbackURL: `/login?mode=${mode}&provider=${provider}`,
+        requestSignUp: mode === "signup",
       });
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "Sign-in failed");
@@ -157,14 +169,14 @@ export default function LoginClient({
             <div className="tabs">
               <button
                 className={mode === "login" ? "tab active" : "tab"}
-                onClick={() => setMode("login")}
+                onClick={() => switchMode("login")}
                 type="button"
               >
                 Sign in
               </button>
               <button
                 className={mode === "signup" ? "tab active" : "tab"}
-                onClick={() => setMode("signup")}
+                onClick={() => switchMode("signup")}
                 type="button"
               >
                 Get started
