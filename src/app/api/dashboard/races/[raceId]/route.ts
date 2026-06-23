@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 
+import { apiEntitlementGate } from "@/lib/billing/entitlement";
 import {
   deleteRace,
   getRaceById,
@@ -22,6 +23,9 @@ export async function PATCH(
   { params }: { params: Promise<{ raceId: string }> },
 ) {
   const session = await requireSession();
+  const gate = await apiEntitlementGate(session.user.id);
+  if (gate) return gate;
+
   const { raceId } = await params;
   const body = (await request.json().catch(() => null)) as Record<
     string,
@@ -83,6 +87,9 @@ export async function DELETE(
   { params }: { params: Promise<{ raceId: string }> },
 ) {
   const session = await requireSession();
+  const gate = await apiEntitlementGate(session.user.id);
+  if (gate) return gate;
+
   const { raceId } = await params;
   const current = await getRaceById(raceId);
   // Removing the anchor race re-anchors to the next A (or general) → regenerate.

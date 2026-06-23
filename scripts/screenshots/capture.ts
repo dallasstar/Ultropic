@@ -6,7 +6,7 @@ import { ensureOutputDir, getScreenshotEnv, waitForHttp } from "./common";
 import { getScenario } from "./scenarios";
 
 const VIEWPORTS = {
-  mobile: { width: 390, height: 844 },
+  mobile: { width: 375, height: 667 },
   desktop: { width: 1440, height: 1100 },
 } as const;
 

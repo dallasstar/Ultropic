@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 
+import { getEntitlement } from "@/lib/billing/entitlement";
 import { getIntervalsConfig } from "@/lib/intervals/config";
 import { createOAuthState } from "@/lib/intervals/oauth-state";
 import { buildAuthorizeUrl } from "@/lib/intervals/tokens";
@@ -11,6 +12,11 @@ export async function GET(request: NextRequest) {
 
   if (!session) {
     return NextResponse.redirect(new URL("/login", origin));
+  }
+
+  const entitlement = await getEntitlement(session.user.id);
+  if (!entitlement.hasAccess) {
+    return NextResponse.redirect(new URL("/subscribe", origin));
   }
 
   if (!getIntervalsConfig()) {

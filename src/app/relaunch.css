@@ -5137,6 +5137,37 @@
   gap: 8px;
   margin-top: 12px;
 }
+.races-view.screenshot-compact {
+  padding-bottom: 24px;
+}
+.races-view.screenshot-compact .races-head .btn,
+.races-view.screenshot-compact .race-actions {
+  display: none;
+}
+.races-view.screenshot-compact .races-legend {
+  gap: 10px;
+  margin-top: 10px;
+}
+.races-view.screenshot-compact .races-month {
+  margin: 10px 0 6px;
+}
+.races-view.screenshot-compact .race-body {
+  padding: 9px 12px;
+}
+.races-view.screenshot-compact .race-note {
+  display: none;
+}
+.races-view.screenshot-compact .race-anchor-chip {
+  margin-top: 5px;
+}
+.app-root:has(.races-view.screenshot-compact) .coach-launch {
+  display: none;
+}
+@media (max-width: 760px) {
+  .app-root:has(.races-view.screenshot-compact) .tabbar {
+    display: flex;
+  }
+}
 .races-past {
   margin-top: 22px;
 }

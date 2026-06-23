@@ -1,5 +1,6 @@
 import { after, NextRequest, NextResponse } from "next/server";
 
+import { getEntitlement } from "@/lib/billing/entitlement";
 import {
   getTrainingConfigurationByUserId,
   isPlannableConfiguration,
@@ -37,6 +38,13 @@ function settingsRedirect(
   return response;
 }
 
+function subscribeRedirect(request: NextRequest) {
+  const baseUrl = process.env.BETTER_AUTH_URL ?? request.nextUrl.origin;
+  const response = NextResponse.redirect(new URL("/subscribe", baseUrl));
+  response.cookies.delete("intervals_return");
+  return response;
+}
+
 /**
  * Recalibrate the plan from real device data once a watch is connected.
  * Always scheduled (not gated on alreadyInFlight): runPlanGeneration takes the
@@ -59,6 +67,11 @@ export async function GET(request: NextRequest) {
   const session = await getSession();
   if (!session) {
     return NextResponse.redirect(new URL("/login", request.nextUrl.origin));
+  }
+
+  const entitlement = await getEntitlement(session.user.id);
+  if (!entitlement.hasAccess) {
+    return subscribeRedirect(request);
   }
 
   if (!getIntervalsConfig()) {

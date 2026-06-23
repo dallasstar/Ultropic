@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 
+import { apiEntitlementGate } from "@/lib/billing/entitlement";
 import { pool } from "@/lib/db";
 import { getUserProfileByUserId } from "@/lib/dashboard/user-settings";
 import { geocodeSingaporePostal } from "@/lib/location/onemap";
@@ -23,6 +24,9 @@ type WorkoutRow = {
 
 export async function POST(request: Request) {
   const session = await requireSession();
+  const gate = await apiEntitlementGate(session.user.id);
+  if (gate) return gate;
+
   const body = (await request.json().catch(() => null)) as
     | { workoutId?: string; postalCode?: string }
     | null;

@@ -95,6 +95,16 @@ async function seedMonthsImprovingMissedDays(pool: pg.Pool, userId: string) {
   );
 
   await pool.query(
+    `INSERT INTO races
+       (race_id, user_id, name, race_date, priority, distance, distance_unit,
+        elevation_gain, elevation_unit, target_surface, target_time_minutes,
+        ambition, status)
+     VALUES ('scenario-race-3', $1, 'East Coast 10K rust-buster', $2, 'C',
+       10, 'km', 30, 'm', 'pavement', 49, 'finish_strong', 'planned')`,
+    [userId, addDays(today, 17)],
+  );
+
+  await pool.query(
     `INSERT INTO training_configurations
        (user_id, goals_description, target_distance, target_distance_unit,
         target_elevation_gain, target_elevation_unit, target_race_time_minutes,
@@ -371,9 +381,9 @@ export const scenarios: Record<string, Scenario> = {
         selector: '[data-screenshot-target="progress"]',
       },
       {
-        name: "week-missed-days",
-        path: "/week?w=-1",
-        selector: '[data-screenshot-target="week"]',
+        name: "race-calendar",
+        path: "/races",
+        selector: '[data-screenshot-target="races"]',
       },
       {
         name: "today-adjusted",

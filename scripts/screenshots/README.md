@@ -43,5 +43,5 @@ Add a new entry in `scenarios.ts` with:
 Keep scenario copy neutral until it is explicitly approved for the public site.
 
 Desktop captures crop to the requested app content selector. Phone captures use
-the real mobile viewport so fixed app chrome stays in the same place a user would
-see it.
+a compact 375x667 mobile viewport so fixed app chrome stays in the same place a
+user would see it while staying practical for marketing cards.

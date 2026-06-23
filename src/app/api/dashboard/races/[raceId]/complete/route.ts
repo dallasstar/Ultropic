@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 
+import { apiEntitlementGate } from "@/lib/billing/entitlement";
 import { completeRace } from "@/lib/dashboard/user-settings";
 import { numOrNull } from "@/lib/dashboard/race-validation";
 import { requireSession } from "@/lib/session";
@@ -16,6 +17,9 @@ export async function POST(
   { params }: { params: Promise<{ raceId: string }> },
 ) {
   const session = await requireSession();
+  const gate = await apiEntitlementGate(session.user.id);
+  if (gate) return gate;
+
   const { raceId } = await params;
   const body = (await request.json().catch(() => null)) as Record<
     string,

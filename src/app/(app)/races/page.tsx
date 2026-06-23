@@ -3,6 +3,7 @@ import {
   getTrainingConfigurationByUserId,
   getUserTimezone,
 } from "@/lib/dashboard/user-settings";
+import { isScreenshotMode } from "@/lib/screenshot-mode";
 import { requireSession } from "@/lib/session";
 import { todayInTimeZone } from "@/lib/time";
 
@@ -38,6 +39,7 @@ export default async function RacesPage() {
     <RacesClient
       races={view}
       anchorRaceId={training?.anchorRaceId ?? null}
+      screenshotMode={isScreenshotMode()}
       today={todayInTimeZone(tz)}
     />
   );

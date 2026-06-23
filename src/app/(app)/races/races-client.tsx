@@ -135,10 +135,12 @@ function formFromRace(r: RaceView): FormState {
 export default function RacesClient({
   races,
   anchorRaceId,
+  screenshotMode = false,
   today,
 }: {
   races: RaceView[];
   anchorRaceId: string | null;
+  screenshotMode?: boolean;
   today: string;
 }) {
   const router = useRouter();
@@ -298,7 +300,10 @@ export default function RacesClient({
   }
 
   return (
-    <div className="races-view">
+    <div
+      className={screenshotMode ? "races-view screenshot-compact" : "races-view"}
+      data-screenshot-target="races"
+    >
       <header className="top">
         <div className="races-head">
           <div>
@@ -480,10 +485,7 @@ function RaceCard({
         {spec ? <div className="race-spec">{spec}</div> : null}
         {isPast && result ? <div className="race-result">{result}</div> : null}
         {!isPast && PRIORITY_NOTE[race.priority] ? (
-          <div className="race-note">
-            {PRIORITY_NOTE[race.priority]}
-            {race.priority !== "A" ? " · plan tailoring coming soon" : ""}
-          </div>
+          <div className="race-note">{PRIORITY_NOTE[race.priority]}</div>
         ) : null}
         <div className="race-actions">
           <button className="btn ghost sm" onClick={onEdit} type="button">
