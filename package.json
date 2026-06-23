@@ -4,6 +4,7 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint .",
+    "typecheck": "tsc --noEmit --incremental false",
     "auth:generate": "auth generate --config src/lib/auth.ts",
     "auth:migrate": "auth migrate --config src/lib/auth.ts --yes",
     "db:migrate": "node scripts/run-migrations.mjs",

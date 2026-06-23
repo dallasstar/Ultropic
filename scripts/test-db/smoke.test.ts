@@ -1090,7 +1090,7 @@ test("applyVolumeRamp — methodology taper length changes the ramp", async () =
     targetDistanceUnit: "km",
     priorityRaceDistanceKm: null,
     raceAmbition: "finish_strong",
-  } as never;
+  } as unknown as TrainingConfiguration;
 
   const r2 = applyVolumeRamp(weeks as never, t, 50, 2);
   const r3 = applyVolumeRamp(weeks as never, t, 50, 3);
@@ -1128,7 +1128,7 @@ test("safe-start volume ramp — personal best begins at current weekly volume",
     targetSurface: "pavement",
     priorityRaceDistanceKm: 21.1,
     raceAmbition: "personal_best",
-  } as never;
+  } as unknown as TrainingConfiguration;
 
   const backbone = selectVolumeBackbone(half, 50, weeks.length, 2);
   assert.equal(backbone?.scheduleKey, "frr-half-31-47");
@@ -1183,7 +1183,7 @@ test("phase strategy — long-horizon ultra PB uses rolling prep before race bui
     priorityRaceDistanceKm: 50,
     raceAmbition: "personal_best",
     availableDays: ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat"],
-  } as never;
+  } as unknown as TrainingConfiguration;
   const backbone = selectVolumeBackbone(ultra, 70, weeks.length, 4);
   const methodology = methodologyFromTraining(ultra);
   const ramped = applyDurationTargets(
@@ -1283,7 +1283,7 @@ test("phase strategy — road marathon PB handoff uses final 18-week build", asy
     targetSurface: "pavement",
     raceAmbition: "personal_best",
     availableDays: ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat"],
-  } as never;
+  } as unknown as TrainingConfiguration;
   const backbone = selectVolumeBackbone(marathon, 130, weeks.length, 3);
   assert.equal(backbone?.durationWeeks, 18);
   const ramped = applyVolumeRamp(weeks as never, marathon, 130, 3, backbone);
@@ -1337,7 +1337,7 @@ test("phase strategy — 100M PB handoff uses final 20-week Koop build", async (
     targetElevationUnit: "m",
     raceAmbition: "personal_best",
     availableDays: ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat"],
-  } as never;
+  } as unknown as TrainingConfiguration;
   const backbone = selectVolumeBackbone(hundredMile, 120, weeks.length, 4, 720);
   assert.equal(backbone?.durationWeeks, 20);
   const ramped = applyDurationTargets(
@@ -1392,7 +1392,7 @@ test("phase strategy — no-race 5K PB gets a rolling performance build", async 
     targetSurface: "pavement",
     raceAmbition: "personal_best",
     availableDays: ["Mon", "Tue", "Wed", "Thu", "Sat"],
-  } as never;
+  } as unknown as TrainingConfiguration;
   const backbone = selectVolumeBackbone(noRace5k, 45, weeks.length, 2);
   const ramped = applyVolumeRamp(weeks as never, noRace5k, 45, 2, backbone);
   const phased = applyPhaseStrategy({
@@ -1448,7 +1448,7 @@ test("phase strategy — dated 5K PB still uses race periodization and taper", a
     targetSurface: "pavement",
     raceAmbition: "personal_best",
     availableDays: ["Mon", "Tue", "Wed", "Thu", "Sat"],
-  } as never;
+  } as unknown as TrainingConfiguration;
   const backbone = selectVolumeBackbone(dated5k, 45, weeks.length, 2);
   const ramped = applyVolumeRamp(weeks as never, dated5k, 45, 2, backbone);
   const phased = applyPhaseStrategy({
@@ -1487,7 +1487,7 @@ test("phase strategy — no-race PB with low availability falls back to performa
     targetSurface: "pavement",
     raceAmbition: "personal_best",
     availableDays: ["Mon", "Wed", "Sat"],
-  } as never;
+  } as unknown as TrainingConfiguration;
   const backbone = selectVolumeBackbone(lowAvailability, 35, weeks.length, 2);
   const ramped = applyVolumeRamp(weeks as never, lowAvailability, 35, 2, backbone);
   const phased = applyPhaseStrategy({
@@ -1572,7 +1572,7 @@ test("availability feasibility — book-safe day counts and constrained caps", a
     targetSurface: "technical_trail",
     raceAmbition: "finish",
     availableDays: ["Mon", "Wed", "Fri"],
-  } as never;
+  } as unknown as TrainingConfiguration;
   const impossible = evaluateAvailabilityFeasibility(hundredMile, {
     currentWeeklyKm: 50,
   });
@@ -1610,7 +1610,7 @@ test("availability feasibility — book-safe day counts and constrained caps", a
     targetSurface: "technical_trail",
     raceAmbition: "finish",
     availableDays: ["Mon", "Wed", "Sat", "Sun"],
-  } as never;
+  } as unknown as TrainingConfiguration;
   const constrained100k = evaluateAvailabilityFeasibility(hundredK, {
     currentWeeklyKm: 55,
   });
@@ -1637,7 +1637,7 @@ test("availability feasibility — book-safe day counts and constrained caps", a
     targetSurface: "pavement",
     raceAmbition: "finish_strong",
     availableDays: ["Tue", "Thu", "Sat"],
-  } as never;
+  } as unknown as TrainingConfiguration;
   assert.equal(
     evaluateAvailabilityFeasibility(tenK, { currentWeeklyKm: 25 }).status,
     "feasible",
@@ -6176,7 +6176,7 @@ test("update_training tool: partial change merges, preserves the rest", async ()
     /confirm whether that weekly volume is correct/i,
     "coach asks before accepting an extreme weekly volume",
   );
-  let volumeRow = await pool.query<{ vol: string; raw: string | null }>(
+  const volumeRow = await pool.query<{ vol: string; raw: string | null }>(
     `SELECT reported_weekly_volume_km AS vol, weekly_volume_raw_km AS raw
      FROM training_configurations WHERE user_id = $1`,
     [uid],
@@ -6189,15 +6189,15 @@ test("update_training tool: partial change merges, preserves the rest", async ()
     available_days: ["Mon", "Wed", "Fri", "Sat"],
     confirm_unusual_volume: true,
   });
-  volumeRow = await pool.query<{ vol: string; raw: string | null; status: string | null }>(
+  const confirmedVolumeRow = await pool.query<{ vol: string; raw: string | null; status: string | null }>(
     `SELECT reported_weekly_volume_km AS vol, weekly_volume_raw_km AS raw,
             weekly_volume_sanity_status AS status
      FROM training_configurations WHERE user_id = $1`,
     [uid],
   );
-  assert.equal(Number(volumeRow.rows[0].vol), 250, "confirmed high volume stores planning cap");
-  assert.equal(Number(volumeRow.rows[0].raw), 500, "confirmed high volume preserves raw value");
-  assert.equal(volumeRow.rows[0].status, "capped", "confirmed high volume stores cap status");
+  assert.equal(Number(confirmedVolumeRow.rows[0].vol), 250, "confirmed high volume stores planning cap");
+  assert.equal(Number(confirmedVolumeRow.rows[0].raw), 500, "confirmed high volume preserves raw value");
+  assert.equal(confirmedVolumeRow.rows[0].status, "capped", "confirmed high volume stores cap status");
 
   // Change days + ambition + volume; distance must be untouched.
   await TOOL_HANDLERS.update_training(uid, {
