@@ -4,7 +4,7 @@ import CoachThread from "./coach-thread";
 
 export default function CoachClient() {
   return (
-    <div className="coach-view">
+    <div className="coach-view" data-screenshot-target="coach">
       <header className="top">
         <h1>Coach</h1>
         <p className="meta">

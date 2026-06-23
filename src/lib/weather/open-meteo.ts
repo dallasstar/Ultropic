@@ -1,6 +1,8 @@
 // Live heat-awareness via Open-Meteo (free, keyless). Network responses are
 // cached with Next's fetch data cache so repeated renders are cheap.
 
+import { isScreenshotMode } from "@/lib/screenshot-mode";
+
 export type LatLon = { lat: number; lon: number; label: string };
 
 // Sensible default for the SEA-focused MVP when geocoding is unavailable.
@@ -47,6 +49,19 @@ export type DayHeat = {
  */
 export async function getDailyHeat(loc: LatLon): Promise<Map<string, DayHeat>> {
   const map = new Map<string, DayHeat>();
+  if (isScreenshotMode()) {
+    const today = new Date();
+    for (let i = -7; i <= 21; i += 1) {
+      const d = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate() + i));
+      const date = d.toISOString().slice(0, 10);
+      map.set(date, {
+        date,
+        tempMaxC: 31,
+        feelsMaxC: 34,
+      });
+    }
+    return map;
+  }
   try {
     const url = `https://api.open-meteo.com/v1/forecast?latitude=${loc.lat}&longitude=${loc.lon}&daily=temperature_2m_max,apparent_temperature_max&timezone=auto&forecast_days=16`;
     const res = await fetch(url, { next: { revalidate: FORECAST_TTL } });

@@ -8,6 +8,9 @@
     "auth:migrate": "auth migrate --config src/lib/auth.ts --yes",
     "db:migrate": "node scripts/run-migrations.mjs",
     "test:db": "node scripts/test-db/run.mjs",
+    "screenshots:scenario": "tsx scripts/screenshots/scenario.ts",
+    "screenshots:capture": "tsx scripts/screenshots/capture.ts",
+    "screenshots:all": "tsx scripts/screenshots/all.ts",
     "send-trial-emails": "tsx scripts/send-trial-emails.ts",
     "proactive-sweep": "tsx scripts/proactive-sweep.ts"
   },
@@ -32,6 +35,7 @@
     "auth": "^1.6.11",
     "eslint": "^9.39.4",
     "eslint-config-next": "^16.2.6",
+    "playwright": "^1.61.0",
     "typescript": "^6.0.3"
   }
 }

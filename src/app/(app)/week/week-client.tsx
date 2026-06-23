@@ -54,7 +54,7 @@ export default function WeekClient({ view }: { view: WeekView }) {
   const otherRuns = view.runs.filter((r) => !r.matched);
 
   return (
-    <div className="week-view">
+    <div className="week-view" data-screenshot-target="week">
       <header className="top">
         <div>
           <h1>This week</h1>

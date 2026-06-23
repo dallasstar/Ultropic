@@ -70,7 +70,7 @@ export default async function ProgressPage() {
   const lastDate = v.fitness[v.fitness.length - 1]?.date;
 
   return (
-    <div className="progress-view">
+    <div className="progress-view" data-screenshot-target="progress">
       <header className="top">
         <h1>Progress</h1>
         <p className="meta">Your fitness, freshness, and training load over time.</p>

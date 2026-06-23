@@ -117,7 +117,7 @@ export default function TodayClient({ view }: { view: TodayView }) {
 
   if (!focus) {
     return (
-      <div className="today-view">
+      <div className="today-view" data-screenshot-target="today">
         <div className="empty">
           {building ? (
             <>
@@ -202,7 +202,7 @@ export default function TodayClient({ view }: { view: TodayView }) {
   );
 
   return (
-    <div className="today-view">
+    <div className="today-view" data-screenshot-target="today">
       <header className="top">
         <div>
           <h1>{focus.isToday ? "Today" : "Up next"}</h1>
