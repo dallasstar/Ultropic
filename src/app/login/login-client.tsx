@@ -85,12 +85,12 @@ export default function LoginClient({
     setSocialBusy(provider);
     setMessage("");
     try {
-      // Redirects the browser to the provider; new users land on /onboarding,
-      // returning users on /today (the layout gates onboarding either way).
+      // New and returning users land in the app; onboarding stays non-blocking
+      // through the in-app nudge/modal.
       await authClient.signIn.social({
         provider,
         callbackURL: "/today",
-        newUserCallbackURL: "/onboarding",
+        newUserCallbackURL: "/today",
         errorCallbackURL: "/login?error=social",
       });
     } catch (error) {
@@ -112,7 +112,12 @@ export default function LoginClient({
       const response =
         mode === "login"
           ? await authClient.signIn.email({ email, password })
-          : await authClient.signUp.email({ name, email, password });
+          : await authClient.signUp.email({
+              name,
+              email,
+              password,
+              callbackURL: "/today",
+            });
       if (response.error) {
         throw new Error(response.error.message ?? "Authentication failed");
       }
