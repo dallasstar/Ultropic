@@ -21,6 +21,12 @@ services:
     preDeployCommand: npm run auth:migrate && npm run db:migrate
     startCommand: npm start
     healthCheckPath: /
+    buildFilter:
+      ignoredPaths:
+        - ios/**
+        - fastlane/**
+        - docs/ios/**
+        - .github/workflows/ios*.yml
     envVars:
       - key: NODE_ENV
         value: production
@@ -41,6 +47,12 @@ services:
     schedule: "30 0 * * *" # 08:30 SGT daily
     buildCommand: npm ci
     startCommand: npm run send-trial-emails
+    buildFilter:
+      ignoredPaths:
+        - ios/**
+        - fastlane/**
+        - docs/ios/**
+        - .github/workflows/ios*.yml
     envVars:
       - key: NODE_ENV
         value: production
@@ -64,6 +76,12 @@ services:
     schedule: "0 * * * *" # top of every hour (UTC)
     buildCommand: npm ci
     startCommand: npm run proactive-sweep
+    buildFilter:
+      ignoredPaths:
+        - ios/**
+        - fastlane/**
+        - docs/ios/**
+        - .github/workflows/ios*.yml
     envVars:
       - key: NODE_ENV
         value: production
@@ -88,6 +106,12 @@ services:
     healthCheckPath: /
     domains:
       - app-staging.ultropic.com
+    buildFilter:
+      ignoredPaths:
+        - ios/**
+        - fastlane/**
+        - docs/ios/**
+        - .github/workflows/ios*.yml
     envVars:
       - key: NODE_ENV
         value: production # keep prod runtime behaviour; staging-ness is APP_ENV
@@ -108,6 +132,12 @@ services:
     schedule: "30 0 * * *"
     buildCommand: npm ci
     startCommand: npm run send-trial-emails
+    buildFilter:
+      ignoredPaths:
+        - ios/**
+        - fastlane/**
+        - docs/ios/**
+        - .github/workflows/ios*.yml
     envVars:
       - key: NODE_ENV
         value: production
@@ -128,6 +158,12 @@ services:
     schedule: "0 * * * *"
     buildCommand: npm ci
     startCommand: npm run proactive-sweep
+    buildFilter:
+      ignoredPaths:
+        - ios/**
+        - fastlane/**
+        - docs/ios/**
+        - .github/workflows/ios*.yml
     envVars:
       - key: NODE_ENV
         value: production
