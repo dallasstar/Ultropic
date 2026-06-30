@@ -235,6 +235,7 @@ export default function DashboardClient({
   initialPlan,
   initialSyncState,
   entitlement,
+  iosApp = false,
   surveyInitial,
   intervalsConnected,
   watchStatus,
@@ -250,6 +251,7 @@ export default function DashboardClient({
   initialPlan: PlanStatusView;
   initialSyncState: SyncStateView;
   entitlement: Entitlement;
+  iosApp?: boolean;
   surveyInitial: OnboardingInitial;
   intervalsConnected: boolean;
   watchStatus: WatchStatus;
@@ -525,7 +527,7 @@ export default function DashboardClient({
         <p className="meta">Connections, training target, and your profile.</p>
       </header>
 
-      <BillingCard entitlement={entitlement} />
+      <BillingCard entitlement={entitlement} iosApp={iosApp} />
 
       {/* Connections */}
       <section className="card">

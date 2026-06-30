@@ -13,6 +13,7 @@ import {
   recomputeAnchor,
 } from "@/lib/dashboard/user-settings";
 import { getConnectionByUserId } from "@/lib/intervals/connections";
+import { isIOSAppRequest } from "@/lib/mobile/platform";
 import { syncIntervalsData } from "@/lib/intervals/sync";
 import { isScreenshotMode } from "@/lib/screenshot-mode";
 import { requireSession } from "@/lib/session";
@@ -48,6 +49,7 @@ export default async function AppLayout({
     getCoachMessages(session.user.id),
     getConnectionByUserId(session.user.id),
   ]);
+  const iosApp = await isIOSAppRequest();
 
   // Background refresh across the whole app: pull Intervals history (throttled),
   // reconcile completed/missed workouts, then fill any missing coach feedback.
@@ -92,6 +94,7 @@ export default async function AppLayout({
       weekLabel="In training"
       trialStatus={entitlement.status}
       trialDaysLeft={entitlement.daysLeftInTrial}
+      iosApp={iosApp}
       onboardingCompleted={onboardingCompleted}
       intervalsConnected={Boolean(intervalsConnection)}
       initialMessages={initialMessages}

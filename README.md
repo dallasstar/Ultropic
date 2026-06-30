@@ -53,6 +53,11 @@ authentication.
   coaching reference material used when generating training plans.
 - Optionally set `OPENAI_TRAINING_PLAN_MODEL` to override the model used for
   training plan generation.
+- For iOS App Store subscriptions, set `APPLE_BUNDLE_ID`,
+  `APPLE_IAP_PRODUCT_MONTHLY`, `APPLE_APP_STORE_ISSUER_ID`,
+  `APPLE_APP_STORE_KEY_ID`, `APPLE_APP_STORE_PRIVATE_KEY`,
+  `APPLE_APP_APPLE_ID`, and `APPLE_ROOT_CERTIFICATES_PEM`. See
+  `ios/Ultropic/README.md` for the App Store Connect setup sequence.
 - Register this redirect URI with Intervals.icu:
   `https://ultropic.com/api/integrations/intervals/callback`
 - Run `npm run auth:migrate` and `npm run db:migrate` against the production

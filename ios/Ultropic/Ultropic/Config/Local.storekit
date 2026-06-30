@@ -1,0 +1,61 @@
+{
+  "identifier" : "UltropicLocalStoreKit",
+  "nonRenewingSubscriptions" : [
+
+  ],
+  "products" : [
+
+  ],
+  "settings" : {
+    "_failTransactionsEnabled" : false,
+    "_locale" : "en_SG",
+    "_storefront" : "SGP",
+    "_storeKitErrors" : [
+
+    ]
+  },
+  "subscriptionGroups" : [
+    {
+      "id" : "2147483647",
+      "localizations" : [
+        {
+          "description" : "Adaptive running coaching from Ultropic.",
+          "displayName" : "Ultropic Membership",
+          "locale" : "en_SG"
+        }
+      ],
+      "name" : "Ultropic Membership",
+      "subscriptions" : [
+        {
+          "adHocOffers" : [
+
+          ],
+          "codeOffers" : [
+
+          ],
+          "displayPrice" : "19.98",
+          "familyShareable" : false,
+          "groupNumber" : 1,
+          "internalID" : "com.ultropic.membership.monthly",
+          "introductoryOffer" : null,
+          "localizations" : [
+            {
+              "description" : "Monthly access to adaptive running plans and coach chat.",
+              "displayName" : "Ultropic Monthly",
+              "locale" : "en_SG"
+            }
+          ],
+          "productID" : "com.ultropic.membership.monthly",
+          "recurringSubscriptionPeriod" : "P1M",
+          "referenceName" : "Ultropic Monthly",
+          "subscriptionGroupID" : "2147483647",
+          "type" : "RecurringSubscription"
+        }
+      ]
+    }
+  ],
+  "version" : {
+    "major" : 4,
+    "minor" : 0
+  }
+}

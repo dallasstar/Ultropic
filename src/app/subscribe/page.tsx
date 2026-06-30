@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
 
 import { getEntitlement } from "@/lib/billing/entitlement";
+import { isIOSAppRequest } from "@/lib/mobile/platform";
 import { requireSession } from "@/lib/session";
 
 import SubscribeClient from "./subscribe-client";
@@ -8,6 +9,7 @@ import SubscribeClient from "./subscribe-client";
 export default async function SubscribePage() {
   const session = await requireSession();
   const entitlement = await getEntitlement(session.user.id);
+  const iosApp = await isIOSAppRequest();
 
   // Anyone who still has access (exempt / active / within trial) belongs in the
   // app, not on the paywall.
@@ -47,10 +49,14 @@ export default async function SubscribePage() {
           post-run feedback, and coach chat.
         </p>
 
-        <div className="pay-price">
-          <span className="pay-amount">SGD 20</span>
-          <span className="pay-per">/ month</span>
-        </div>
+        {iosApp ? (
+          <p className="pay-sub">Subscribe securely with your App Store account.</p>
+        ) : (
+          <div className="pay-price">
+            <span className="pay-amount">SGD 20</span>
+            <span className="pay-per">/ month</span>
+          </div>
+        )}
         <ul className="pay-list">
           <li>A plan built on your real training</li>
           <li>Pacing built from your own runs</li>
@@ -58,7 +64,7 @@ export default async function SubscribePage() {
           <li>Cancel anytime</li>
         </ul>
 
-        <SubscribeClient expired={expired} />
+        <SubscribeClient expired={expired} iosApp={iosApp} />
       </div>
     </main>
   );

@@ -5,7 +5,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { useState } from "react";
 
 import { authClient } from "@/lib/auth-client";
-import { startCheckout } from "@/lib/billing/client";
+import { startApplePurchase, startCheckout } from "@/lib/billing/client";
 import type { EntitlementStatus } from "@/lib/billing/entitlement";
 import type { RaceInfo } from "@/lib/training-plans/views";
 
@@ -61,6 +61,7 @@ export default function AppShell({
   weekLabel,
   trialStatus,
   trialDaysLeft,
+  iosApp = false,
   onboardingCompleted = true,
   intervalsConnected = false,
   initialMessages,
@@ -72,6 +73,7 @@ export default function AppShell({
   weekLabel: string;
   trialStatus?: EntitlementStatus;
   trialDaysLeft?: number | null;
+  iosApp?: boolean;
   onboardingCompleted?: boolean;
   intervalsConnected?: boolean;
   initialMessages: Msg[];
@@ -94,7 +96,7 @@ export default function AppShell({
   async function handleUpgrade() {
     setUpgrading(true);
     try {
-      await startCheckout();
+      await (iosApp ? startApplePurchase() : startCheckout());
     } catch {
       setUpgrading(false);
     }
@@ -204,7 +206,9 @@ export default function AppShell({
               {trialDaysLeft === 1
                 ? "Last day of your free trial"
                 : `${trialDaysLeft} days left in your free trial`}
-              <span className="trial-sub"> · then SGD 20/month</span>
+              <span className="trial-sub">
+                {iosApp ? " · continue with App Store" : " · then SGD 20/month"}
+              </span>
             </span>
             <button
               className="trial-cta"
@@ -212,7 +216,11 @@ export default function AppShell({
               onClick={() => void handleUpgrade()}
               type="button"
             >
-              {upgrading ? "Opening…" : "Subscribe"}
+              {upgrading
+                ? "Opening…"
+                : iosApp
+                  ? "Subscribe with App Store"
+                  : "Subscribe"}
             </button>
           </div>
         ) : null}

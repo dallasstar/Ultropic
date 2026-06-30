@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 
+import { getAppleAccess, type AppleAccess } from "./apple";
 import { type BillingRow, ensureBilling } from "./store";
 
 export type EntitlementStatus =
@@ -14,39 +15,84 @@ export type EntitlementStatus =
 export type Entitlement = {
   hasAccess: boolean;
   status: EntitlementStatus;
+  billingProvider: "none" | "trial" | "stripe" | "apple" | "exempt";
   billingExempt: boolean;
   trialEndsAt: string | null;
   daysLeftInTrial: number | null;
+  appleAccess?: AppleAccess | null;
 };
 
 const DAY_MS = 86_400_000;
 
-export function entitlementFromRow(row: BillingRow): Entitlement {
+export function entitlementFromRow(
+  row: BillingRow,
+  appleAccess: AppleAccess | null = null,
+): Entitlement {
   const base = {
     billingExempt: row.billingExempt,
     trialEndsAt: row.trialEndsAt,
+    appleAccess,
   };
 
   if (row.billingExempt) {
-    return { ...base, hasAccess: true, status: "exempt", daysLeftInTrial: null };
+    return {
+      ...base,
+      hasAccess: true,
+      status: "exempt",
+      billingProvider: "exempt",
+      daysLeftInTrial: null,
+    };
   }
   if (row.subscriptionStatus === "active") {
-    return { ...base, hasAccess: true, status: "active", daysLeftInTrial: null };
+    return {
+      ...base,
+      hasAccess: true,
+      status: "active",
+      billingProvider: "stripe",
+      daysLeftInTrial: null,
+    };
   }
   if (row.subscriptionStatus === "past_due") {
     // Keep access during the dunning grace window; webhooks flip to canceled
     // once Stripe gives up retrying.
-    return { ...base, hasAccess: true, status: "past_due", daysLeftInTrial: null };
+    return {
+      ...base,
+      hasAccess: true,
+      status: "past_due",
+      billingProvider: "stripe",
+      daysLeftInTrial: null,
+    };
+  }
+  if (appleAccess?.hasAccess) {
+    return {
+      ...base,
+      hasAccess: true,
+      status: appleAccess.status === "grace" ? "past_due" : "active",
+      billingProvider: "apple",
+      daysLeftInTrial: null,
+    };
   }
   if (row.subscriptionStatus === "canceled") {
-    return { ...base, hasAccess: false, status: "canceled", daysLeftInTrial: 0 };
+    return {
+      ...base,
+      hasAccess: false,
+      status: "canceled",
+      billingProvider: "none",
+      daysLeftInTrial: 0,
+    };
   }
 
   // No active subscription. The trial clock only exists once it's been started
   // (first plan generation). Before that the user has full access with no
   // countdown; after, it's the normal trialing/expired split.
   if (row.trialEndsAt === null) {
-    return { ...base, hasAccess: true, status: "pre_trial", daysLeftInTrial: null };
+    return {
+      ...base,
+      hasAccess: true,
+      status: "pre_trial",
+      billingProvider: "trial",
+      daysLeftInTrial: null,
+    };
   }
   const trialMs = new Date(row.trialEndsAt).getTime();
   const now = Date.now();
@@ -55,10 +101,17 @@ export function entitlementFromRow(row: BillingRow): Entitlement {
       ...base,
       hasAccess: true,
       status: "trialing",
+      billingProvider: "trial",
       daysLeftInTrial: Math.max(1, Math.ceil((trialMs - now) / DAY_MS)),
     };
   }
-  return { ...base, hasAccess: false, status: "expired", daysLeftInTrial: 0 };
+  return {
+    ...base,
+    hasAccess: false,
+    status: "expired",
+    billingProvider: "none",
+    daysLeftInTrial: 0,
+  };
 }
 
 /**
@@ -67,7 +120,8 @@ export function entitlementFromRow(row: BillingRow): Entitlement {
  */
 export async function getEntitlement(userId: string): Promise<Entitlement> {
   const row = await ensureBilling(userId);
-  return entitlementFromRow(row);
+  const appleAccess = await getAppleAccess(userId);
+  return entitlementFromRow(row, appleAccess);
 }
 
 /**

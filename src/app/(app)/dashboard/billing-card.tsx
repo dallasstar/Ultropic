@@ -2,7 +2,13 @@
 
 import { useState } from "react";
 
-import { openBillingPortal, startCheckout } from "@/lib/billing/client";
+import {
+  manageAppleSubscription,
+  openBillingPortal,
+  restoreApplePurchase,
+  startApplePurchase,
+  startCheckout,
+} from "@/lib/billing/client";
 import type { Entitlement } from "@/lib/billing/entitlement";
 
 function formatDate(iso: string | null): string {
@@ -18,8 +24,10 @@ function formatDate(iso: string | null): string {
 
 export default function BillingCard({
   entitlement,
+  iosApp = false,
 }: {
   entitlement: Entitlement;
+  iosApp?: boolean;
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -36,6 +44,7 @@ export default function BillingCard({
   }
 
   const { status, trialEndsAt, daysLeftInTrial } = entitlement;
+  const provider = entitlement.billingProvider;
 
   return (
     <section className="card">
@@ -52,16 +61,29 @@ export default function BillingCard({
         <>
           <p className="bill-line">
             <span className="bill-pill ok">Active</span>
-            Ultropic membership · SGD 20/month.
+            {provider === "apple"
+              ? "Ultropic membership through the App Store."
+              : "Ultropic membership · SGD 20/month."}
           </p>
-          <button
-            className="bill-btn"
-            disabled={busy}
-            onClick={() => void run(openBillingPortal)}
-            type="button"
-          >
-            {busy ? "Opening…" : "Manage subscription"}
-          </button>
+          {iosApp && provider === "apple" ? (
+            <button
+              className="bill-btn"
+              disabled={busy}
+              onClick={() => void run(manageAppleSubscription)}
+              type="button"
+            >
+              {busy ? "Opening…" : "Manage in App Store"}
+            </button>
+          ) : provider === "stripe" && !iosApp ? (
+            <button
+              className="bill-btn"
+              disabled={busy}
+              onClick={() => void run(openBillingPortal)}
+              type="button"
+            >
+              {busy ? "Opening…" : "Manage subscription"}
+            </button>
+          ) : null}
         </>
       ) : null}
 
@@ -69,17 +91,29 @@ export default function BillingCard({
         <>
           <p className="bill-line">
             <span className="bill-pill warn">Payment issue</span>
-            We couldn&apos;t charge your card. Please update it to keep your
-            membership.
+            {provider === "apple"
+              ? "There is a billing issue with your App Store subscription."
+              : "We couldn't charge your card. Please update it to keep your membership."}
           </p>
-          <button
-            className="bill-btn"
-            disabled={busy}
-            onClick={() => void run(openBillingPortal)}
-            type="button"
-          >
-            {busy ? "Opening…" : "Update payment method"}
-          </button>
+          {iosApp && provider === "apple" ? (
+            <button
+              className="bill-btn"
+              disabled={busy}
+              onClick={() => void run(manageAppleSubscription)}
+              type="button"
+            >
+              {busy ? "Opening…" : "Manage in App Store"}
+            </button>
+          ) : provider === "stripe" && !iosApp ? (
+            <button
+              className="bill-btn"
+              disabled={busy}
+              onClick={() => void run(openBillingPortal)}
+              type="button"
+            >
+              {busy ? "Opening…" : "Update payment method"}
+            </button>
+          ) : null}
         </>
       ) : null}
 
@@ -90,18 +124,24 @@ export default function BillingCard({
             {daysLeftInTrial === 1
               ? "Last day"
               : `${daysLeftInTrial} days left`}
-            {trialEndsAt ? ` · ends ${formatDate(trialEndsAt)}` : ""} · then SGD
-            20/month.
+            {trialEndsAt ? ` · ends ${formatDate(trialEndsAt)}` : ""}
+            {iosApp ? " · continue with App Store." : " · then SGD 20/month."}
           </p>
           <button
             className="bill-btn primary"
             disabled={busy}
-            onClick={() => void run(startCheckout)}
+            onClick={() => void run(iosApp ? startApplePurchase : startCheckout)}
             type="button"
           >
-            {busy ? "Opening…" : "Subscribe now"}
+            {busy
+              ? "Opening…"
+              : iosApp
+                ? "Subscribe with App Store"
+                : "Subscribe now"}
           </button>
-          <p className="bill-note">Cancel anytime.</p>
+          <p className="bill-note">
+            {iosApp ? "Managed by Apple. Cancel anytime." : "Cancel anytime."}
+          </p>
         </>
       ) : null}
 
@@ -114,11 +154,25 @@ export default function BillingCard({
           <button
             className="bill-btn primary"
             disabled={busy}
-            onClick={() => void run(startCheckout)}
+            onClick={() => void run(iosApp ? startApplePurchase : startCheckout)}
             type="button"
           >
-            {busy ? "Opening…" : "Subscribe — SGD 20/month"}
+            {busy
+              ? "Opening…"
+              : iosApp
+                ? "Subscribe with App Store"
+                : "Subscribe — SGD 20/month"}
           </button>
+          {iosApp ? (
+            <button
+              className="bill-btn"
+              disabled={busy}
+              onClick={() => void run(restoreApplePurchase)}
+              type="button"
+            >
+              {busy ? "Opening…" : "Restore purchases"}
+            </button>
+          ) : null}
         </>
       ) : null}
 

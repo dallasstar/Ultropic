@@ -11,12 +11,13 @@ const OLD_STAGING_HOST = "staging.ultropic.com";
 const STAGING_APP_ORIGIN = "https://app-staging.ultropic.com";
 
 // Server-to-server callers / email recipients that can't present Basic Auth must
-// stay reachable. The Stripe webhook is secured by signature verification; the
+// stay reachable. Stripe and Apple webhooks are secured by signed payloads; the
 // unsubscribe route by its HMAC token; the Intervals webhook by its shared secret.
 const OPEN_PATHS = [
   "/api/billing/webhook",
   "/api/coach/email/unsubscribe",
   "/api/integrations/intervals/webhook",
+  "/api/mobile/apple/notifications",
 ];
 
 const NOINDEX = "noindex, nofollow";

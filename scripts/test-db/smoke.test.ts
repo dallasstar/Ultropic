@@ -428,6 +428,7 @@ test("billing entitlement — pre-trial / trialing / expired (trial-at-plan-gen)
     trialStartedAt: null,
     currentPeriodEnd: null,
     billingExempt: false,
+    appleAppAccountToken: null,
   };
   // No trial clock started yet → full access, no countdown.
   const pre = entitlementFromRow({ ...base, trialEndsAt: null });
@@ -447,6 +448,34 @@ test("billing entitlement — pre-trial / trialing / expired (trial-at-plan-gen)
   });
   assert.equal(expired.status, "expired");
   assert.equal(expired.hasAccess, false);
+
+  const appleActive = entitlementFromRow(
+    { ...base, trialEndsAt: new Date(Date.now() - 86_400_000).toISOString() },
+    {
+      originalTransactionId: "apple-original",
+      status: "active",
+      expiresAt: new Date(Date.now() + 86_400_000).toISOString(),
+      graceExpiresAt: null,
+      hasAccess: true,
+    },
+  );
+  assert.equal(appleActive.status, "active");
+  assert.equal(appleActive.billingProvider, "apple");
+  assert.equal(appleActive.hasAccess, true);
+
+  const appleGrace = entitlementFromRow(
+    { ...base, trialEndsAt: new Date(Date.now() - 86_400_000).toISOString() },
+    {
+      originalTransactionId: "apple-original",
+      status: "grace",
+      expiresAt: new Date(Date.now() - 86_400_000).toISOString(),
+      graceExpiresAt: new Date(Date.now() + 86_400_000).toISOString(),
+      hasAccess: true,
+    },
+  );
+  assert.equal(appleGrace.status, "past_due");
+  assert.equal(appleGrace.billingProvider, "apple");
+  assert.equal(appleGrace.hasAccess, true);
 });
 
 test("deletion tombstone — normalize, hash, write/check/purge", async () => {

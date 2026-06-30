@@ -214,6 +214,20 @@ envVarGroups:
         sync: false
       - key: STRIPE_WEBHOOK_SECRET
         sync: false
+      - key: APPLE_BUNDLE_ID
+        value: com.ultropic.app
+      - key: APPLE_IAP_PRODUCT_MONTHLY
+        value: com.ultropic.membership.monthly
+      - key: APPLE_APP_STORE_ISSUER_ID
+        sync: false
+      - key: APPLE_APP_STORE_KEY_ID
+        sync: false
+      - key: APPLE_APP_STORE_PRIVATE_KEY
+        sync: false
+      - key: APPLE_APP_APPLE_ID
+        sync: false
+      - key: APPLE_ROOT_CERTIFICATES_PEM
+        sync: false
       - key: OPENAI_API_KEY
         sync: false
       - key: OPENAI_BOOK_VECTOR_STORE_ID
@@ -257,6 +271,20 @@ envVarGroups:
       - key: STRIPE_PRICE_MONTHLY
         sync: false
       - key: STRIPE_WEBHOOK_SECRET
+        sync: false
+      - key: APPLE_BUNDLE_ID
+        value: com.ultropic.app
+      - key: APPLE_IAP_PRODUCT_MONTHLY
+        value: com.ultropic.membership.monthly
+      - key: APPLE_APP_STORE_ISSUER_ID
+        sync: false
+      - key: APPLE_APP_STORE_KEY_ID
+        sync: false
+      - key: APPLE_APP_STORE_PRIVATE_KEY
+        sync: false
+      - key: APPLE_APP_APPLE_ID
+        sync: false
+      - key: APPLE_ROOT_CERTIFICATES_PEM
         sync: false
       - key: OPENAI_API_KEY
         sync: false

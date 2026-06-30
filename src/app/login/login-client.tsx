@@ -70,8 +70,10 @@ function Mark({ size = 30 }: { size?: number }) {
 
 export default function LoginClient({
   providers = { google: false, apple: false },
+  iosApp = false,
 }: {
   providers?: { google: boolean; apple: boolean };
+  iosApp?: boolean;
 }) {
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -264,7 +266,11 @@ export default function LoginClient({
               </button>
             </form>
             <p className="note price">Free for 14 days — no credit card required</p>
-            <p className="note">Then SGD 20/month · cancel anytime</p>
+            <p className="note">
+              {iosApp
+                ? "Then continue with App Store · cancel anytime"
+                : "Then SGD 20/month · cancel anytime"}
+            </p>
             <p className="note">
               Syncs with your running watch · your data stays private
             </p>

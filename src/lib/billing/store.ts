@@ -1,3 +1,5 @@
+import { randomUUID } from "node:crypto";
+
 import { checkDeletionTombstone } from "@/lib/billing/deletion-tombstone";
 import { pool } from "@/lib/db";
 
@@ -14,6 +16,7 @@ export type BillingRow = {
   trialEndsAt: string | null;
   currentPeriodEnd: string | null;
   billingExempt: boolean;
+  appleAppAccountToken: string | null;
 };
 
 // Free-trial length for the reverse-trial model.
@@ -28,11 +31,12 @@ type BillingRowRaw = {
   trial_ends_at: Date | string | null;
   current_period_end: Date | string | null;
   billing_exempt: boolean;
+  apple_app_account_token: string | null;
 };
 
 const COLUMNS = `user_id, stripe_customer_id, stripe_subscription_id,
   subscription_status, trial_started_at, trial_ends_at, current_period_end,
-  billing_exempt`;
+  billing_exempt, apple_app_account_token`;
 
 function toIso(value: Date | string | null): string | null {
   if (value === null) {
@@ -52,6 +56,7 @@ function mapRow(row: BillingRowRaw): BillingRow {
     trialEndsAt: toIso(row.trial_ends_at),
     currentPeriodEnd: toIso(row.current_period_end),
     billingExempt: row.billing_exempt,
+    appleAppAccountToken: row.apple_app_account_token,
   };
 }
 
@@ -191,4 +196,27 @@ export async function setBillingExempt(
      WHERE user_id = $1`,
     [userId, exempt],
   );
+}
+
+/** Return a stable App Store appAccountToken for StoreKit purchase attribution. */
+export async function ensureAppleAppAccountToken(userId: string): Promise<string> {
+  const billing = await ensureBilling(userId);
+  if (billing.appleAppAccountToken) {
+    return billing.appleAppAccountToken;
+  }
+
+  const token = randomUUID();
+  const result = await pool.query<{ apple_app_account_token: string }>(
+    `UPDATE user_billing
+     SET apple_app_account_token = COALESCE(apple_app_account_token, $2),
+         updated_at = now()
+     WHERE user_id = $1
+     RETURNING apple_app_account_token`,
+    [userId, token],
+  );
+  const row = result.rows[0];
+  if (!row?.apple_app_account_token) {
+    throw new Error(`Failed to create Apple app account token for ${userId}`);
+  }
+  return row.apple_app_account_token;
 }

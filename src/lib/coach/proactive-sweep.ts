@@ -13,6 +13,7 @@ import { maybeOfferDeload } from "@/lib/coach/deload-offer";
 import { maybeOfferFlexibleMode } from "@/lib/coach/flexible-offer";
 import { maybeOfferReturnToRun } from "@/lib/coach/return-to-run-offer";
 import { maybePostWeeklyCheckIn } from "@/lib/coach/weekly-checkin";
+import { getAppleAccess } from "@/lib/billing/apple";
 import { entitlementFromRow } from "@/lib/billing/entitlement";
 import type { BillingRow, SubscriptionStatus } from "@/lib/billing/store";
 import { getUserTimezone } from "@/lib/dashboard/user-settings";
@@ -37,6 +38,7 @@ type CandidateRow = {
   billing_exempt: boolean;
   stripe_customer_id: string | null;
   stripe_subscription_id: string | null;
+  apple_app_account_token: string | null;
 };
 
 export type SweepResult = {
@@ -55,7 +57,7 @@ function toIso(v: Date | string | null): string | null {
 
 // Reuse entitlement.ts as the single source of truth for "has access" rather
 // than re-encoding the trial/subscription rules in SQL (they drift otherwise).
-function hasAccess(row: CandidateRow): boolean {
+async function hasAccess(row: CandidateRow): Promise<boolean> {
   const billing: BillingRow = {
     userId: row.user_id,
     stripeCustomerId: row.stripe_customer_id,
@@ -65,8 +67,9 @@ function hasAccess(row: CandidateRow): boolean {
     trialEndsAt: toIso(row.trial_ends_at),
     currentPeriodEnd: toIso(row.current_period_end),
     billingExempt: row.billing_exempt,
+    appleAppAccountToken: row.apple_app_account_token,
   };
-  return entitlementFromRow(billing).hasAccess;
+  return entitlementFromRow(billing, await getAppleAccess(row.user_id)).hasAccess;
 }
 
 async function fetchPage(limit: number, offset: number): Promise<CandidateRow[]> {
@@ -77,7 +80,8 @@ async function fetchPage(limit: number, offset: number): Promise<CandidateRow[]>
             tc.coach_email_paused,
             b.subscription_status, b.trial_started_at, b.trial_ends_at,
             b.current_period_end, b.billing_exempt,
-            b.stripe_customer_id, b.stripe_subscription_id
+            b.stripe_customer_id, b.stripe_subscription_id,
+            b.apple_app_account_token
      FROM "user" u
      JOIN user_profiles up ON up.user_id = u.id AND up.onboarding_completed = TRUE
      JOIN training_configurations tc ON tc.user_id = u.id
@@ -94,7 +98,9 @@ async function processUser(
   row: CandidateRow,
 ): Promise<{ eligible: boolean; posted: boolean; emailed: boolean }> {
   try {
-    if (!hasAccess(row)) return { eligible: false, posted: false, emailed: false };
+    if (!(await hasAccess(row))) {
+      return { eligible: false, posted: false, emailed: false };
+    }
     const userId = row.user_id;
 
     // Cheap, DB-gated proactivity, in the same order as the page-load chain. Each

@@ -10,6 +10,7 @@ import {
   getWatchStatus,
   toPublicConnection,
 } from "@/lib/intervals/connections";
+import { isIOSAppRequest } from "@/lib/mobile/platform";
 import { getSyncState, syncIntervalsData } from "@/lib/intervals/sync";
 import { requireSession } from "@/lib/session";
 import {
@@ -107,6 +108,7 @@ export default async function DashboardPage({
 }) {
   const session = await requireSession();
   const params = await searchParams;
+  const iosApp = await isIOSAppRequest();
 
   // Just landed back from connecting? Pull a fresh batch up front so the "are
   // your runs coming through?" status reflects reality immediately instead of an
@@ -212,6 +214,7 @@ export default async function DashboardPage({
         lastSyncError: syncState?.lastSyncError ?? null,
       }}
       entitlement={entitlement}
+      iosApp={iosApp}
       surveyInitial={surveyInitial}
       intervalsConnected={Boolean(connection)}
       watchStatus={watchStatus}
